@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.28.5
+// @version       2026.11.28.6
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -153,6 +153,31 @@ const VD = (() => {
     // Watched marks (Video Deck's own data + server)
     // ============================================================
 
+    // Video Deck's tooltips only close when the mouse leaves their button. A tile that is hidden the
+    // moment it's marked never gets that "leave", so its tooltip would stay stuck on the page.
+    function clearTooltips() {
+        try {
+            if (W.YTVD && typeof W.YTVD.wd === 'function') W.YTVD.wd();     // the deck's own "remove tooltips"
+            else if (W.$) W.$('.tipsy').remove();
+        } catch (e) { /* ignore */ }
+    }
+
+    // Backup for any that still get stuck (e.g. when the next tile slides up under the mouse and Chrome
+    // reports "mouse entered" after the cleanup ran): when the mouse moves and a tooltip is showing but
+    // the mouse isn't over anything with a tooltip, remove it. At most once per frame.
+    function startTooltipSweep() {
+        let queued = false;
+        const sweep = () => {
+            queued = false;
+            if (!document.querySelector('.tipsy') || document.querySelector('.tooltip:hover')) return;
+            document.querySelectorAll('.tipsy').forEach(t => t.remove());
+        };
+        const queue = () => { if (!queued) { queued = true; requestAnimationFrame(sweep); } };
+        document.addEventListener('mousemove', queue, { passive: true, capture: true });
+        document.addEventListener('wheel', queue, { passive: true, capture: true });
+    }
+    onReady(startTooltipSweep);
+
     function setTileWatched(id, watched) {
         document.querySelectorAll(`article.video-template[data-id="${CSS.escape(id)}"]`).forEach(tile => {
             tile.classList.toggle('watched-video', watched);
@@ -174,6 +199,7 @@ const VD = (() => {
         list.push(...fresh);
         deck.ke(columnId, fresh, true);                     // POST /watched/<column>
         fresh.forEach(id => setTileWatched(id, true));
+        clearTooltips();
         log('marked watched', columnId, fresh.length);
         return fresh;
     }
@@ -185,11 +211,12 @@ const VD = (() => {
         deck.H[columnId] = list.filter(id => !remove.has(id));
         deck.ke(columnId, ids, false);                      // POST /watchedRemove/<column>
         ids.forEach(id => setTileWatched(id, false));
+        clearTooltips();
     }
 
     return {
         W, GT_ID, log, onReady, throttleFrame, whenDeck, isDeckOk,
-        toast, problem, markWatched, unmarkWatched
+        toast, problem, markWatched, unmarkWatched, clearTooltips
     };
 })();
 
@@ -265,7 +292,7 @@ const VD_Events = (() => {
     'use strict';
 
     if (window.top !== window.self) return;
-    const { W, GT_ID, log, whenDeck, isDeckOk, onReady, toast, problem, markWatched, unmarkWatched } = VD;
+    const { W, GT_ID, log, whenDeck, isDeckOk, onReady, toast, problem, markWatched, unmarkWatched, clearTooltips } = VD;
 
     // ============================================================
     // Hidden games list
@@ -530,9 +557,10 @@ const VD_Events = (() => {
             const eye = e.target.closest && e.target.closest('article.video-template .video-watched-toggle');
             if (!eye) return;
             const tile = eye.closest('article.video-template');
-            if (tile.classList.contains('channel') || tile.classList.contains('playlist')) return;
             const wasWatched = eye.classList.contains('watched');
             setTimeout(() => {          // after the deck's own handler has run
+                clearTooltips();
+                if (tile.classList.contains('channel') || tile.classList.contains('playlist')) return;
                 if (wasWatched || !eye.classList.contains('watched')) return;
                 const title = tileTitle(tile);
                 toast(`Marked as watched: ${title.length > 60 ? title.slice(0, 57) + '…' : title}`, {
