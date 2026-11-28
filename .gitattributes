@@ -1,0 +1,2 @@
+# Keep Unix line endings (LF) for every text file, on every PC
+* text=auto eol=lf

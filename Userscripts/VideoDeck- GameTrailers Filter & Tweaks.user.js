@@ -1,0 +1,1314 @@
+// ==UserScript==
+// @name          VideoDeck: GameTrailers Filter & Tweaks
+// @namespace     https://youtube.videodeck.net/
+// @version       2026.11.28.4
+// @license       none
+// @description   GameTrailers Filter:
+//                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
+//                Video Deck itself (before they are drawn), so they stay hidden even with the script off.
+//                Matches "Game - Official ...", "Game Season N", and "Game *" (any title starting with Game).
+//                Undo for "Hide game" and for the deck's own "mark as watched". Hidden-games list synced
+//                between PCs through GitHub (additions and removals).
+//
+//                Tweaks:
+//                Show/hide watched videos button in the top bar, columns with nothing unwatched collapse,
+//                GameTrailers keeps loading older videos until the column is filled, column count,
+//                Watchlist logo, "load older" button, lighter rendering of long columns,
+//                PgUp/PgDn scroll the column under the mouse, "Refresh" / "Keep place" buttons instead of
+//                the 4-hour auto-reload, visible warning if a Video Deck update breaks the script.
+// @author        Kryzalin
+// @match         https://youtube.videodeck.net/*
+// @icon          https://www.google.com/s2/favicons?sz=64&domain=videodeck.net
+// @grant         GM_getValue
+// @grant         GM_setValue
+// @grant         GM_registerMenuCommand
+// @grant         GM_addStyle
+// @grant         unsafeWindow
+// @run-at        document-start
+// @downloadURL   https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/VideoDeck-%20GameTrailers%20Filter%20%26%20Tweaks.user.js
+// @updateURL     https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/VideoDeck-%20GameTrailers%20Filter%20%26%20Tweaks.user.js
+// ==/UserScript==
+
+// ————————————————————————————————————————————————————————————
+// Shared
+// ————————————————————————————————————————————————————————————
+
+const VD = (() => {
+    'use strict';
+
+    const W = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+    const GT_ID = 'UCJx5KP-pCUmL9eZUv-mIcNw';   // GameTrailers column / channel id
+    const DEBUG = false;
+
+    const log = (...a) => DEBUG && console.log('[VD]', ...a);
+
+    function onReady(fn) {
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fn, { once: true });
+        else fn();
+    }
+
+    // Run fn at most once per animation frame.
+    function throttleFrame(fn) {
+        let queued = false;
+        return () => {
+            if (queued) return;
+            queued = true;
+            requestAnimationFrame(() => { queued = false; fn(); });
+        };
+    }
+
+    // ============================================================
+    // Video Deck's app object (window.YTVD) and a health check
+    // ============================================================
+
+    // The parts of Video Deck the script relies on. If an update renames them, the script switches to
+    // plain hiding and shows a warning instead of failing silently.
+    const NEEDED = ['Ga', 'Kb', 'Dc', 'ke', 'fc'];
+    let deckOk = null;          // null = not checked yet
+
+    function checkDeck(deck) {
+        const missing = NEEDED.filter(k => typeof deck[k] !== 'function');
+        if (!deck.H || typeof deck.H !== 'object') missing.push('H');
+        if (!deck.b || typeof deck.b !== 'object') missing.push('b');
+        return missing;
+    }
+
+    function whenDeck(cb) {
+        const run = () => {
+            if (deckOk === null) {
+                const missing = checkDeck(W.YTVD);
+                deckOk = !missing.length;
+                if (!deckOk) {
+                    problem(`Video Deck seems to have been updated (missing: ${missing.join(', ')}). ` +
+                        'Hidden games are only being hidden on this page, not marked as watched, and auto-loading is off.');
+                }
+            }
+            cb(W.YTVD);
+        };
+        if (W.YTVD && W.$) return run();
+        const started = Date.now();
+        const t = setInterval(() => {
+            if (W.YTVD && W.$) { clearInterval(t); run(); }
+            else if (Date.now() - started > 30000 && document.querySelector('#columns')) {
+                clearInterval(t);
+                problem("Video Deck's app wasn't found on the page. The script can't hide or mark trailers.");
+            }
+        }, 25);
+    }
+
+    const isDeckOk = () => deckOk === true;
+
+    // ============================================================
+    // Toasts (undo notices) and problem banner
+    // ============================================================
+
+    let toastBox = null;
+    function toastContainer() {
+        if (!toastBox || !toastBox.isConnected) {
+            toastBox = document.createElement('div');
+            toastBox.className = 'vd-toasts';
+            document.body.append(toastBox);
+        }
+        return toastBox;
+    }
+
+    // toast('Hidden "X"', { action: 'Undo', onAction, timeout: 10000, kind: 'error', sticky: true })
+    function toast(text, opts = {}) {
+        if (!document.body) return void onReady(() => toast(text, opts));
+        const el = document.createElement('div');
+        el.className = 'vd-toast' + (opts.kind ? ` vd-toast-${opts.kind}` : '');
+        const msg = document.createElement('span');
+        msg.className = 'vd-toast-text';
+        msg.textContent = text;
+        el.append(msg);
+        const close = () => { clearTimeout(timer); el.remove(); };
+        if (opts.action) {
+            const b = document.createElement('button');
+            b.textContent = opts.action;
+            b.addEventListener('click', () => { close(); opts.onAction && opts.onAction(); });
+            el.append(b);
+        }
+        const x = document.createElement('button');
+        x.className = 'vd-toast-close';
+        x.textContent = '×';
+        x.title = 'Close';
+        x.addEventListener('click', close);
+        el.append(x);
+        const box = toastContainer();
+        box.append(el);
+        while (box.children.length > 4) box.firstElementChild.remove();
+        const timer = opts.sticky ? null : setTimeout(close, opts.timeout || 10000);
+        return { el, close, setText: t => { msg.textContent = t; } };
+    }
+
+    const shownProblems = new Set();
+    function problem(text) {
+        if (shownProblems.has(text)) return;
+        shownProblems.add(text);
+        console.warn('[VideoDeck script]', text);
+        toast(`⚠ VideoDeck script: ${text}`, { kind: 'error', sticky: true });
+    }
+
+    // ============================================================
+    // Watched marks (Video Deck's own data + server)
+    // ============================================================
+
+    function setTileWatched(id, watched) {
+        document.querySelectorAll(`article.video-template[data-id="${CSS.escape(id)}"]`).forEach(tile => {
+            tile.classList.toggle('watched-video', watched);
+            const eye = tile.querySelector('.video-watched-toggle');
+            if (eye) {
+                eye.classList.toggle('watched', watched);
+                eye.setAttribute('original-title', watched ? 'Mark video as unwatched' : 'Mark video as watched');
+            }
+        });
+    }
+
+    // Mark videos watched: one server request per batch. Returns the ids that were newly marked.
+    function markWatched(deck, columnId, ids) {
+        if (!ids.length) return [];
+        const list = deck.H[columnId] || (deck.H[columnId] = []);
+        const have = new Set(list);
+        const fresh = ids.filter(id => !have.has(id));
+        if (!fresh.length) return [];
+        list.push(...fresh);
+        deck.ke(columnId, fresh, true);                     // POST /watched/<column>
+        fresh.forEach(id => setTileWatched(id, true));
+        log('marked watched', columnId, fresh.length);
+        return fresh;
+    }
+
+    function unmarkWatched(deck, columnId, ids) {
+        if (!ids.length) return;
+        const remove = new Set(ids);
+        const list = deck.H[columnId] || [];
+        deck.H[columnId] = list.filter(id => !remove.has(id));
+        deck.ke(columnId, ids, false);                      // POST /watchedRemove/<column>
+        ids.forEach(id => setTileWatched(id, false));
+    }
+
+    return {
+        W, GT_ID, log, onReady, throttleFrame, whenDeck, isDeckOk,
+        toast, problem, markWatched, unmarkWatched
+    };
+})();
+
+// ————————————————————————————————————————————————————————————
+// VideoDeck Events (one shared observer for the other parts)
+// ————————————————————————————————————————————————————————————
+
+const VD_Events = (() => {
+    'use strict';
+
+    const tileListeners = new Map();    // column id -> [fn]
+    const columnListeners = [];         // fn(section)
+    const dirty = new Set();
+    let started = false;
+
+    const flush = VD.throttleFrame(() => {
+        const sections = [...dirty];
+        dirty.clear();
+        for (const s of sections) {
+            if (!s.isConnected) continue;
+            (tileListeners.get(s.id) || []).forEach(fn => fn(s));
+            columnListeners.forEach(fn => fn(s));
+        }
+    });
+
+    const markDirty = node => {
+        const s = node && node.closest && node.closest('#columns > section.column');
+        if (s) { dirty.add(s); flush(); }
+    };
+
+    function start() {
+        if (started) return;
+        const columns = document.getElementById('columns');
+        if (!columns) return void setTimeout(start, 200);
+        started = true;
+        new MutationObserver(mutations => {
+            for (const m of mutations) {
+                if (m.type === 'attributes') {
+                    // only a tile's own class (watched / unwatched), not changes inside it
+                    if (m.target.matches('article.video-template')) markDirty(m.target);
+                    else if (m.target.matches('#columns > section.column')) markDirty(m.target);
+                    continue;
+                }
+                // tiles added to or removed from a column
+                if (m.target.classList && (m.target.classList.contains('mCSB_container') || m.target.classList.contains('column-container'))) {
+                    markDirty(m.target);
+                } else if (m.target.id === 'columns') {
+                    m.addedNodes.forEach(n => n.nodeType === 1 && markDirty(n));
+                }
+            }
+        }).observe(columns, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+        document.querySelectorAll('#columns > section.column').forEach(s => dirty.add(s));
+        flush();
+    }
+
+    VD.onReady(start);
+
+    return {
+        onTilesAdded(columnId, fn) {
+            if (!tileListeners.has(columnId)) tileListeners.set(columnId, []);
+            tileListeners.get(columnId).push(fn);
+        },
+        onColumnChange(fn) { columnListeners.push(fn); },
+        columnChanged(id) { markDirty(document.getElementById(id)); }
+    };
+})();
+
+// ————————————————————————————————————————————————————————————
+// VideoDeck GameTrailers Filter
+// ————————————————————————————————————————————————————————————
+
+(function VD_Filter() {
+    'use strict';
+
+    if (window.top !== window.self) return;
+    const { W, GT_ID, log, whenDeck, isDeckOk, onReady, toast, problem, markWatched, unmarkWatched } = VD;
+
+    // ============================================================
+    // Hidden games list
+    // ============================================================
+
+    // Every game has a timestamp; a removal is kept as "removed at time X" (d: 1). That lets two PCs
+    // be merged: for each game, the newer change wins. Old entries without a known time get t = 0.
+    //   hiddenGamesMeta = { <match key>: { n: name, t: ms, d?: 1 } }
+    //   hiddenGames     = plain sorted list of names (kept for older versions / easy reading)
+
+    const normalizeForMatch = str => (str || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    let entries = loadEntries();
+    let hiddenList = [];
+    let hiddenSet = new Set();
+    let prefixKeys = [];        // names ending in "*": hide every title that starts with them
+    rebuild();
+
+    function loadEntries() {
+        const meta = GM_getValue('hiddenGamesMeta', null);
+        if (meta && typeof meta === 'object') return meta;
+        const out = {};                                     // first run: migrate the plain list
+        for (const name of GM_getValue('hiddenGames', [])) {
+            const key = normalizeForMatch(name);
+            if (key && !out[key]) out[key] = { n: String(name).trim(), t: 0 };
+        }
+        return out;
+    }
+
+    function rebuild() {
+        hiddenList = Object.values(entries).filter(e => !e.d).map(e => e.n)
+            .sort((a, b) => normalizeForMatch(a).localeCompare(normalizeForMatch(b)));
+        hiddenSet = new Set(Object.keys(entries).filter(k => !entries[k].d));
+        prefixKeys = [...hiddenSet].filter(k => /\*\s*$/.test(entries[k].n));
+    }
+
+    function persist() {
+        rebuild();
+        GM_setValue('hiddenGamesMeta', entries);
+        GM_setValue('hiddenGames', hiddenList);
+    }
+
+    // Local change: add and/or remove names, then back up.
+    function changeGames(add = [], remove = []) {
+        const now = Date.now();
+        for (const name of add) {
+            const key = normalizeForMatch(name);
+            if (key) entries[key] = { n: name.trim(), t: now };
+        }
+        for (const name of remove) {
+            const key = normalizeForMatch(name);
+            if (key && entries[key] && !entries[key].d) entries[key] = { n: entries[key].n, t: now, d: 1 };
+        }
+        persist();
+        GitHub.scheduleSync();
+    }
+
+    // Newer change wins; on a tie, keeping the game hidden wins.
+    function mergeEntries(a, b) {
+        const out = { ...a };
+        for (const [k, e] of Object.entries(b)) {
+            const mine = out[k];
+            if (!mine || e.t > mine.t || (e.t === mine.t && mine.d && !e.d)) out[k] = e;
+        }
+        return out;
+    }
+
+    // ============================================================
+    // Game name from a trailer title
+    // ============================================================
+
+    // A title matches a listed game when:
+    //  - the part before the first marker matches: "Game - Official Trailer", "Game: Gameplay Overview",
+    //    "Game Official Teaser" ... (so "Game: Another Game - Official Trailer" and "Game - Expansion -
+    //    Official Trailer" are NOT the same game and still show up),
+    //  - the part before "Season N" (optionally "Chapter N Season N") matches: "Fortnite Season 41 - Trailer",
+    //  - the whole title matches, or
+    //  - the listed name ends in "*" and the title starts with it ("Game *" hides every "Game ..." title).
+    const WORDS = ['Official', 'Announcement', 'Announce', 'Cinematic', 'Demo', 'Developer', 'Gameplay',
+                   'Launch', 'Overview', 'Reveal', 'Teaser', 'Trailer'];
+    const MARKERS = [];
+    for (const w of WORDS) {
+        MARKERS.push(` - ${w}`, ` – ${w}`, ` -  ${w}`, `: ${w}`);
+        if (w !== 'Official') MARKERS.push(` Official ${w}`);
+    }
+    const SEASON = /^(.+?)\s*(?:[-–:|]\s*)?(?:chapter\s+\d+\s*[-–:|]?\s*)?season\s+\d+\b/i;
+
+    function cutAtMarker(title) {
+        let cut = -1;
+        for (const m of MARKERS) {
+            const i = title.indexOf(m);
+            if (i > 0 && (cut === -1 || i < cut)) cut = i;
+        }
+        return cut === -1 ? null : title.substring(0, cut).trim();
+    }
+
+    function beforeSeason(title) {
+        const m = SEASON.exec(title);
+        return m ? m[1].trim() : null;
+    }
+
+    // Name suggested by the "Hide game" prompt.
+    function gameNameFromTitle(title) {
+        if (!title) return '';
+        return beforeSeason(title) || cutAtMarker(title) || title.trim();
+    }
+
+    function isHiddenTitle(title) {
+        if (!title) return false;
+        const full = normalizeForMatch(title);
+        if (hiddenSet.has(full)) return true;
+        const a = cutAtMarker(title);
+        if (a && hiddenSet.has(normalizeForMatch(a))) return true;
+        const s = beforeSeason(title);
+        if (s && hiddenSet.has(normalizeForMatch(s))) return true;
+        for (const k of prefixKeys) if (full === k || full.startsWith(k + ' ')) return true;
+        return false;
+    }
+
+    // ============================================================
+    // Mark hidden games as watched before Video Deck draws them
+    // ============================================================
+
+    const checked = new Set();          // video ids already compared with the list
+
+    function itemTitle(deck, item) {
+        return item.videoTitle || (deck.o && deck.o[item.videoId] || {}).videoTitle || '';
+    }
+
+    // Look through the GameTrailers video list Video Deck has fetched so far. Returns ids marked.
+    function sweepList(deck, recheckAll) {
+        if (!isDeckOk()) return [];
+        const items = deck.b[GT_ID];
+        if (!items) return [];
+        const watched = new Set(deck.H[GT_ID] || []);
+        const ids = [];
+        for (const item of items) {
+            const id = item.videoId;
+            if (!id || (!recheckAll && checked.has(id))) continue;
+            const title = itemTitle(deck, item);
+            if (!title) continue;           // details not loaded yet, try again next time
+            checked.add(id);
+            if (!watched.has(id) && isHiddenTitle(title)) ids.push(id);
+        }
+        return markWatched(deck, GT_ID, ids);
+    }
+
+    // Wrap the deck's render functions: Ga draws the next batch, Kb draws new videos at the top.
+    function hookDeck(deck) {
+        if (!isDeckOk()) return;
+        for (const name of ['Ga', 'Kb']) {
+            const orig = deck[name];
+            if (orig.__vdWrapped) continue;
+            const wrapped = function (columnId) {
+                if (columnId === GT_ID) {
+                    try { sweepList(deck, false); }
+                    catch (e) { problem(`Marking hidden games failed (${e.message}).`); }
+                }
+                return orig.apply(this, arguments);
+            };
+            wrapped.__vdWrapped = true;
+            deck[name] = wrapped;
+        }
+        log('deck hooked');
+    }
+
+    // ============================================================
+    // "Hide game" button on GameTrailers tiles (+ undo)
+    // ============================================================
+
+    function tileTitle(tile) {
+        const a = tile.querySelector('.video-title a');
+        return a ? (a.getAttribute('title') || a.textContent || '').trim() : '';
+    }
+
+    function addHideButton(tile) {
+        if (tile.querySelector('.vd-hide-game-btn')) return;
+        const btn = document.createElement('div');
+        btn.className = 'vd-hide-game-btn rounded-corners3';
+        btn.title = 'Hide this game (all its trailers)';
+        const icon = document.createElement('i');
+        icon.className = 'icon-eye-disabled';
+        btn.append(icon);
+        const container = tile.querySelector('.video-container > div') || tile;
+        container.append(btn);
+    }
+
+    function hideGame(tile, deck) {
+        const name = gameNameFromTitle(tileTitle(tile));
+        if (!name) return;
+        let edited = prompt('Hide all trailers for this game?\n\nEdit the name if needed:', name);
+        edited = (edited || '').trim();
+        if (!edited) return;
+
+        const key = normalizeForMatch(edited);
+        const wasHidden = hiddenSet.has(key);
+        changeGames([edited]);
+
+        let marked = [];
+        if (isDeckOk()) {
+            marked = markWatched(deck, GT_ID, [tile.dataset.id]).concat(sweepList(deck, true));
+        } else {
+            fallbackHide();
+        }
+        VD_Events.columnChanged(GT_ID);
+
+        toast(`Hidden "${edited}"${marked.length > 1 ? ` (${marked.length} trailers)` : ''}`, {
+            action: 'Undo',
+            onAction: () => {
+                if (!wasHidden) changeGames([], [edited]);
+                if (marked.length) unmarkWatched(deck, GT_ID, marked);
+                if (!isDeckOk()) fallbackHide();
+                VD_Events.columnChanged(GT_ID);
+            }
+        });
+    }
+
+    // When Video Deck's internals are missing: hide matching tiles with a class instead.
+    function fallbackHide() {
+        document.querySelectorAll(`#${GT_ID} article.video-template`).forEach(tile => {
+            tile.classList.toggle('vd-filter-hidden', isHiddenTitle(tileTitle(tile)));
+        });
+    }
+
+    const seenTiles = new WeakSet();
+
+    function setupTiles(deck) {
+        const process = () => {
+            const col = document.getElementById(GT_ID);
+            if (!col) return;
+            col.querySelectorAll('article.video-template').forEach(tile => {
+                if (seenTiles.has(tile)) return;
+                seenTiles.add(tile);
+                if (tile.classList.contains('channel') || tile.classList.contains('playlist')) return;
+                addHideButton(tile);
+                if (!isDeckOk() && isHiddenTitle(tileTitle(tile))) tile.classList.add('vd-filter-hidden');
+            });
+        };
+
+        document.addEventListener('click', e => {
+            const btn = e.target.closest && e.target.closest('.vd-hide-game-btn');
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            hideGame(btn.closest('article.video-template'), deck);
+        }, true);
+
+        VD_Events.onTilesAdded(GT_ID, process);
+        process();
+    }
+
+    // ============================================================
+    // Undo for the deck's own "Mark video as watched" eye
+    // ============================================================
+
+    function setupWatchedUndo() {
+        document.addEventListener('click', e => {
+            const eye = e.target.closest && e.target.closest('article.video-template .video-watched-toggle');
+            if (!eye) return;
+            const tile = eye.closest('article.video-template');
+            if (tile.classList.contains('channel') || tile.classList.contains('playlist')) return;
+            const wasWatched = eye.classList.contains('watched');
+            setTimeout(() => {          // after the deck's own handler has run
+                if (wasWatched || !eye.classList.contains('watched')) return;
+                const title = tileTitle(tile);
+                toast(`Marked as watched: ${title.length > 60 ? title.slice(0, 57) + '…' : title}`, {
+                    action: 'Undo',
+                    onAction: () => {
+                        if (eye.classList.contains('watched')) W.$(eye).trigger('click');   // the deck's own toggle
+                    }
+                });
+            }, 0);
+        }, true);
+    }
+
+    // ============================================================
+    // Manage dialog
+    // ============================================================
+
+    function el(tag, props = {}, ...children) {
+        const e = Object.assign(document.createElement(tag), props);
+        e.append(...children);
+        return e;
+    }
+
+    function showManageDialog() {
+        const textarea = el('textarea', { value: hiddenList.join('\n'), spellcheck: false });
+        const count = el('span', { className: 'vd-count', textContent: `${hiddenList.length} games` });
+        textarea.addEventListener('input', () => {
+            count.textContent = `${textarea.value.split('\n').filter(s => s.trim()).length} games`;
+        });
+        const status = el('p', { className: 'vd-sync-status', textContent: GitHub.statusText() });
+
+        const overlay = el('div', { className: 'vd-dialog-overlay' });
+        const close = () => overlay.remove();
+
+        const button = (text, onClick, cls = '') => {
+            const b = el('button', { textContent: text, className: cls });
+            b.addEventListener('click', onClick);
+            return b;
+        };
+
+        const exportBtn = button('Export', () => {
+            const url = URL.createObjectURL(new Blob([textarea.value], { type: 'text/plain' }));
+            el('a', { href: url, download: 'Hidden Games.txt' }).click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+
+        const syncBtn = button('Sync now', async () => {
+            status.textContent = 'Syncing…';
+            await GitHub.sync(true);
+            status.textContent = GitHub.statusText();
+            textarea.value = hiddenList.join('\n');
+            textarea.dispatchEvent(new Event('input'));
+        });
+
+        const saveBtn = button('Save', () => {
+            const lines = textarea.value.split('\n').map(s => s.trim()).filter(Boolean);
+            const newKeys = new Map(lines.map(n => [normalizeForMatch(n), n]));
+            const add = [...newKeys].filter(([k]) => !hiddenSet.has(k)).map(([, n]) => n);
+            const remove = hiddenList.filter(n => !newKeys.has(normalizeForMatch(n)));
+            if (add.length || remove.length) {
+                changeGames(add, remove);
+                whenDeck(deck => sweepList(deck, true));
+                toast(`Hidden games saved (${add.length} added, ${remove.length} removed).`);
+            }
+            close();
+        }, 'vd-primary');
+
+        const dialog = el('div', { className: 'vd-dialog' },
+            el('h2', { textContent: 'Hidden Games' }),
+            el('p', { textContent: 'One game name per line. Trailers whose game name matches are marked as watched ' +
+                '(also "Name Season N"). End a name with * to hide every title that starts with it. ' +
+                'Removing a game here also removes it on your other PCs.' }),
+            textarea,
+            status,
+            el('div', { className: 'vd-dialog-buttons' },
+                el('div', {}, exportBtn, syncBtn, count),
+                el('div', {}, button('Cancel', close), saveBtn)));
+
+        overlay.append(dialog);
+        overlay.addEventListener('mousedown', e => { if (e.target === overlay) close(); });
+        document.body.append(overlay);
+        textarea.focus();
+    }
+
+    // ============================================================
+    // GitHub sync (token kept in Violentmonkey storage, not in this file)
+    // ============================================================
+
+    // File "VideoDeck/Hidden Games.json": { format: 2, updated, games: [[name, time, removed?], ...] }.
+    // If it doesn't exist yet, the older files ("Hidden Games Sync v2.json", then the plain list
+    // "Hidden Games Sync.json") are read once and their games carried over.
+    const GitHub = (() => {
+        const BASE = 'https://api.github.com/repos/Kyzoku/Zokutech/contents/';
+        const FILE_MAIN = BASE + 'VideoDeck/Hidden%20Games.json';
+        const FILE_V2 = BASE + 'Hidden%20Games%20Sync%20v2.json';
+        const FILE_OLD = BASE + 'Hidden%20Games%20Sync.json';
+        const PULL_EVERY = 10 * 60 * 1000;      // pull again when you come back to the tab after 10 min
+        let timer = null;
+        let running = null;
+        let autoErrorShown = false;
+
+        const token = () => GM_getValue('githubToken', '');
+        const headers = () => (token() ? { Authorization: `token ${token()}` } : {});
+
+        const decode = b64 => JSON.parse(new TextDecoder().decode(
+            Uint8Array.from(atob(b64.replace(/\n/g, '')), c => c.charCodeAt(0))));
+        const encode = obj => {
+            const bytes = new TextEncoder().encode(JSON.stringify(obj));
+            let bin = '';
+            for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            return btoa(bin);
+        };
+
+        const toFile = ents => ({
+            format: 2,
+            updated: new Date().toISOString(),
+            games: Object.values(ents)
+                .sort((a, b) => normalizeForMatch(a.n).localeCompare(normalizeForMatch(b.n)))
+                .map(e => (e.d ? [e.n, e.t, 1] : [e.n, e.t]))
+        });
+
+        const fromFile = data => {
+            const out = {};
+            for (const [n, t, d] of (data && data.games) || []) {
+                const key = normalizeForMatch(n);
+                if (key) out[key] = d ? { n, t: t || 0, d: 1 } : { n, t: t || 0 };
+            }
+            return out;
+        };
+
+        const sameEntries = (a, b) => {
+            const ka = Object.keys(a), kb = Object.keys(b);
+            if (ka.length !== kb.length) return false;
+            return ka.every(k => b[k] && b[k].t === a[k].t && !!b[k].d === !!a[k].d && b[k].n === a[k].n);
+        };
+
+        async function getFile(url) {
+            const res = await fetch(url, { headers: headers(), cache: 'no-store' });
+            if (res.status === 404) return null;
+            if (!res.ok) throw new Error(`GitHub ${res.status}`);
+            return res.json();
+        }
+
+        // Reading the cloud list (raw content works for files over 1 MB too).
+        const readContent = async meta => (meta.content
+            ? decode(meta.content)
+            : (await fetch(meta.download_url, { cache: 'no-store' })).json());
+
+        async function readCloud() {
+            const meta = await getFile(FILE_MAIN);
+            if (meta) return { ents: fromFile(await readContent(meta)), sha: meta.sha };
+            const v2 = await getFile(FILE_V2);         // not moved yet: carry the older files over
+            if (v2) return { ents: fromFile(await readContent(v2)), sha: null };
+            const old = await getFile(FILE_OLD);
+            const list = old ? decode(old.content) : [];
+            const ents = {};
+            for (const n of Array.isArray(list) ? list : []) {
+                const key = normalizeForMatch(n);
+                if (key) ents[key] = { n, t: 0 };
+            }
+            return { ents, sha: null };
+        }
+
+        async function syncOnce() {
+            const cloud = await readCloud();
+            const before = hiddenSet;
+            const merged = mergeEntries(entries, cloud.ents);
+            if (!sameEntries(merged, entries)) {
+                entries = merged;
+                persist();
+                // games hidden on another PC: mark their loaded trailers too
+                if ([...hiddenSet].some(k => !before.has(k))) whenDeck(deck => sweepList(deck, true));
+            }
+            if (cloud.sha !== null && sameEntries(merged, cloud.ents)) return 'up to date';
+            if (!token()) return 'pulled (no token, nothing uploaded)';
+            const res = await fetch(FILE_MAIN, {
+                method: 'PUT',
+                headers: { ...headers(), 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    message: 'Update hidden games',
+                    content: encode(toFile(merged)),
+                    ...(cloud.sha ? { sha: cloud.sha } : {})
+                })
+            });
+            if (res.status === 409 || res.status === 422) throw Object.assign(new Error('conflict'), { retry: true });
+            if (!res.ok) throw new Error(`GitHub ${res.status}: ${(await res.text()).slice(0, 200)}`);
+            return 'uploaded';
+        }
+
+        async function sync(manual) {
+            if (running) return running;
+            running = (async () => {
+                try {
+                    let result;
+                    try { result = await syncOnce(); }
+                    catch (e) {
+                        if (!e.retry) throw e;
+                        result = await syncOnce();              // another PC saved at the same moment
+                    }
+                    GM_setValue('githubLastSync', Date.now());
+                    GM_setValue('githubLastError', '');
+                    log('GitHub sync:', result);
+                    if (manual) toast(`GitHub sync: ${result} (${hiddenList.length} games).`);
+                } catch (e) {
+                    GM_setValue('githubLastError', e.message);
+                    console.error('[VD Filter] GitHub sync failed:', e);
+                    if (manual || !autoErrorShown) {
+                        autoErrorShown = true;
+                        toast(`GitHub sync failed: ${e.message}. The list is still saved on this PC.`, { kind: 'error', timeout: 15000 });
+                    }
+                } finally {
+                    running = null;
+                }
+            })();
+            return running;
+        }
+
+        function scheduleSync() {
+            clearTimeout(timer);
+            timer = setTimeout(() => sync(false), 5000);
+        }
+
+        function start() {
+            setTimeout(() => sync(false), 3000);
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible' && Date.now() - GM_getValue('githubLastSync', 0) > PULL_EVERY) {
+                    sync(false);
+                }
+            });
+        }
+
+        function statusText() {
+            const last = GM_getValue('githubLastSync', 0);
+            const err = GM_getValue('githubLastError', '');
+            const when = last ? `${Math.max(1, Math.round((Date.now() - last) / 60000))} min ago` : 'never';
+            return `GitHub: ${token() ? 'token set' : 'no token (read-only)'} · last sync ${when}` + (err ? ` · last error: ${err}` : '');
+        }
+
+        function setToken() {
+            const current = token();
+            const value = prompt(
+                'GitHub token for the hidden-games sync (Kyzoku/Zokutech).\n' +
+                'Leave empty to turn uploading off.' + (current ? '\n\nA token is already saved.' : ''),
+                '');
+            if (value === null) return;
+            GM_setValue('githubToken', value.trim());
+            alert(value.trim() ? 'Token saved.' : 'Token removed. The list is only read from GitHub now.');
+            if (value.trim()) sync(true);
+        }
+
+        return { sync, scheduleSync, start, statusText, setToken };
+    })();
+
+    // ============================================================
+    // Init
+    // ============================================================
+
+    GM_registerMenuCommand('Manage Hidden Games', () => onReady(showManageDialog));
+    GM_registerMenuCommand('Sync Hidden Games with GitHub now', () => GitHub.sync(true));
+    GM_registerMenuCommand('Set GitHub token', GitHub.setToken);
+
+    whenDeck(deck => {
+        hookDeck(deck);
+        onReady(() => {
+            if (isDeckOk()) {
+                try { sweepList(deck, false); }
+                catch (e) { problem(`Marking hidden games failed (${e.message}).`); }
+            }
+            setupTiles(deck);
+            setupWatchedUndo();
+            GitHub.start();
+        });
+    });
+})();
+
+// ————————————————————————————————————————————————————————————
+// VideoDeck Tweaks
+// ————————————————————————————————————————————————————————————
+
+(function VD_Tweaks() {
+    'use strict';
+
+    if (window.top !== window.self) return;
+    const { W, GT_ID, onReady, whenDeck, isDeckOk, throttleFrame, toast } = VD;
+
+    const WATCHLIST_ID = 'PLh2QIUMkeUlHbkZ4v-E-zSBzrgp0-YvIO';
+    const WATCHLIST_LOGO = 'https://i.imgur.com/zVMejrB.png';
+    const COLLAPSED_WIDTH = 46;         // px
+    const AUTOFILL_COLUMNS = [GT_ID];   // columns that keep loading until they're filled
+    const AUTOFILL_MAX = 15;            // load at most this many batches in a row without the user scrolling
+
+    let showWatched = GM_getValue('showWatched', false);
+
+    // ============================================================
+    // Styles
+    // ============================================================
+
+    GM_addStyle(`
+        /* Watched videos (and hidden games, which are marked watched) */
+        html:not(.vd-show-watched) #columns article.video-template.watched-video,
+        html:not(.vd-show-watched) #columns article.video-template.vd-filter-hidden { display: none !important; }
+
+        /* Long columns: skip layout/paint for tiles that are off screen */
+        #columns article.video-template {
+            content-visibility: auto;
+            contain-intrinsic-size: auto 89px;
+        }
+
+        /* Collapsed columns (nothing unwatched left) */
+        html:not(.vd-show-watched) #columns > section.column.vd-collapsed {
+            width: ${COLLAPSED_WIDTH}px !important;
+            min-width: ${COLLAPSED_WIDTH}px !important;
+            max-width: ${COLLAPSED_WIDTH}px !important;
+            flex: 0 0 ${COLLAPSED_WIDTH}px !important;
+            overflow: hidden !important;
+            position: relative !important;
+        }
+        html:not(.vd-show-watched) #columns > section.vd-collapsed .column-container,
+        html:not(.vd-show-watched) #columns > section.vd-collapsed .column-header > :not(a.column-header-ch-link),
+        html:not(.vd-show-watched) #columns > section.vd-collapsed .column-header-ch-link > :not(span) {
+            display: none !important;
+        }
+        html:not(.vd-show-watched) #columns > section.vd-collapsed::after {
+            content: attr(data-vd-title);
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(90deg);
+            white-space: nowrap;
+            font-size: 18px;
+            color: #aaa;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        /* Watchlist playlist logo */
+        a[href*="list=${WATCHLIST_ID}"] img { content: url("${WATCHLIST_LOGO}"); }
+
+        /* Top bar: column count, refresh buttons */
+        .nav-bar .vd-navitem {
+            display: inline-block;
+            vertical-align: top;
+            height: 38px;
+            line-height: 38px;
+            padding: 0 8px;
+            color: #dedede;
+            font-size: 15px;
+            font-weight: bold;
+            user-select: none;
+        }
+        .nav-bar .btn-search { border-left: 1px solid #212121 !important; }
+        .nav-bar .vd-refresh { padding: 0; }
+        .nav-bar .vd-refresh span { display: inline-block; padding: 0 8px; cursor: pointer; color: #ffb347; }
+        .nav-bar .vd-refresh span + span { border-left: 1px solid #333; font-weight: normal; font-size: 13px; }
+        .nav-bar .vd-refresh span:hover { color: #fff; background: #2a2a2a; }
+        #columns .mCustomScrollBox:focus { outline: none; }
+
+        /* "Hide game" button: same box as the deck's own eye / "..." buttons (.video-watched-toggle), red icon */
+        #${GT_ID} .vd-hide-game-btn {
+            display: none;
+            position: absolute;
+            top: 52px;
+            right: 60px;
+            z-index: 10;
+            width: 16px;
+            padding: 0 5px;
+            line-height: 23px;
+            font-size: 15px;
+            text-align: center;
+            color: #cf0000;
+            border: 1px solid transparent;
+            cursor: pointer;
+        }
+        #${GT_ID} .video-container:hover .vd-hide-game-btn,
+        #${GT_ID} .video-container.hover .vd-hide-game-btn { display: block; }
+        #${GT_ID} .vd-hide-game-btn:hover { color: #8f0000; background-color: #dedede; border: 1px solid #292929; }
+        #${GT_ID} article.video-template.watched-video .vd-hide-game-btn { display: none !important; }
+
+        /* "Load older" button in the GameTrailers header */
+        header.column-header .vd-load-more-btn {
+            position: absolute;
+            top: 6px;
+            right: 94px;
+            width: 32px;
+            height: 32px;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            opacity: .6;
+            z-index: 20;
+        }
+        header.column-header:hover .vd-load-more-btn { display: inline-flex; }
+        header.column-header .vd-load-more-btn:hover { opacity: 1; }
+
+        /* Toasts (undo notices, warnings) */
+        .vd-toasts {
+            position: fixed; left: 16px; bottom: 16px; z-index: 100000;
+            display: flex; flex-direction: column; gap: 8px; max-width: min(560px, 90vw);
+        }
+        .vd-toast {
+            display: flex; align-items: center; gap: 10px;
+            padding: 8px 8px 8px 14px; border-radius: 6px;
+            background: #2b2b2b; color: #eee; border: 1px solid #444;
+            box-shadow: 0 4px 16px rgba(0,0,0,.6);
+            font: 13px system-ui, sans-serif;
+        }
+        .vd-toast-text { flex: 1; overflow-wrap: anywhere; }
+        .vd-toast button {
+            padding: 3px 10px; border-radius: 4px; cursor: pointer; font: bold 12px system-ui, sans-serif;
+            border: 1px solid #4ea1ff; background: transparent; color: #4ea1ff;
+        }
+        .vd-toast button:hover { background: #4ea1ff; color: #111; }
+        .vd-toast button.vd-toast-close { border-color: transparent; color: #999; font-size: 16px; padding: 0 6px; }
+        .vd-toast button.vd-toast-close:hover { background: #3a3a3a; color: #fff; }
+        .vd-toast-error { background: #4a1414; border-color: #c43c3c; }
+
+        /* Hidden games dialog */
+        .vd-dialog-overlay {
+            position: fixed; inset: 0; z-index: 99999;
+            display: flex; align-items: center; justify-content: center;
+            background: rgba(0,0,0,.6);
+        }
+        .vd-dialog {
+            width: 520px; max-width: 95vw; padding: 16px; border-radius: 6px;
+            background: #1e1e1e; color: #eee; box-shadow: 0 0 20px rgba(0,0,0,.8);
+            font: 13px system-ui, sans-serif;
+        }
+        .vd-dialog, .vd-dialog * { user-select: text !important; }
+        .vd-dialog h2 { margin: 0 0 6px; font-size: 18px; }
+        .vd-dialog p { margin: 0 0 10px; color: #aaa; }
+        .vd-dialog p.vd-sync-status { margin: 8px 0 0; font-size: 12px; color: #888; }
+        .vd-dialog textarea {
+            width: 100%; height: 320px; resize: vertical; box-sizing: border-box; padding: 6px;
+            background: #111; color: #eee; border: 1px solid #444; border-radius: 4px;
+            font: 12px monospace;
+        }
+        .vd-dialog-buttons { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+        .vd-dialog-buttons > div { display: flex; gap: 6px; align-items: center; }
+        .vd-dialog button {
+            padding: 4px 10px; font-size: 12px; border-radius: 4px; cursor: pointer;
+            border: 1px solid #555; background: #2b2b2b; color: #eee;
+        }
+        .vd-dialog button:hover { background: #3a3a3a; }
+        .vd-dialog button.vd-primary { background: #2d7cff; border-color: #2d7cff; color: #fff; }
+        .vd-dialog button.vd-primary:hover { background: #1f5fcc; }
+        .vd-dialog .vd-count { color: #888; margin-left: 4px; }
+    `);
+
+    // (hidden is the default, so nothing flashes while <html> doesn't exist yet at document-start)
+    const applyShowWatched = () => {
+        if (document.documentElement) document.documentElement.classList.toggle('vd-show-watched', showWatched);
+        else setTimeout(applyShowWatched, 0);
+    };
+    applyShowWatched();
+
+    function updateScrollbar(section) {
+        const cc = section && section.querySelector('.column-container');
+        if (cc && W.$ && W.$.fn.mCustomScrollbar && cc.classList.contains('mCustomScrollbar')) {
+            W.$(cc).mCustomScrollbar('update');
+        }
+    }
+
+    // ============================================================
+    // Collapse columns with nothing unwatched
+    // ============================================================
+
+    function updateCollapse(section) {
+        if (!section.classList.contains('shown-column')) return;
+        if (!section.dataset.vdTitle) {
+            const strong = section.querySelector('.column-header strong[title]');
+            if (strong) section.dataset.vdTitle = strong.getAttribute('title');
+        }
+        const hasTiles = section.querySelector('article.video-template');
+        const hasUnwatched = section.querySelector('article.video-template:not(.watched-video):not(.vd-filter-hidden)');
+        const collapse = !!hasTiles && !hasUnwatched;
+        if (collapse !== section.classList.contains('vd-collapsed')) {
+            section.classList.toggle('vd-collapsed', collapse);
+            if (!collapse) updateScrollbar(section);
+        }
+    }
+
+    // ============================================================
+    // Top bar: column count + show/hide watched
+    // ============================================================
+
+    // The deck's own eye button (top right) turns on its "hide watched" mode, which stops infinite
+    // scrolling. The script takes the button over: it now shows/hides watched videos with CSS instead.
+    let countItem = null;
+
+    function setupNavBar() {
+        const nav = document.querySelector('.nav-bar');
+        if (!nav || countItem) return;
+
+        countItem = document.createElement('li');
+        countItem.className = 'vd-navitem vd-column-count';
+        const search = nav.querySelector('li.btn-search');
+        nav.insertBefore(countItem, search);
+        updateCount();
+
+        document.addEventListener('click', e => {
+            if (!e.target.closest || !e.target.closest('li.btn-hide-watched')) return;
+            e.stopPropagation();
+            e.preventDefault();
+            showWatched = !showWatched;
+            GM_setValue('showWatched', showWatched);
+            applyShowWatched();
+            refreshEye();
+            afterShowWatchedChange();
+        }, true);
+        refreshEye();
+    }
+
+    // The search box is positioned absolutely right after the "+" button: move it past our items.
+    function positionSearch() {
+        const search = document.querySelector('.nav-bar li.btn-search');
+        if (!search) return;
+        let w = 0;
+        document.querySelectorAll('.nav-bar > li.vd-navitem').forEach(li => { w += li.offsetWidth; });
+        search.style.setProperty('margin-left', `${w + 2}px`, 'important');
+    }
+
+    function refreshEye() {
+        const li = document.querySelector('.nav-bar li.btn-hide-watched');
+        if (!li) return;
+        li.classList.toggle('checked', !showWatched);
+        const icon = li.querySelector('.menu-watched-icon');
+        if (icon) {
+            icon.classList.toggle('icon-eye', showWatched);
+            icon.classList.toggle('icon-eye-slash-close', !showWatched);
+        }
+        const btn = li.querySelector('.menu-watched-btn');
+        if (btn) btn.setAttribute('original-title', showWatched ? 'Hide watched videos' : 'Show watched videos');
+    }
+
+    const updateCount = throttleFrame(() => {
+        if (!countItem) return;
+        const all = document.querySelectorAll('#columns > section.column:not(.hidden-column)').length;
+        const open = document.querySelectorAll('#columns > section.column:not(.hidden-column):not(.vd-collapsed)').length;
+        countItem.textContent = `📺 ${all}`;
+        countItem.title = `${all} columns, ${open} with unwatched videos`;
+        positionSearch();
+    });
+
+    function afterShowWatchedChange() {
+        document.querySelectorAll('#columns > section.column.shown-column').forEach(s => updateScrollbar(s));
+        if (!showWatched) AUTOFILL_COLUMNS.forEach(id => Autofill.check(id, true));
+    }
+
+    // ============================================================
+    // Autofill: keep loading older videos while the column isn't filled
+    // ============================================================
+
+    const Autofill = (() => {
+        const runs = new Map();     // column id -> loads in a row without user scrolling
+
+        function check(columnId, reset) {
+            if (reset) runs.set(columnId, 0);
+            whenDeck(deck => {
+                if (!isDeckOk() || Restore.active()) return;
+                const section = document.getElementById(columnId);
+                if (!section || showWatched || section.classList.contains('vd-collapsed')) return;
+                const cc = section.querySelector('.column-container');
+                const box = section.querySelector('.mCustomScrollBox');
+                const content = section.querySelector('.mCSB_container');
+                if (!cc || !box || !content || section.querySelector('article.spinner-article')) return;
+
+                // bottom of the last visible tile vs. bottom of the visible area
+                const tiles = content.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden)');
+                const last = tiles[tiles.length - 1];
+                const boxRect = box.getBoundingClientRect();
+                const bottom = last ? last.getBoundingClientRect().bottom : boxRect.top;
+                if (bottom > boxRect.bottom + boxRect.height) return;     // a screen of videos still below
+
+                const n = runs.get(columnId) || 0;
+                if (n >= AUTOFILL_MAX) return;
+                runs.set(columnId, n + 1);
+                deck.Dc(cc);        // Video Deck's own "reached the bottom" loader
+            });
+        }
+
+        // Scrolling in the column resets the limit.
+        document.addEventListener('wheel', e => {
+            const s = e.target.closest && e.target.closest('#columns > section.column');
+            if (s && AUTOFILL_COLUMNS.includes(s.id)) check(s.id, true);
+        }, { passive: true, capture: true });
+
+        return { check };
+    })();
+
+    // ============================================================
+    // Auto-refresh: ask instead of reloading; "Keep place" refresh
+    // ============================================================
+
+    // Video Deck reloads the whole page 4 hours after it starts (unless a video is open).
+    // Catch that one timer and show "Refresh" / "Keep place" buttons in the top bar instead.
+    const DECK_RELOAD_MS = 4 * 60 * 60 * 1000;
+    let refreshItem = null;
+
+    function showRefreshButtons() {
+        if (refreshItem) return;
+        const count = document.querySelector('.nav-bar .vd-column-count');
+        if (!count) return void setTimeout(showRefreshButtons, 1000);
+        refreshItem = document.createElement('li');
+        refreshItem.className = 'vd-navitem vd-refresh';
+        const plain = document.createElement('span');
+        plain.textContent = '↻ Refresh';
+        plain.title = 'Video Deck wants to refresh (it does every 4 hours). Click to refresh now.';
+        plain.addEventListener('click', () => location.reload());
+        const keep = document.createElement('span');
+        keep.textContent = 'Keep place';
+        keep.title = 'Refresh, then load GameTrailers back down to where you are now.';
+        keep.addEventListener('click', () => Restore.saveAndReload());
+        refreshItem.append(plain, keep);
+        count.after(refreshItem);
+        positionSearch();
+    }
+
+    (function catchDeckReload() {
+        const realSetTimeout = W.setTimeout;
+        W.setTimeout = function (fn, ms, ...rest) {
+            if (ms === DECK_RELOAD_MS && typeof fn === 'function') {
+                return realSetTimeout.call(W, showRefreshButtons, ms);
+            }
+            return realSetTimeout.call(W, fn, ms, ...rest);
+        };
+    })();
+
+    // Remember how far GameTrailers is loaded and which video is at the top of the view; after the
+    // reload, load back down to it and scroll there.
+    const Restore = (() => {
+        const KEY = 'vdRestorePlace';
+        let running = false;
+
+        function topVisibleTile(section) {
+            const box = section.querySelector('.mCustomScrollBox');
+            if (!box) return null;
+            const top = box.getBoundingClientRect().top;
+            for (const t of section.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden)')) {
+                if (t.getBoundingClientRect().bottom > top + 10) return t;
+            }
+            return null;
+        }
+
+        function saveAndReload() {
+            const section = document.getElementById(GT_ID);
+            if (section) {
+                const tile = topVisibleTile(section);
+                sessionStorage.setItem(KEY, JSON.stringify({
+                    count: section.querySelectorAll('article.video-template').length,
+                    id: tile ? tile.dataset.id : null,
+                    at: Date.now()
+                }));
+            }
+            location.reload();
+        }
+
+        function resume() {
+            let saved = null;
+            try { saved = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { /* ignore */ }
+            sessionStorage.removeItem(KEY);
+            if (!saved || Date.now() - saved.at > 5 * 60 * 1000 || saved.count <= 15) return;
+
+            whenDeck(deck => {
+                if (!isDeckOk()) return;
+                running = true;
+                let cancelled = false;
+                const note = toast(`Restoring your place in GameTrailers… 0 / ${saved.count}`, {
+                    sticky: true, action: 'Stop', onAction: () => { cancelled = true; }
+                });
+                const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+                (async () => {
+                    let section = null;
+                    for (let i = 0; i < 300 && !section; i++) {          // wait for the column
+                        const s = document.getElementById(GT_ID);
+                        if (s && s.querySelector('article.video-template')) section = s;
+                        else await sleep(100);
+                    }
+                    if (!section) { note.close(); running = false; return; }
+                    const cc = section.querySelector('.column-container');
+                    let count = 0, lastGrowth = Date.now();
+                    while (!cancelled) {
+                        const n = section.querySelectorAll('article.video-template').length;
+                        if (n > count) { count = n; lastGrowth = Date.now(); }
+                        note.setText(`Restoring your place in GameTrailers… ${Math.min(count, saved.count)} / ${saved.count}`);
+                        if (count >= saved.count || Date.now() - lastGrowth > 20000) break;
+                        if (!section.querySelector('article.spinner-article')) deck.Dc(cc);
+                        await sleep(120);
+                    }
+                    running = false;
+                    note.close();
+                    if (cancelled) return;
+                    const target = saved.id && section.querySelector(`article.video-template[data-id="${CSS.escape(saved.id)}"]`);
+                    if (target && W.$) {
+                        W.$(cc).mCustomScrollbar('scrollTo', target, { scrollInertia: 0 });
+                        toast('Back where you were in GameTrailers.', { timeout: 4000 });
+                    }
+                })();
+            });
+        }
+
+        return { saveAndReload, resume, active: () => running };
+    })();
+
+    // ============================================================
+    // Keyboard scrolling: the column under the mouse gets focus
+    // ============================================================
+
+    // The deck's scrollbar plugin scrolls a column with PgUp/PgDn/Home/End/arrows once its scroll box
+    // has focus. Give that focus to whichever column the mouse is over, unless you're typing somewhere.
+    function canTakeFocus() {
+        const a = document.activeElement;
+        if (!a || a === document.body) return true;
+        if (a.matches('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return false;
+        if (a.closest('.modal, .vd-dialog-overlay')) return false;
+        return true;
+    }
+
+    let lastHovered = null;
+    document.addEventListener('mouseover', e => {
+        const section = e.target.closest && e.target.closest('#columns > section.column');
+        if (!section || section === lastHovered) return;
+        lastHovered = section;
+        const box = section.querySelector('.mCustomScrollBox');
+        if (box && canTakeFocus() && !box.contains(document.activeElement)) box.focus({ preventScroll: true });
+    }, { passive: true });
+
+    // ============================================================
+    // "Load older" button (GameTrailers header)
+    // ============================================================
+
+    function addLoadMoreButton(section) {
+        const header = section.querySelector('header.column-header');
+        if (!header || header.querySelector('.vd-load-more-btn')) return;
+        const btn = document.createElement('a');
+        btn.className = 'vd-load-more-btn tooltip';
+        btn.setAttribute('original-title', 'Load older videos');
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('width', '22');
+        svg.setAttribute('height', '22');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'white');
+        svg.setAttribute('stroke-width', '2');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        const line = document.createElementNS(ns, 'line');
+        [['x1', 12], ['y1', 5], ['x2', 12], ['y2', 19]].forEach(([k, v]) => line.setAttribute(k, v));
+        const poly = document.createElementNS(ns, 'polyline');
+        poly.setAttribute('points', '5 12 12 19 19 12');
+        svg.append(line, poly);
+        btn.append(svg);
+        btn.addEventListener('click', e => {
+            e.preventDefault();
+            const cc = section.querySelector('.column-container');
+            if (cc && W.$) W.$(cc).mCustomScrollbar('scrollTo', 'bottom', { scrollInertia: 0 });
+        });
+        const link = header.querySelector('.column-header-ch-link');
+        if (link) link.after(btn);
+    }
+
+    // ============================================================
+    // Init
+    // ============================================================
+
+    VD_Events.onColumnChange(section => {
+        updateCollapse(section);
+        updateCount();
+        if (section.id === GT_ID) addLoadMoreButton(section);
+        if (AUTOFILL_COLUMNS.includes(section.id)) Autofill.check(section.id);
+    });
+
+    onReady(() => {
+        const waitNav = () => (document.querySelector('.nav-bar') ? setupNavBar() : setTimeout(waitNav, 200));
+        waitNav();
+        Restore.resume();
+    });
+})();
