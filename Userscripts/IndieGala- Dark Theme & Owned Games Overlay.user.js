@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         IndieGala: Dark Theme & Owned Games Overlay
-// @version      2026.11.26
+// @version      2026.11.28
 // @license      none
 // @description  Dark Theme:
 //               Full dark theme for the main IndieGala site (home, store, giveaways, menus).
@@ -17,8 +17,8 @@
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @run-at       document-start
-// @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/IndieGala-%20Dark%20Theme%20%26%20Owned%20Games%20Overlay.user.js
-// @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/IndieGala-%20Dark%20Theme%20%26%20Owned%20Games%20Overlay.user.js
+// @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/IndieGala-%20Dark%20Theme%20%26%20Owned%20Games%20Overlay.user.js
+// @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/IndieGala-%20Dark%20Theme%20%26%20Owned%20Games%20Overlay.user.js
 // ==/UserScript==
 
 // ————————————————————————————————————————————————————————————

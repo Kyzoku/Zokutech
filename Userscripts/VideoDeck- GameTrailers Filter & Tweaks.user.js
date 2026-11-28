@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.28.4
+// @version       2026.11.28.5
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -25,8 +25,8 @@
 // @grant         GM_addStyle
 // @grant         unsafeWindow
 // @run-at        document-start
-// @downloadURL   https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/VideoDeck-%20GameTrailers%20Filter%20%26%20Tweaks.user.js
-// @updateURL     https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/VideoDeck-%20GameTrailers%20Filter%20%26%20Tweaks.user.js
+// @downloadURL   https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/VideoDeck-%20GameTrailers%20Filter%20%26%20Tweaks.user.js
+// @updateURL     https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/VideoDeck-%20GameTrailers%20Filter%20%26%20Tweaks.user.js
 // ==/UserScript==
 
 // ————————————————————————————————————————————————————————————

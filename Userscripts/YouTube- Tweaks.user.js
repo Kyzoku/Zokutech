@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         YouTube: Tweaks
-// @version      2026.11.26.3
+// @version      2026.11.28
 // @license      none
 // @description  Combined YouTube tweaks (replaces 5 separate scripts).
 //               URL Cleaner: removes &list from loaded video URLs (keeps the timestamp) and strips tracking params.
@@ -12,8 +12,8 @@
 // @grant        GM_addStyle
 // @run-at       document-start
 // @noframes
-// @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/YouTube-%20Tweaks.user.js
-// @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/YouTube-%20Tweaks.user.js
+// @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/YouTube-%20Tweaks.user.js
+// @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/YouTube-%20Tweaks.user.js
 // ==/UserScript==
 
 (function () {

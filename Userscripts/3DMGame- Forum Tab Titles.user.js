@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         3DMGame: Forum Tab Titles
-// @version      2026.11.26
+// @version      2026.11.28
 // @license      none
 // @description  Short tab titles on the 3DMGame 0day forum ("3DMGame", "3DMGame: Page N").
 // @author       Kryzalin
@@ -8,8 +8,8 @@
 // @match        *://bbs.3dmgame.com/game0day
 // @run-at       document-idle
 // @grant        none
-// @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/3DMGame-%20Forum%20Tab%20Titles.user.js
-// @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/3DMGame-%20Forum%20Tab%20Titles.user.js
+// @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/3DMGame-%20Forum%20Tab%20Titles.user.js
+// @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/3DMGame-%20Forum%20Tab%20Titles.user.js
 // ==/UserScript==
 
 (function () {

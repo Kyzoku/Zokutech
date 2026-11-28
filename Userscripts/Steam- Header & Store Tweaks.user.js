@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Steam: Header & Store Tweaks
-// @version      2026.11.26.7
+// @version      2026.11.28
 // @license      none
 // @description  Part: Compacts the Steam header and hides broadcast/sale banners (store + community).
 //               Part: Adult-only store pages get a 🔞 banner and a purple theme (Steam blues recoloured).
@@ -14,8 +14,8 @@
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
 // @run-at       document-start
-// @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/Steam-%20Header%20%26%20Store%20Tweaks.user.js
-// @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/userscripts/Steam-%20Header%20%26%20Store%20Tweaks.user.js
+// @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/Steam-%20Header%20%26%20Store%20Tweaks.user.js
+// @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/Steam-%20Header%20%26%20Store%20Tweaks.user.js
 // ==/UserScript==
 
 (function () {
