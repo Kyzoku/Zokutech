@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.28.6
+// @version       2026.11.29
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -15,7 +15,11 @@
 //                GameTrailers keeps loading older videos until the column is filled, column count,
 //                Watchlist logo, "load older" button, lighter rendering of long columns,
 //                PgUp/PgDn scroll the column under the mouse, "Refresh" / "Keep place" buttons instead of
-//                the 4-hour auto-reload, visible warning if a Video Deck update breaks the script.
+//                the 4-hour auto-reload (breathing refresh icon; "keep place" for every scrolled column),
+//                missing thumbnails loaded,
+//                visible warning if a Video Deck update breaks the script.
+//
+//                Shorts: YouTube Shorts are hidden in every channel column (Violentmonkey menu: Hide Shorts ON/OFF).
 // @author        Kryzalin
 // @match         https://youtube.videodeck.net/*
 // @icon          https://www.google.com/s2/favicons?sz=64&domain=videodeck.net
@@ -836,6 +840,165 @@ const VD_Events = (() => {
 })();
 
 // ————————————————————————————————————————————————————————————
+// VideoDeck Shorts
+// ————————————————————————————————————————————————————————————
+
+// YouTube keeps a hidden playlist of each channel's Shorts: the channel id with "UUSH" instead of "UC".
+// Read it through Video Deck's own YouTube connection (YTVD.A, one cheap request per channel) and hide
+// those videos. Known Shorts are remembered, so they're hidden at once on the next visit.
+(function VD_Shorts() {
+    'use strict';
+
+    if (window.top !== window.self) return;
+    const { W, whenDeck, isDeckOk, onReady, problem, log } = VD;
+
+    const ENABLED = GM_getValue('hideShorts', true);
+    GM_registerMenuCommand(`Hide Shorts: ${ENABLED ? 'ON (click to turn off)' : 'OFF (click to turn on)'}`, () => {
+        GM_setValue('hideShorts', !ENABLED);
+        location.reload();
+    });
+    if (!ENABLED) return;
+
+    const RECHECK_MS = 30 * 60 * 1000;      // re-read a channel's Shorts list at most every 30 min (and when new videos arrive)
+    const MAX_KNOWN = 20000;
+    const MAX_PAGES = 10;                   // 50 Shorts per page: look back at most 500 Shorts per channel per visit
+    const SHORT_MAX_SECONDS = 180;          // Shorts are at most 3 minutes; longer videos are never checked
+
+    const markRoot = () => {
+        if (document.documentElement) document.documentElement.classList.add('vd-hide-shorts');
+        else setTimeout(markRoot, 0);
+    };
+    markRoot();
+
+    let known = GM_getValue('shortIds', {});            // video id -> 1
+    let checkedAt = GM_getValue('shortsCheckedAt', {}); // channel id -> time of last check
+    const state = {};                                   // channel id -> { next: pageToken, pages, busy }
+    let saveTimer = null;
+
+    function save() {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+            const ids = Object.keys(known);
+            if (ids.length > MAX_KNOWN) {
+                const keep = {};
+                ids.slice(-MAX_KNOWN).forEach(id => { keep[id] = 1; });
+                known = keep;
+            }
+            GM_setValue('shortIds', known);
+            GM_setValue('shortsCheckedAt', checkedAt);
+        }, 2000);
+    }
+
+    const isChannel = id => /^UC[\w-]{22}$/.test(id || '');
+
+    function seconds(iso) {
+        const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || '');
+        return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : null;
+    }
+
+    function tagSection(section) {
+        for (const tile of section.querySelectorAll('article.video-template:not(.vd-short)')) {
+            if (known[tile.dataset.id]) tile.classList.add('vd-short');
+        }
+    }
+
+    function fetchPage(deck, channel, fresh) {
+        const st = state[channel] || (state[channel] = { next: null, pages: 0, busy: false });
+        if (st.busy) return;
+        if (fresh) { st.next = null; st.pages = 0; }
+        else if (!st.next || st.pages >= MAX_PAGES) return;
+        st.busy = true;
+        const params = { part: 'contentDetails', maxResults: 50, playlistId: 'UUSH' + channel.slice(2) };
+        if (st.next) params.pageToken = st.next;
+        try {
+            deck.A('playlistItems', params, res => {
+                st.busy = false;
+                if (!res || res.error || !Array.isArray(res.items)) {
+                    // 404 = channel has no Shorts at all; anything else: try again on the next check
+                    st.next = null;
+                    if (res && res.error && res.error.code !== 404) log('Shorts list failed', channel, res.error);
+                    return;
+                }
+                st.pages++;
+                st.next = res.nextPageToken || null;
+                let added = 0;
+                for (const it of res.items) {
+                    const id = it.contentDetails && it.contentDetails.videoId;
+                    if (id && !known[id]) { known[id] = 1; added++; }
+                }
+                checkedAt[channel] = Date.now();
+                save();
+                const section = document.getElementById(channel);
+                if (section && added) { tagSection(section); VD_Events.columnChanged(channel); }
+                if (section) maybeLoadMore(deck, section);
+            });
+        } catch (e) {
+            st.busy = false;
+            log('Shorts list error', e);
+        }
+    }
+
+    // Deep in a column: a short-length video that isn't known yet may be an older Short beyond the
+    // pages read so far, so read the next page.
+    function maybeLoadMore(deck, section) {
+        const st = state[section.id];
+        if (!st || !st.next || st.busy || st.pages >= MAX_PAGES) return;
+        for (const tile of section.querySelectorAll('article.video-template:not(.vd-short)')) {
+            const id = tile.dataset.id;
+            const d = deck.o && deck.o[id];
+            const sec = d && seconds(d.videoLength);
+            if (sec !== null && sec <= SHORT_MAX_SECONDS && !known[id]) return fetchPage(deck, section.id, false);
+        }
+    }
+
+    function start(deck) {
+        if (typeof deck.A !== 'function') {
+            problem("Shorts can't be detected: Video Deck seems to have been updated (missing: A).");
+            return;
+        }
+        // first check of every channel column, a few at a time
+        const queue = [...document.querySelectorAll('#columns > section.column')].map(s => s.id)
+            .filter(id => isChannel(id) && Date.now() - (checkedAt[id] || 0) > RECHECK_MS);
+        let i = 0;
+        const next = () => {
+            if (i >= queue.length) return;
+            fetchPage(deck, queue[i++], true);
+            setTimeout(next, 250);
+        };
+        next();
+
+        // New videos at the top (deck's Kb): re-read that channel's newest Shorts.
+        const orig = deck.Kb;
+        if (typeof orig === 'function' && !orig.__vdShortsWrapped) {
+            const wrapped = function (columnId) {
+                const r = orig.apply(this, arguments);
+                if (isChannel(columnId)) setTimeout(() => fetchPage(deck, columnId, true), 1500);
+                return r;
+            };
+            wrapped.__vdShortsWrapped = true;
+            wrapped.__vdWrapped = orig.__vdWrapped;
+            deck.Kb = wrapped;
+        }
+
+        VD_Events.onColumnChange(section => {
+            if (!isChannel(section.id)) return;
+            tagSection(section);
+            maybeLoadMore(deck, section);
+        });
+        document.querySelectorAll('#columns > section.column').forEach(s => { if (isChannel(s.id)) tagSection(s); });
+    }
+
+    whenDeck(deck => onReady(() => {
+        // wait until the columns exist (the deck builds them after signing in)
+        const wait = (n = 0) => {
+            if (document.querySelector('#columns > section.column article.video-template') || n > 150) start(deck);
+            else setTimeout(() => wait(n + 1), 200);
+        };
+        wait();
+    }));
+})();
+
+// ————————————————————————————————————————————————————————————
 // VideoDeck Tweaks
 // ————————————————————————————————————————————————————————————
 
@@ -911,10 +1074,46 @@ const VD_Events = (() => {
             user-select: none;
         }
         .nav-bar .btn-search { border-left: 1px solid #212121 !important; }
-        .nav-bar .vd-refresh { padding: 0; }
-        .nav-bar .vd-refresh span { display: inline-block; padding: 0 8px; cursor: pointer; color: #ffb347; }
-        .nav-bar .vd-refresh span + span { border-left: 1px solid #333; font-weight: normal; font-size: 13px; }
-        .nav-bar .vd-refresh span:hover { color: #fff; background: #2a2a2a; }
+        /* Refresh icon: same box as the deck's eye button (li.btn-hide-watched: absolute, right 63px, 63×39),
+           placed just left of it, with a slow "breathing" glow; click opens a small menu */
+        .nav-bar li.vd-refresh {
+            position: absolute; top: 0; right: 126px; width: 63px; height: 39px;
+            list-style: none; z-index: 30;
+        }
+        .nav-bar li.vd-refresh .vd-refresh-btn {
+            height: 39px; box-sizing: border-box; padding-top: 9px; text-align: center; cursor: pointer;
+            border-right: 1px solid #212121; border-left: 1px solid #212121; color: #ffb347;
+        }
+        .nav-bar li.vd-refresh .vd-refresh-btn svg {
+            width: 20px; height: 20px; display: inline-block;
+            animation: vd-breathe 2.8s ease-in-out infinite;
+        }
+        .nav-bar li.vd-refresh .vd-refresh-btn:hover,
+        .nav-bar li.vd-refresh.vd-open .vd-refresh-btn { background: #302f2f; }
+        .nav-bar li.vd-refresh .vd-refresh-btn:hover svg,
+        .nav-bar li.vd-refresh.vd-open .vd-refresh-btn svg { animation: none; opacity: 1; color: #ffc46b; }
+        @keyframes vd-breathe {
+            0%, 100% { opacity: .45; filter: none; }
+            50%      { opacity: 1;   filter: drop-shadow(0 0 5px rgba(255, 179, 71, .85)); }
+        }
+        .nav-bar li.vd-refresh .vd-refresh-menu {
+            display: none; position: absolute; top: 39px; right: 0; width: 210px;
+            background: #302f2f; border-left: 1px solid #212121; border-bottom: 1px solid #212121;
+            border-bottom-left-radius: 3px; box-shadow: 0 2px 6px rgba(0,0,0,.5);
+        }
+        .nav-bar li.vd-refresh.vd-open .vd-refresh-menu { display: block; }
+        .nav-bar li.vd-refresh .vd-refresh-menu div {
+            padding: 11px 14px; border-top: 1px solid #212121; cursor: pointer;
+            color: #dedede; font-size: 13px; font-weight: bold; line-height: 1; text-align: left; white-space: nowrap;
+        }
+        .nav-bar li.vd-refresh .vd-refresh-menu div:hover { background: #3c3b3b; color: #fff; }
+        .nav-bar li.vd-refresh .vd-refresh-menu div.vd-refresh-note {
+            cursor: default; color: #8a8a8a; font-weight: normal; font-size: 11px; line-height: 1.35; white-space: normal;
+        }
+        .nav-bar li.vd-refresh .vd-refresh-menu div.vd-refresh-note:hover { background: none; color: #8a8a8a; }
+
+        /* YouTube Shorts (marked by VD_Shorts) */
+        html.vd-hide-shorts #columns article.video-template.vd-short { display: none !important; }
         #columns .mCustomScrollBox:focus { outline: none; }
 
         /* "Hide game" button: same box as the deck's own eye / "..." buttons (.video-watched-toggle), red icon */
@@ -1034,7 +1233,7 @@ const VD_Events = (() => {
             if (strong) section.dataset.vdTitle = strong.getAttribute('title');
         }
         const hasTiles = section.querySelector('article.video-template');
-        const hasUnwatched = section.querySelector('article.video-template:not(.watched-video):not(.vd-filter-hidden)');
+        const hasUnwatched = section.querySelector('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short)');
         const collapse = !!hasTiles && !hasUnwatched;
         if (collapse !== section.classList.contains('vd-collapsed')) {
             section.classList.toggle('vd-collapsed', collapse);
@@ -1104,8 +1303,22 @@ const VD_Events = (() => {
         positionSearch();
     });
 
+    // Video Deck loads a tile's thumbnail (data-src → src) only when it redraws a column, and only for
+    // tiles visible at that moment. New videos arriving in a collapsed column (or watched tiles shown
+    // later) were skipped and stayed blank. Load any that are visible now, with the deck's own loader.
+    function loadThumbs(section) {
+        const deck = W.YTVD;
+        if (!deck || typeof deck.hc !== 'function' || !W.$) return;
+        const sel = showWatched
+            ? '.column-header-ch-link img[data-src], article.video-template:not(.vd-short) .video-thumb img[data-src]'
+            : '.column-header-ch-link img[data-src], article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short) .video-thumb img[data-src]';
+        for (const img of section.querySelectorAll(sel)) {
+            if (img.getClientRects().length) deck.hc(W.$(img));
+        }
+    }
+
     function afterShowWatchedChange() {
-        document.querySelectorAll('#columns > section.column.shown-column').forEach(s => updateScrollbar(s));
+        document.querySelectorAll('#columns > section.column.shown-column').forEach(s => { updateScrollbar(s); loadThumbs(s); });
         if (!showWatched) AUTOFILL_COLUMNS.forEach(id => Autofill.check(id, true));
     }
 
@@ -1128,7 +1341,7 @@ const VD_Events = (() => {
                 if (!cc || !box || !content || section.querySelector('article.spinner-article')) return;
 
                 // bottom of the last visible tile vs. bottom of the visible area
-                const tiles = content.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden)');
+                const tiles = content.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short)');
                 const last = tiles[tiles.length - 1];
                 const boxRect = box.getBoundingClientRect();
                 const bottom = last ? last.getBoundingClientRect().bottom : boxRect.top;
@@ -1161,21 +1374,54 @@ const VD_Events = (() => {
 
     function showRefreshButtons() {
         if (refreshItem) return;
-        const count = document.querySelector('.nav-bar .vd-column-count');
-        if (!count) return void setTimeout(showRefreshButtons, 1000);
+        const eye = document.querySelector('.nav-bar li.btn-hide-watched');
+        if (!eye) return void setTimeout(showRefreshButtons, 1000);
+
         refreshItem = document.createElement('li');
-        refreshItem.className = 'vd-navitem vd-refresh';
-        const plain = document.createElement('span');
-        plain.textContent = '↻ Refresh';
-        plain.title = 'Video Deck wants to refresh (it does every 4 hours). Click to refresh now.';
-        plain.addEventListener('click', () => location.reload());
-        const keep = document.createElement('span');
-        keep.textContent = 'Keep place';
-        keep.title = 'Refresh, then load GameTrailers back down to where you are now.';
-        keep.addEventListener('click', () => Restore.saveAndReload());
-        refreshItem.append(plain, keep);
-        count.after(refreshItem);
-        positionSearch();
+        refreshItem.className = 'vd-refresh';
+
+        const btn = document.createElement('div');
+        btn.className = 'vd-refresh-btn tooltip';
+        btn.setAttribute('original-title', 'Video Deck wants to refresh');
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '2.2');
+        svg.setAttribute('stroke-linecap', 'round');
+        svg.setAttribute('stroke-linejoin', 'round');
+        for (const d of ['M20 11a8 8 0 0 0-14.3-4.9L4 8', 'M4 3v5h5', 'M4 13a8 8 0 0 0 14.3 4.9L20 16', 'M20 21v-5h-5']) {
+            const path = document.createElementNS(ns, 'path');
+            path.setAttribute('d', d);
+            svg.append(path);
+        }
+        btn.append(svg);
+
+        const menu = document.createElement('div');
+        menu.className = 'vd-refresh-menu';
+        const item = (text, onClick, cls) => {
+            const d = document.createElement('div');
+            d.textContent = text;
+            if (cls) d.className = cls;
+            if (onClick) d.addEventListener('click', onClick);
+            menu.append(d);
+        };
+        item('↻  Refresh', () => location.reload());
+        item('↻  Refresh & keep place', () => Restore.saveAndReload());
+        item('Video Deck reloads itself every 4 hours. "Keep place" loads each scrolled column back down to where you are.', null, 'vd-refresh-note');
+
+        btn.addEventListener('click', e => {
+            e.stopPropagation();
+            refreshItem.classList.toggle('vd-open');
+            VD.clearTooltips();
+        });
+        document.addEventListener('click', e => {
+            if (refreshItem && !refreshItem.contains(e.target)) refreshItem.classList.remove('vd-open');
+        });
+
+        refreshItem.append(btn, menu);
+        eye.before(refreshItem);
     }
 
     (function catchDeckReload() {
@@ -1188,32 +1434,42 @@ const VD_Events = (() => {
         };
     })();
 
-    // Remember how far GameTrailers is loaded and which video is at the top of the view; after the
-    // reload, load back down to it and scroll there.
+    // Before refreshing, remember every column that's scrolled down or has older videos loaded: how many
+    // tiles it had and which video was at the top of the view. After the reload, load each one back down
+    // to that point (one column at a time) and scroll there.
     const Restore = (() => {
         const KEY = 'vdRestorePlace';
+        const BASE_TILES = 15;          // what a column shows before any "load older"
         let running = false;
+
+        const columnName = section =>
+            section.dataset.vdTitle || (section.querySelector('.column-header strong[title]') || {}).title || 'column';
 
         function topVisibleTile(section) {
             const box = section.querySelector('.mCustomScrollBox');
             if (!box) return null;
             const top = box.getBoundingClientRect().top;
-            for (const t of section.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden)')) {
+            for (const t of section.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short)')) {
                 if (t.getBoundingClientRect().bottom > top + 10) return t;
             }
             return null;
         }
 
+        function scrolledBy(section) {
+            const content = section.querySelector('.mCSB_container');
+            return content ? Math.abs(parseFloat(content.style.top) || 0) : 0;
+        }
+
         function saveAndReload() {
-            const section = document.getElementById(GT_ID);
-            if (section) {
-                const tile = topVisibleTile(section);
-                sessionStorage.setItem(KEY, JSON.stringify({
-                    count: section.querySelectorAll('article.video-template').length,
-                    id: tile ? tile.dataset.id : null,
-                    at: Date.now()
-                }));
+            const cols = [];
+            for (const section of document.querySelectorAll('#columns > section.column.shown-column:not(.vd-collapsed)')) {
+                const count = section.querySelectorAll('article.video-template').length;
+                const scrolled = scrolledBy(section) > 20;
+                if (count <= BASE_TILES && !scrolled) continue;
+                const tile = scrolled ? topVisibleTile(section) : null;
+                cols.push({ col: section.id, count, id: tile ? tile.dataset.id : null });
             }
+            if (cols.length) sessionStorage.setItem(KEY, JSON.stringify({ cols, at: Date.now() }));
             location.reload();
         }
 
@@ -1221,42 +1477,52 @@ const VD_Events = (() => {
             let saved = null;
             try { saved = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { /* ignore */ }
             sessionStorage.removeItem(KEY);
-            if (!saved || Date.now() - saved.at > 5 * 60 * 1000 || saved.count <= 15) return;
+            if (!saved || Date.now() - saved.at > 5 * 60 * 1000) return;
+            if (!saved.cols && saved.count) saved.cols = [{ col: GT_ID, count: saved.count, id: saved.id }];   // older format
+            const cols = (saved.cols || []).filter(c => c && c.col);
+            if (!cols.length) return;
 
             whenDeck(deck => {
                 if (!isDeckOk()) return;
                 running = true;
                 let cancelled = false;
-                const note = toast(`Restoring your place in GameTrailers… 0 / ${saved.count}`, {
+                const note = toast('Restoring your place…', {
                     sticky: true, action: 'Stop', onAction: () => { cancelled = true; }
                 });
                 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
                 (async () => {
-                    let section = null;
-                    for (let i = 0; i < 300 && !section; i++) {          // wait for the column
-                        const s = document.getElementById(GT_ID);
-                        if (s && s.querySelector('article.video-template')) section = s;
-                        else await sleep(100);
-                    }
-                    if (!section) { note.close(); running = false; return; }
-                    const cc = section.querySelector('.column-container');
-                    let count = 0, lastGrowth = Date.now();
-                    while (!cancelled) {
-                        const n = section.querySelectorAll('article.video-template').length;
-                        if (n > count) { count = n; lastGrowth = Date.now(); }
-                        note.setText(`Restoring your place in GameTrailers… ${Math.min(count, saved.count)} / ${saved.count}`);
-                        if (count >= saved.count || Date.now() - lastGrowth > 20000) break;
-                        if (!section.querySelector('article.spinner-article')) deck.Dc(cc);
-                        await sleep(120);
+                    let restored = 0;
+                    for (let ci = 0; ci < cols.length && !cancelled; ci++) {
+                        const c = cols[ci];
+                        const prefix = cols.length > 1 ? ` (${ci + 1}/${cols.length})` : '';
+                        let section = null;
+                        for (let i = 0; i < 300 && !section && !cancelled; i++) {     // wait for the column
+                            const s = document.getElementById(c.col);
+                            if (s && s.querySelector('article.video-template')) section = s;
+                            else await sleep(100);
+                        }
+                        if (!section) continue;
+                        const name = columnName(section);
+                        const cc = section.querySelector('.column-container');
+                        let count = 0, lastGrowth = Date.now();
+                        while (!cancelled) {
+                            const n = section.querySelectorAll('article.video-template').length;
+                            if (n > count) { count = n; lastGrowth = Date.now(); }
+                            note.setText(`Restoring your place: ${name}${prefix} – ${Math.min(count, c.count)} / ${c.count}`);
+                            if (count >= c.count || Date.now() - lastGrowth > 20000) break;
+                            if (!section.querySelector('article.spinner-article')) deck.Dc(cc);
+                            await sleep(120);
+                        }
+                        if (cancelled) break;
+                        const target = c.id && section.querySelector(`article.video-template[data-id="${CSS.escape(c.id)}"]`);
+                        if (target && W.$) W.$(cc).mCustomScrollbar('scrollTo', target, { scrollInertia: 0 });
+                        restored++;
                     }
                     running = false;
                     note.close();
-                    if (cancelled) return;
-                    const target = saved.id && section.querySelector(`article.video-template[data-id="${CSS.escape(saved.id)}"]`);
-                    if (target && W.$) {
-                        W.$(cc).mCustomScrollbar('scrollTo', target, { scrollInertia: 0 });
-                        toast('Back where you were in GameTrailers.', { timeout: 4000 });
+                    if (!cancelled && restored) {
+                        toast(restored > 1 ? `Back where you were in ${restored} columns.` : 'Back where you were.', { timeout: 4000 });
                     }
                 })();
             });
@@ -1330,6 +1596,7 @@ const VD_Events = (() => {
     VD_Events.onColumnChange(section => {
         updateCollapse(section);
         updateCount();
+        loadThumbs(section);
         if (section.id === GT_ID) addLoadMoreButton(section);
         if (AUTOFILL_COLUMNS.includes(section.id)) Autofill.check(section.id);
     });
