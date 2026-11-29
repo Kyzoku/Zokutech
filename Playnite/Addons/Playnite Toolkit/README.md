@@ -12,6 +12,11 @@ Double-click `build.bat`. It uses the C# compiler that comes with Windows and lo
   - Extension data items shown in orange hold sign-ins or API keys (store libraries, Screenshot Gallery). They start unchecked.
   - Items marked **[tracks specific games]** (Listicles, Play Notes, or any add-on whose data mentions games in this library) get a warning when packing: the other Playnite may not have those games and can show "Game not found" messages. You can include them, leave them out, or cancel.
 - **Clean up leftover extension data:** Extensions → Playnite Toolkit. It lists `ExtensionsData` folders that no installed add-on uses (enabled, disabled or built-in) and moves the ones you tick to the Recycle Bin. By default it first saves a zip backup in `ToolkitBackups` (in the Playnite folder). *Restore extension data from a backup…* puts chosen folders back.
+- **Bulk metadata edits with Claude:**
+  - *Export for Claude…* (right-click game(s)) or Extensions → *Export unfinished games for Claude…* saves a JSON file with each game's current values, your library's genre/feature/series/tag/company names, and some finished entries as examples. The first time, it asks for an exchange folder (pick one Claude can reach, not inside a public repo; change it with *Choose Claude exchange folder…*).
+  - Claude writes an edits file (`"Format": "PlayniteToolkitClaudeEdits"`). Each game lists only the fields to set; each field is replaced as a whole. Fields: Name, SortingName, Genres, Developers, Publishers, Features, Tags, ReleaseDate (`2013`, `2013-11` or `2013-11-08`), Series, CriticScore, CommunityScore (0–100), Version, Description, Links (`[{"Name","Url"}]`, blank name + url = separator). An optional `Note` shows in the preview only.
+  - *Apply edits from Claude…* shows old → new for every game and field with checkboxes, warns about names not in your library yet, and never drops a game's local file links. It saves a backup of the old values, applies the changes, and adds the **🔎 Claude - Review** category (optional).
+  - *Undo last Claude edits* puts the backed-up values (and categories) back. Backups are in the data folder's `claude-edits\Backups\`.
 - **Window icon & name:** Extensions → Playnite Toolkit. Your earlier icon and name are carried over automatically.
 - **Link helpers for themes:**
   - `{PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter}`: a link's Url → `Files` if it points to a local file or folder, otherwise nothing.
@@ -21,4 +26,4 @@ Double-click `build.bat`. It uses the C# compiler that comes with Windows and lo
 
 `.pnexport` and `.pnpack` files from Playnite Transfer and the PowerShell Toolkit still import.
 
-Data folder: `ExtensionsData\d3b6f1a2-6c1e-4f0b-9a57-3e2c8b7d4f10\` (the window icon and name are in `window-identity\`).
+Data folder: `ExtensionsData\d3b6f1a2-6c1e-4f0b-9a57-3e2c8b7d4f10\` (the window icon and name are in `window-identity\`; Claude edits settings and backups in `claude-edits\`).

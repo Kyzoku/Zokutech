@@ -11,6 +11,7 @@ namespace PlayniteToolkit
     /// Playnite Toolkit by Kryzalin:
     ///  - move games, theme and settings to another Playnite (formerly Playnite Transfer)
     ///  - give this Playnite's window its own icon and name (formerly Window Identity)
+    ///  - bulk metadata edits with Claude: export games, apply an edits file with preview + backup, undo
     ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
     /// </summary>
     public class ToolkitPlugin : GenericPlugin
@@ -22,6 +23,7 @@ namespace PlayniteToolkit
         private readonly GameTransfer games;
         private readonly PackTransfer pack;
         private readonly WindowIdentity identity;
+        private readonly ClaudeEdits claude;
 
         public ToolkitPlugin(IPlayniteAPI api) : base(api)
         {
@@ -29,6 +31,7 @@ namespace PlayniteToolkit
             games = new GameTransfer(api);
             pack = new PackTransfer(api);
             identity = new WindowIdentity(api, GetPluginUserDataPath());
+            claude = new ClaudeEdits(api, GetPluginUserDataPath());
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -64,6 +67,12 @@ namespace PlayniteToolkit
                 Description = "Export for another Playnite...",
                 Action = a => Run(() => games.Export(a.Games))
             };
+            yield return new GameMenuItem
+            {
+                MenuSection = Title,
+                Description = "Export for Claude...",
+                Action = a => Run(() => claude.ExportSelected(a.Games))
+            };
         }
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
@@ -74,6 +83,11 @@ namespace PlayniteToolkit
             yield return new MainMenuItem { MenuSection = section, Description = "Unpack theme & settings...", Action = a => Run(pack.Unpack) };
             yield return new MainMenuItem { MenuSection = section, Description = "Clean up leftover extension data...", Action = a => Run(pack.CleanUpExtensionData) };
             yield return new MainMenuItem { MenuSection = section, Description = "Restore extension data from a backup...", Action = a => Run(pack.RestoreExtensionData) };
+            yield return new MainMenuItem { MenuSection = section, Description = "-" };
+            yield return new MainMenuItem { MenuSection = section, Description = "Export unfinished games for Claude...", Action = a => Run(claude.ExportUnfinished) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Apply edits from Claude...", Action = a => Run(claude.Apply) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Undo last Claude edits", Action = a => Run(claude.Undo) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Choose Claude exchange folder...", Action = a => Run(claude.ChooseFolder) };
             yield return new MainMenuItem { MenuSection = section, Description = "-" };
             yield return new MainMenuItem { MenuSection = section, Description = "Window icon & name...", Action = a => Run(identity.Choose) };
             yield return new MainMenuItem { MenuSection = section, Description = "Reset window icon & name", Action = a => Run(identity.Reset) };
