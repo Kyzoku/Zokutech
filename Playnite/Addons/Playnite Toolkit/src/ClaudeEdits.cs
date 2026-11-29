@@ -42,7 +42,7 @@ namespace PlayniteToolkit
         private static readonly string[] FieldOrder =
         {
             "Name", "SortingName", "Genres", "Developers", "Publishers", "Features", "Tags", "ReleaseDate",
-            "Series", "CriticScore", "CommunityScore", "Version", "Description", "Links", "Categories"
+            "Series", "CompletionStatus", "CriticScore", "CommunityScore", "Version", "Description", "Links", "Categories"
         };
 
         private const int MaxReferenceGames = 15;
@@ -337,6 +337,9 @@ namespace PlayniteToolkit
                 case "CriticScore": return g.CriticScore.HasValue ? (JToken)g.CriticScore.Value : JValue.CreateNull();
                 case "CommunityScore": return g.CommunityScore.HasValue ? (JToken)g.CommunityScore.Value : JValue.CreateNull();
                 case "Links": return LinksJson(g.Links);
+                case "CompletionStatus":
+                    var cs = g.CompletionStatusId == Guid.Empty ? null : db.CompletionStatuses.Get(g.CompletionStatusId);
+                    return cs == null ? JValue.CreateNull() : (JToken)cs.Name;
             }
 
             return JValue.CreateNull();
@@ -355,6 +358,7 @@ namespace PlayniteToolkit
             o["Platforms"] = Arr(NamesOf(api.Database.Platforms, g.PlatformIds));
             o["Installed"] = g.IsInstalled;
             o["Categories"] = CurrentValue(g, "Categories");
+            o["CompletionStatus"] = CurrentValue(g, "CompletionStatus");
             foreach (var f in new[] { "Genres", "Developers", "Publishers", "Features", "Tags", "ReleaseDate", "Series",
                                       "CriticScore", "CommunityScore", "Version", "Description", "Links" })
             {
@@ -453,6 +457,7 @@ namespace PlayniteToolkit
             lib["Categories"] = SortedNames(db.Categories);
             lib["Platforms"] = SortedNames(db.Platforms);
             lib["Sources"] = SortedNames(db.Sources);
+            lib["CompletionStatuses"] = SortedNames(db.CompletionStatuses);
             lib["Companies"] = SortedNames(db.Companies);
             root["Library"] = lib;
 
@@ -624,6 +629,11 @@ namespace PlayniteToolkit
                 return DateText(date);
             }
 
+            if (field == "CompletionStatus")
+            {
+                return v.ToString().Trim();
+            }
+
             if (field == "Links")
             {
                 var a = new JArray();
@@ -692,6 +702,12 @@ namespace PlayniteToolkit
                     if (error != null)
                     {
                         gc.Warnings.Add(error);
+                        continue;
+                    }
+
+                    if (field == "CompletionStatus" && nv.Type != JTokenType.Null && FindStatus(nv.ToString()) == null)
+                    {
+                        gc.Warnings.Add("Completion status '" + nv + "' doesn't exist in your library (skipped).");
                         continue;
                     }
 
@@ -933,6 +949,10 @@ namespace PlayniteToolkit
                 case "Series": g.SeriesIds = Resolve(db.Series, Util.Names(v)); break;
                 case "Tags": g.TagIds = Resolve(db.Tags, Util.Names(v)); break;
                 case "Categories": g.CategoryIds = Resolve(db.Categories, Util.Names(v)); break;
+                case "CompletionStatus":
+                    var status = isNull ? null : FindStatus(v.ToString());
+                    g.CompletionStatusId = status == null ? Guid.Empty : status.Id;
+                    break;
                 case "CriticScore": g.CriticScore = isNull ? (int?)null : v.Value<int>(); break;
                 case "CommunityScore": g.CommunityScore = isNull ? (int?)null : v.Value<int>(); break;
                 case "ReleaseDate":
@@ -949,6 +969,18 @@ namespace PlayniteToolkit
                     g.Links = links.Count == 0 ? null : links;
                     break;
             }
+        }
+
+        /// <summary>An existing completion status by name (never created: they're part of your setup).</summary>
+        private CompletionStatus FindStatus(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return null;
+            }
+
+            name = name.Trim();
+            return api.Database.CompletionStatuses.FirstOrDefault(x => x.Name != null && string.Equals(x.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>Names to ids, matching this library's items by name and creating missing ones (same as Import).</summary>
@@ -1137,12 +1169,19 @@ namespace PlayniteToolkit
                     label += "  ⚠";
                 }
 
-                var cb = new CheckBox { Content = label, IsChecked = gc.Fields.Count > 0, IsEnabled = gc.Fields.Count > 0, Margin = new Thickness(2) };
+                // Checkbox and name are separate, so clicking the name selects the game instead of unticking it.
+                var cb = new CheckBox { IsChecked = gc.Fields.Count > 0, IsEnabled = gc.Fields.Count > 0, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 2, 8, 2) };
                 gc.Include = gc.Fields.Count > 0;
                 cb.Checked += delegate { gc.Include = true; };
                 cb.Unchecked += delegate { gc.Include = false; };
                 boxes.Add(cb);
-                var lbi = new ListBoxItem { Content = cb, Tag = gc };
+                var name = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+                name.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                var row = new DockPanel { Background = Brushes.Transparent };
+                row.Children.Add(cb);
+                row.Children.Add(name);
+                var lbi = new ListBoxItem { Content = row, Tag = gc };
+                cb.Click += delegate { lbi.IsSelected = true; };
                 list.Items.Add(lbi);
             }
 
@@ -1221,10 +1260,20 @@ namespace PlayniteToolkit
             panel.Children.Add(Text(gc.Game.Name, 18, true, 1));
             if (!string.IsNullOrWhiteSpace(gc.Note))
             {
-                var note = Text("Claude's note: " + gc.Note, 13, false, 0.85);
-                note.Margin = new Thickness(0, 4, 0, 4);
-                note.FontStyle = FontStyles.Italic;
-                panel.Children.Add(note);
+                // Make Claude's note hard to miss: its own tinted box right under the title.
+                var noteBox = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromArgb(0x33, 0x4A, 0x90, 0xD9)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0xAA, 0x4A, 0x90, 0xD9)),
+                    BorderThickness = new Thickness(3, 0, 0, 0),
+                    Padding = new Thickness(10, 6, 10, 6),
+                    Margin = new Thickness(0, 6, 0, 6)
+                };
+                var noteStack = new StackPanel();
+                noteStack.Children.Add(Text("Claude's note", 12, true, 0.8));
+                noteStack.Children.Add(Text(gc.Note, 13, false, 1));
+                noteBox.Child = noteStack;
+                panel.Children.Add(noteBox);
             }
 
             foreach (var w in gc.Warnings)
