@@ -141,6 +141,29 @@ namespace PlayniteToolkit
 
         // ================================================================ helpers
 
+        /// <summary>Name reduced to lowercase letters and digits, so store copies of the same game match
+        /// ("Abandon Ship" = "Abandon Ship™", "9 Years of Shadows" = "9 years of shadows").</summary>
+        private static string CopyKey(string name)
+        {
+            var s = (name ?? string.Empty).ToLowerInvariant();
+            return Regex.Replace(s, @"[^\p{L}\p{N}]+", string.Empty);
+        }
+
+        // Set during an export: every game in the library grouped by CopyKey.
+        private Dictionary<string, List<Game>> copyIndex;
+
+        private List<Game> OtherCopies(Game g)
+        {
+            List<Game> list;
+            var key = CopyKey(g.Name);
+            if (copyIndex == null || key.Length == 0 || !copyIndex.TryGetValue(key, out list))
+            {
+                return new List<Game>();
+            }
+
+            return list.Where(x => x.Id != g.Id).ToList();
+        }
+
         private static string NormalizeCategory(string name)
         {
             return Regex.Replace(name ?? string.Empty, @"^[^\p{L}\p{N}(]+", string.Empty).Trim();
@@ -357,6 +380,7 @@ namespace PlayniteToolkit
             o["Source"] = src == null ? null : src.Name;
             o["Platforms"] = Arr(NamesOf(api.Database.Platforms, g.PlatformIds));
             o["Installed"] = g.IsInstalled;
+            o["Finished"] = IsFinished(g);
             o["Categories"] = CurrentValue(g, "Categories");
             o["CompletionStatus"] = CurrentValue(g, "CompletionStatus");
             foreach (var f in new[] { "Genres", "Developers", "Publishers", "Features", "Tags", "ReleaseDate", "Series",
@@ -365,6 +389,19 @@ namespace PlayniteToolkit
                 o[f] = CurrentValue(g, f);
             }
 
+            // Other store copies of the same game (all of them are in this export's Games too).
+            var copies = new JArray();
+            foreach (var c in OtherCopies(g))
+            {
+                var co = new JObject();
+                co["Id"] = c.Id.ToString();
+                co["Name"] = c.Name;
+                co["Library"] = LibraryName(c.PluginId);
+                co["CompletionStatus"] = CurrentValue(c, "CompletionStatus");
+                copies.Add(co);
+            }
+
+            o["OtherCopies"] = copies;
             return o;
         }
 
@@ -443,6 +480,43 @@ namespace PlayniteToolkit
             }
 
             var db = api.Database;
+
+            // Bring in the other store copies of every chosen game, so duplicates are edited together.
+            copyIndex = new Dictionary<string, List<Game>>();
+            foreach (var g in db.Games)
+            {
+                var key = CopyKey(g.Name);
+                if (key.Length == 0)
+                {
+                    continue;
+                }
+
+                List<Game> list;
+                if (!copyIndex.TryGetValue(key, out list))
+                {
+                    list = new List<Game>();
+                    copyIndex[key] = list;
+                }
+
+                list.Add(g);
+            }
+
+            var chosenIds = new HashSet<Guid>(games.Select(g => g.Id));
+            var extra = new List<Game>();
+            foreach (var g in games)
+            {
+                foreach (var c in OtherCopies(g))
+                {
+                    if (chosenIds.Add(c.Id))
+                    {
+                        extra.Add(c);
+                    }
+                }
+            }
+
+            var chosenCount = games.Count;
+            games = games.Concat(extra).ToList();
+
             var root = new JObject();
             root["Format"] = ExportFormat;
             root["Version"] = 1;
@@ -499,6 +573,7 @@ namespace PlayniteToolkit
             var baseName = "export " + DateTime.Now.ToString("yyyy-MM-dd HHmm") + " (" + games.Count + (games.Count == 1 ? " game)" : " games)");
             var target = Util.FreePath(folder, baseName, ".json");
             Util.WriteText(target, root.ToString(Formatting.Indented));
+            copyIndex = null;
 
             try
             {
@@ -509,7 +584,9 @@ namespace PlayniteToolkit
             }
 
             api.Dialogs.ShowMessage(
-                "Exported " + games.Count + (games.Count == 1 ? " game" : " games") + " to:\n" + target +
+                "Exported " + chosenCount + (chosenCount == 1 ? " game" : " games") +
+                (extra.Count > 0 ? " plus " + extra.Count + (extra.Count == 1 ? " other store copy" : " other store copies") : string.Empty) +
+                " to:\n" + target +
                 "\n\nThe file name is on the clipboard; give it to Claude.", Title);
         }
 
