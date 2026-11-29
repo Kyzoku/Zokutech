@@ -1,0 +1,261 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using Newtonsoft.Json.Linq;
+using Playnite.SDK;
+
+namespace PlayniteToolkit
+{
+    internal static class Util
+    {
+        public static void WriteText(string path, string text)
+        {
+            File.WriteAllText(path, text, new UTF8Encoding(false));
+        }
+
+        public static string ReadText(string path)
+        {
+            return File.ReadAllText(path, Encoding.UTF8);
+        }
+
+        public static string NewTempDir()
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "PlayniteGameTransfer_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        public static void DeleteDir(string dir)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                {
+                    Directory.Delete(dir, true);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        public static string SafeFileName(string name)
+        {
+            name = name ?? string.Empty;
+            foreach (var c in Path.GetInvalidFileNameChars())
+            {
+                name = name.Replace(c, '_');
+            }
+
+            name = name.Trim();
+            return name.Length == 0 ? "Game" : name;
+        }
+
+        /// <summary>A free file name like "Name.ext", "Name (2).ext", ...</summary>
+        public static string FreePath(string folder, string baseName, string ext)
+        {
+            var target = Path.Combine(folder, baseName + ext);
+            var n = 2;
+            while (File.Exists(target))
+            {
+                target = Path.Combine(folder, baseName + " (" + n + ")" + ext);
+                n++;
+            }
+
+            return target;
+        }
+
+        public static bool IsUrl(string s)
+        {
+            return !string.IsNullOrEmpty(s) && Regex.IsMatch(s, "^https?://", RegexOptions.IgnoreCase);
+        }
+
+        /// <summary>Reads a list of names that PowerShell may have written as an array, a single string, or null.</summary>
+        public static List<string> Names(JToken t)
+        {
+            var list = new List<string>();
+            if (t == null || t.Type == JTokenType.Null)
+            {
+                return list;
+            }
+
+            if (t.Type == JTokenType.Array)
+            {
+                foreach (var x in t)
+                {
+                    if (x != null && x.Type != JTokenType.Null)
+                    {
+                        list.Add(x.ToString());
+                    }
+                }
+            }
+            else
+            {
+                list.Add(t.ToString());
+            }
+
+            return list;
+        }
+
+        /// <summary>An array, or a single object PowerShell wrote without the array around it.</summary>
+        public static List<JToken> Items(JToken t)
+        {
+            var list = new List<JToken>();
+            if (t == null || t.Type == JTokenType.Null)
+            {
+                return list;
+            }
+
+            if (t.Type == JTokenType.Array)
+            {
+                list.AddRange(t);
+            }
+            else
+            {
+                list.Add(t);
+            }
+
+            return list;
+        }
+
+        public static string Str(JToken t, string key)
+        {
+            if (t == null || t.Type != JTokenType.Object)
+            {
+                return null;
+            }
+
+            var v = t[key];
+            return v == null || v.Type == JTokenType.Null ? null : v.ToString();
+        }
+
+        public static bool Bool(JToken t, string key)
+        {
+            if (t == null || t.Type != JTokenType.Object)
+            {
+                return false;
+            }
+
+            var v = t[key];
+            if (v == null || v.Type == JTokenType.Null)
+            {
+                return false;
+            }
+
+            if (v.Type == JTokenType.Boolean)
+            {
+                return v.Value<bool>();
+            }
+
+            bool b;
+            return bool.TryParse(v.ToString(), out b) && b;
+        }
+
+        public static string YamlValue(string text, string key)
+        {
+            var m = Regex.Match(text ?? string.Empty, @"(?m)^\s*" + Regex.Escape(key) + @"\s*:\s*(.*?)\s*$");
+            return m.Success ? m.Groups[1].Value.Trim('"', '\'') : null;
+        }
+
+        public static string JsonStringValue(string path, string key)
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            var m = Regex.Match(ReadText(path), "\"" + Regex.Escape(key) + "\"\\s*:\\s*\"([^\"]*)\"");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+
+        public static string FormatSize(double bytes)
+        {
+            if (bytes >= 1024.0 * 1024 * 1024)
+            {
+                return (bytes / (1024.0 * 1024 * 1024)).ToString("N1") + " GB";
+            }
+
+            if (bytes >= 1024.0 * 1024)
+            {
+                return (bytes / (1024.0 * 1024)).ToString("N1") + " MB";
+            }
+
+            return Math.Max(1, bytes / 1024).ToString("N0") + " KB";
+        }
+
+        public static long FolderSize(string path)
+        {
+            long sum = 0;
+            try
+            {
+                foreach (var f in Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        sum += new FileInfo(f).Length;
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            return sum;
+        }
+
+        /// <summary>Same idea as Playnite's own safe folder names for script add-ons' data folders.</summary>
+        public static string SafePathName(string name)
+        {
+            foreach (var c in Path.GetInvalidFileNameChars())
+            {
+                name = name.Replace(c.ToString(), string.Empty);
+            }
+
+            return name;
+        }
+
+        // ------------------------------------------------------------ dialogs
+
+        /// <summary>Shows a dialog whose content is given as XAML; returns the content if OK was clicked, else null.</summary>
+        public static FrameworkElement ShowXamlDialog(IPlayniteAPI api, string title, string xaml, Action<FrameworkElement> setup)
+        {
+            var content = (FrameworkElement)XamlReader.Parse(xaml);
+            var opts = new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false };
+            var window = api.Dialogs.CreateWindow(opts);
+            window.Title = title;
+            window.Content = content;
+            window.SizeToContent = SizeToContent.WidthAndHeight;
+            window.ResizeMode = ResizeMode.NoResize;
+            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+            var ok = content.FindName("btnOk") as Button;
+            if (ok != null)
+            {
+                ok.Click += delegate { window.DialogResult = true; };
+            }
+
+            if (setup != null)
+            {
+                setup(content);
+            }
+
+            return window.ShowDialog() == true ? content : null;
+        }
+
+        public static bool IsChecked(FrameworkElement root, string name)
+        {
+            var t = root.FindName(name) as System.Windows.Controls.Primitives.ToggleButton;
+            return t != null && t.IsChecked == true;
+        }
+    }
+}

@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+using System.Windows.Data;
+using Playnite.SDK;
+using Playnite.SDK.Events;
+using Playnite.SDK.Plugins;
+
+namespace PlayniteToolkit
+{
+    /// <summary>
+    /// Playnite Toolkit by Kryzalin:
+    ///  - move games, theme and settings to another Playnite (formerly Playnite Transfer)
+    ///  - give this Playnite's window its own icon and name (formerly Window Identity)
+    ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
+    /// </summary>
+    public class ToolkitPlugin : GenericPlugin
+    {
+        public const string Title = "Playnite Toolkit";
+        private static readonly ILogger logger = LogManager.GetLogger();
+        private static readonly Guid pluginId = Guid.Parse("d3b6f1a2-6c1e-4f0b-9a57-3e2c8b7d4f10");
+
+        private readonly GameTransfer games;
+        private readonly PackTransfer pack;
+        private readonly WindowIdentity identity;
+
+        public ToolkitPlugin(IPlayniteAPI api) : base(api)
+        {
+            Properties = new GenericPluginProperties { HasSettings = false };
+            games = new GameTransfer(api);
+            pack = new PackTransfer(api);
+            identity = new WindowIdentity(api, GetPluginUserDataPath());
+
+            AddConvertersSupport(new AddConvertersSupportArgs
+            {
+                SourceName = "PlayniteToolkit",
+                Converters = new List<IValueConverter> { new LinkRowConverter(), new LinkKindConverter(), new LinkGlyphConverter() }
+            });
+        }
+
+        public override Guid Id
+        {
+            get { return pluginId; }
+        }
+
+        public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
+        {
+            try
+            {
+                identity.MigrateOldData();
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't copy the old window icon/name");
+            }
+
+            identity.Apply();
+        }
+
+        public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
+        {
+            yield return new GameMenuItem
+            {
+                MenuSection = Title,
+                Description = "Export for another Playnite...",
+                Action = a => Run(() => games.Export(a.Games))
+            };
+        }
+
+        public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
+        {
+            var section = "@" + Title; // a leading @ puts it under the Extensions menu
+            yield return new MainMenuItem { MenuSection = section, Description = "Import game(s)...", Action = a => Run(games.Import) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Pack theme & settings...", Action = a => Run(pack.Pack) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Unpack theme & settings...", Action = a => Run(pack.Unpack) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Clean up leftover extension data...", Action = a => Run(pack.CleanUpExtensionData) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Restore extension data from a backup...", Action = a => Run(pack.RestoreExtensionData) };
+            yield return new MainMenuItem { MenuSection = section, Description = "-" };
+            yield return new MainMenuItem { MenuSection = section, Description = "Window icon & name...", Action = a => Run(identity.Choose) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Reset window icon & name", Action = a => Run(identity.Reset) };
+        }
+
+        private void Run(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Playnite Toolkit failed");
+                PlayniteApi.Dialogs.ShowErrorMessage("Something went wrong:\n" + ex.Message, Title);
+            }
+        }
+    }
+}

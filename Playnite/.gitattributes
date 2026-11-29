@@ -1,0 +1,12 @@
+# The repo-wide rule (root .gitattributes) uses LF for all text files.
+# Batch files must keep Windows line endings or cmd.exe can misread them.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files: never touch line endings
+*.pthm binary
+*.pext binary
+*.ttf  binary
+*.png  binary
+*.ico  binary

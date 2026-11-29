@@ -1,0 +1,24 @@
+# Build output
+bin/
+*.pext
+
+# Built themes (published on GitHub Releases instead). The Base theme IS committed.
+Themes/Helium Tweaked.pthm
+Themes/Helium Tweaked (Pastel).pthm
+
+# Clean upstream Helium kept locally for merges (it's on GitHub: kushagr-m/Helium, commit 151f4ae)
+Themes/Helium (kkcd fork) 1.71.5 - Original/
+
+# Never upload Playnite data or settings (store sign-ins, API keys, library)
+ExtensionsData/
+config.json
+fullscreenConfig.json
+*.pnexport
+*.pnpack
+*.db
+
+# Python / Windows clutter
+__pycache__/
+*.pyc
+Thumbs.db
+desktop.ini

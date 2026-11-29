@@ -1,0 +1,378 @@
+# Builds "Helium Tweaked.pthm" and "Helium Tweaked (Pastel).pthm" (each with its own theme Id, separate from Helium)
+# from the merged base theme. Usage:  python build_theme.py   (needs Python 3; no extra packages)
+# Bump the version string in `variants` each time so the packages install over the previous build.
+import zipfile, re, subprocess, xml.etree.ElementTree as ET
+import os
+# Run from Themes\_build. Reads the merged base theme from the Themes folder and writes the finished .pthm files there.
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUTDIR = os.path.dirname(HERE) + os.sep
+BASE = OUTDIR + 'Helium Tweaked - Base.pthm'   # clean Helium 1.71.5 + my original tweaks (input only, don't install)
+
+def nomirror(t, band=False):
+    t = t.replace('<Border Name="FastBlurGrid" Opacity="0.25" VerticalAlignment="Top">',
+                  '<Border Name="FastBlurGrid" Opacity="0.25" VerticalAlignment="Top" Visibility="Collapsed"><!-- CUSTOM: mirrored blur below header disabled -->', 1)
+    # Play bar: solid backing so the header image doesn't show through, and no blurred image copy
+    old = '<Grid Name="DetailsHeader">'
+    assert t.count(old) == 1
+    t = t.replace(old, old + '\r\n                                        <!-- CUSTOM: solid backing behind Play bar (raised look) -->\r\n                                        <Border>\r\n                                            <Border.Background>\r\n                                                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">\r\n                                                    <GradientStop Color="#454C59" Offset="0"/>\r\n                                                    <GradientStop Color="#30353E" Offset="0.40"/>\r\n                                                    <GradientStop Color="#22262C" Offset="1"/>\r\n                                                </LinearGradientBrush>\r\n                                            </Border.Background>\r\n                                            <Border.Effect>\r\n                                                <DropShadowEffect Color="Black" Direction="270" ShadowDepth="6" BlurRadius="22" Opacity="0.85" RenderingBias="Performance"/>\r\n                                            </Border.Effect>\r\n                                        </Border>\r\n                                        <Border Height="1" VerticalAlignment="Top" Background="#6A7382"/>', 1)
+    old = '<Border Height="{Binding ElementName=DetailsHeader, Path=Height}" ClipToBounds="True">'
+    assert t.count(old) == 1
+    t = t.replace(old, '<Border Height="{Binding ElementName=DetailsHeader, Path=Height}" ClipToBounds="True" Visibility="Collapsed"><!-- CUSTOM: image blur behind Play bar disabled -->', 1)
+    old = '<StackPanel Grid.Row="0" Name="DetailsTop" VerticalAlignment="Top">'
+    assert t.count(old) == 1
+    t = t.replace(old, '<StackPanel Grid.Row="0" Name="DetailsTop" VerticalAlignment="Top" Panel.ZIndex="1"><!-- CUSTOM: so the Play bar shadow draws over the details below -->', 1)
+    # description box: a little more room at the top so the cover clears the Play bar shadow
+    old = 'Margin="20,0,30,0" Padding="15,10,15,10">'
+    assert t.count(old) == 1
+    t = t.replace(old, 'Margin="20,0,30,0" Padding="15,18,15,10"><!-- CUSTOM: top padding was 10 -->', 1)
+    # header: height follows a 1920x620 (Steam hero) shape, image fills only the header, not behind the Play bar
+    old = '<Grid Name="HeaderImagesGrid" Height="{Settings CalculatedGameDetailsIndentation}" MinHeight="310">'
+    assert t.count(old) == 1
+    t = t.replace(old, '<Grid Name="HeaderImagesGrid" MinHeight="310" MaxHeight="620">\r\n'
+        '                                        <!-- CUSTOM: invisible sizer - header height = width x 620/1920 (was Settings CalculatedGameDetailsIndentation) -->\r\n'
+        '                                        <Viewbox Stretch="Uniform" VerticalAlignment="Top" IsHitTestVisible="False" Opacity="0"><Border Width="1920" Height="620"/></Viewbox>', 1)
+    for old, new in [
+        ('<Grid Grid.Row="0" Height="{Binding ElementName=DetailsTop, Path=ActualHeight}"\r\n                                      Name="BorderImageBackground">',
+         '<Grid Grid.Row="0" Height="{Binding ElementName=HeaderImagesGrid, Path=ActualHeight}" VerticalAlignment="Top"\r\n                                      Name="BorderImageBackground"><!-- CUSTOM: was DetailsTop height -->'),
+        ('<Grid Background="#141414" Height="{Binding ElementName=DetailsTop, Path=ActualHeight}">',
+         '<Grid Background="#141414" Height="{Binding ElementName=HeaderImagesGrid, Path=ActualHeight}">')]:
+        assert t.count(old) == 1, old[:60]
+        t = t.replace(old, new, 1)
+    i = t.index('<FadeImage x:Name="PART_ImageBackground"')
+    j = t.index('>', i)
+    tag = t[i:j]
+    nt = tag.replace('HorizontalAlignment="{DynamicResource DetailsViewBackgroundHorizontalAlignment}"', 'HorizontalAlignment="Stretch"').replace('VerticalAlignment="{DynamicResource DetailsViewBackgroundVerticalAlignment}"', 'VerticalAlignment="Stretch"')
+    assert 'HorizontalAlignment="Stretch"' in nt and 'VerticalAlignment="Stretch"' in nt, nt
+    t = t[:i] + nt + t[j:]
+    # image no longer fades out at the bottom (the fade let the window colour show through as a haze)
+    hi = t.index('Name="HeaderImagesGrid"')
+    for old in ['<GradientStop Color="Black" Offset="0.90"/>', '<GradientStop Color="Black" Offset="0.75"/>']:
+        k = t.index(old)
+        assert k < hi, old
+        t = t[:k] + '<GradientStop Color="Black" Offset="1"/>' + t[k+len(old):]
+    if band:
+        return title_band(t)
+    # game title: Bahnschrift, tight outline-style shadow + soft drop shadow
+    i = t.index('Name="PART_TextDisplayName"')
+    ts = t.rindex('<TextBlock', 0, i)
+    te = t.index('</TextBlock>', i)
+    block = t[ts:te]
+    nb = block.replace('FontFamily="{DynamicResource FontFamily}"', 'FontFamily="Bahnschrift SemiBold, Bahnschrift, Segoe UI"', 1)
+    nb = nb.replace('FontWeight="Medium"', 'FontWeight="Normal"', 1)
+    nb = nb.replace('BlurRadius="10"', 'BlurRadius="4"', 1)
+    assert nb.count('Bahnschrift') == 2 and 'BlurRadius="4"' in nb
+    t = t[:ts] + nb + t[te:]
+    bs = t.rindex('</Border.Style>', 0, ts)
+    ins = '</Border.Style>\r\n                                                <!-- CUSTOM: soft drop shadow behind the game title -->\r\n                                                <Border.Effect>\r\n                                                    <DropShadowEffect Color="Black" Direction="270" ShadowDepth="2" BlurRadius="16" Opacity="0.85" RenderingBias="Performance"/>\r\n                                                </Border.Effect>'
+    t = t[:bs] + ins + t[bs+len('</Border.Style>'):]
+    return t
+
+def title_band(t):
+    i = t.index('Name="PART_TextDisplayName"')
+    ts = t.rindex('<TextBlock', 0, i)
+    bstart = t.rindex('<Border DockPanel.Dock="Left" Margin="0,10,0,0"', 0, ts)
+    te = t.index('</TextBlock>', i) + len('</TextBlock>')
+    bend = t.index('</Border>', te) + len('</Border>')
+    old_border = t[bstart:bend]
+    st = old_border[old_border.index('<Border.Style>'):old_border.index('</Border.Style>') + len('</Border.Style>')]
+    # remove the title from over the image
+    line_start = t.rindex('\n', 0, bstart) + 1
+    t = t[:line_start] + t[bend:].lstrip(' ') if t[line_start:bstart].strip() == '' else t[:bstart] + t[bend:]
+    offs = [(-1.5,-1.5),(0,-1.5),(1.5,-1.5),(-1.5,0),(1.5,0),(-1.5,1.5),(0,1.5),(1.5,1.5)]
+    outline = '\n'.join(
+        f'            <TextBlock Text="{{Binding Text, ElementName=PART_TextDisplayName}}" Foreground="Black"><TextBlock.RenderTransform><TranslateTransform X="{x}" Y="{y}"/></TextBlock.RenderTransform></TextBlock>'
+        for x, y in offs)
+    band = f"""<!-- CUSTOM: game name as the top row of the Play bar -->
+<Border DockPanel.Dock="Top" Margin="0,-1.5,0,4.5" Tag="{{DynamicResource DetailsViewDisplayGameNameIfLogoVisible}}">
+    {st}
+    <Grid>
+        <Grid.Resources>
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Nunito Black, Segoe UI"/>
+                <Setter Property="FontWeight" Value="Black"/>
+                <Setter Property="FontSize" Value="{{DynamicResource FontSizeLargest}}"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+        </Grid.Resources>
+        <!-- 1.5px black outline: eight offset copies behind the white text -->
+{outline}
+        <TextBlock Name="PART_TextDisplayName" Foreground="White"/>
+    </Grid>
+</Border>
+"""
+    ind = ' ' * 48
+    band = '\r\n'.join((ind + l) if l.strip() else l for l in band.replace('\r\n', '\n').split('\n'))
+    hr = t.index('x:Name="HeaderRow"')
+    anchor = t.index('</DockPanel.Resources>', hr) + len('</DockPanel.Resources>')
+    a_line = t.index('\n', anchor) + 1
+    t = t[:a_line] + band + t[a_line:]
+    return t
+
+
+SCROLL = '''﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- CUSTOM: scrollbar sits in its own column with a separator on its left, instead of overlapping the content.
+         Delete this file to go back to the stock behaviour. -->
+    <Style x:Key="DetailsScrollViewer" TargetType="{x:Type ScrollViewer}" BasedOn="{StaticResource BaseStyle}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ScrollViewer}">
+                    <Grid UseLayoutRounding="True" SnapsToDevicePixels="True">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ScrollContentPresenter Grid.Column="0" Grid.Row="0"
+                                                Margin="{TemplateBinding Padding}" Content="{TemplateBinding Content}"
+                                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                CanContentScroll="{TemplateBinding CanContentScroll}" />
+
+                        <Border Grid.Column="1" Grid.Row="0"
+                                BorderBrush="#08090B"
+                                BorderThickness="3,0,0,0" UseLayoutRounding="True" SnapsToDevicePixels="True"
+                                Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}">
+                            <Border.Background>
+                                <!-- trench: dark walls, slightly lighter floor -->
+                                <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                    <GradientStop Color="#0A0B0D" Offset="0"/>
+                                    <GradientStop Color="#1C1F24" Offset="0.5"/>
+                                    <GradientStop Color="#0A0B0D" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <ScrollBar x:Name="PART_VerticalScrollBar"
+                                       Value="{Binding Path=VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                       ViewportSize="{TemplateBinding ViewportHeight}"
+                                       Minimum="0" Maximum="{TemplateBinding ScrollableHeight}" Orientation="Vertical"
+                                       AutomationProperties.AutomationId="VerticalScrollBar" />
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger SourceName="PART_VerticalScrollBar" Property="IsVisible" Value="True">
+                            <Setter Property="IsTabStop" Value="True"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="DataContext" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+</ResourceDictionary>
+'''.replace('\n', '\r\n')
+
+def gallery(t):
+    """Swap the Screenshot Utilities panel for the Screenshot Gallery add-on's viewer (same panel look)."""
+    start_tag = '<StackPanel Name="ScreenshotUtilities"'
+    assert t.count(start_tag) == 1, 'Screenshot Utilities panel not found'
+    i = t.index(start_tag)
+    depth, end = 0, None
+    for m in re.finditer(r'<StackPanel\b[^>]*?(/?)>|</StackPanel>', t[i:]):
+        if m.group(0).startswith('</'):
+            depth -= 1
+        elif m.group(1) != '/':
+            depth += 1
+        if depth == 0:
+            end = i + m.end()
+            break
+    assert end
+    open_tag = t[i:t.index('>', i) + 1]
+    new_open = open_tag.replace('Name="ScreenshotUtilities"', 'Name="ScreenshotGallery"').replace(
+        'Plugin=ScreenshotUtilities, Path=IsViewerControlVisible', 'Plugin=ScreenshotGallery, Path=HasScreenshots')
+    assert 'ScreenshotGallery, Path=HasScreenshots' in new_open, new_open
+    ind = t[t.rindex('\n', 0, i) + 1:i]
+    lines = [
+        new_open.replace('\r\n', '\n').replace('\n', '\r\n'),
+        '    <!-- CUSTOM: Screenshot Gallery add-on (replaces Screenshot Utilities; never steals focus or scrolls the page) -->',
+        '    <Label Content="Screenshots" Style="{DynamicResource FeedSectionLabel}"/>',
+        '    <Grid>',
+        '        <Border Style="{DynamicResource OutlineBorderSidePanelsBorder}" />',
+        '        <!-- CUSTOM: flat fill = outer colour of the panel gradient (what the other panels mostly show), not the radial glow -->',
+        '        <Border Style="{DynamicResource OutlineBorderSidePanels}" Background="#1A536868" />',
+        '        <Border Padding="10,10,10,8">',
+        '            <ContentControl x:Name="ScreenshotGallery_Viewer" />',
+        '        </Border>',
+        '    </Grid>',
+        '</StackPanel>']
+    block = lines[0] + '\r\n' + '\r\n'.join(ind + l for l in lines[1:])
+    return t[:i] + block + t[end:]
+
+def files_by_address(t):
+    """Any link pointing to a local file/folder goes to the File Links row, whatever its name (needs Playnite Toolkit;
+    without it the name list still applies). Added after the name-based rows so it wins over them (but before the blank-name Hidden rule)."""
+    # File Links is decided by address only: drop the old name rules (Directory / Map / Walkthrough), so a website
+    # link with one of those names goes to Info like other web links.
+    t, n = re.subn(r'[ \t]*<DataTrigger Binding="\{Binding Name\}" Value="(Directory|Map|Walkthrough)">'
+                   r'<Setter Property="Tag" Value="Files" /></DataTrigger>\r?\n', '', t)
+    assert n == 3, 'File Links name rules not found (%d)' % n
+    t = t.replace('<!-- File Links (local files) -->',
+                  '<!-- File Links: local files/folders only, decided by address (Playnite Toolkit rule further down) -->', 1)
+    k = t.index('<Style x:Key="LinkClassifier" TargetType="ContentPresenter">')
+    end = t.index('</Style.Triggers>', k)
+    hidden = t.find('<!-- Hidden:', k, end)   # keep blank-name links hidden: insert before that block
+    e = hidden if hidden >= 0 else end
+    ind = t[t.rindex('\n', 0, end) + 1:end]
+    ind = t[t.rindex('\n', 0, e) + 1:e] if hidden >= 0 else ind + '    '
+    trig = ('<!-- CUSTOM: local files/folders ({InstallDir}\\..., D:\\..., \\\\server\\...) always go to File Links (Playnite Toolkit) -->\r\n'
+            + ind + '<DataTrigger Binding="{Binding Url, Converter={PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter}}" Value="Files">'
+            '<Setter Property="Tag" Value="Files" /></DataTrigger>\r\n\r\n' + ind)
+    return t[:e] + trig + t[e:]
+
+def file_link_icons(t):
+    """Links in the File Links row get a fixed icon instead of ThemeExtras' URL lookup, which can't read local
+    paths like {InstallDir}\\Walkthrough #1.pdf (the '#' and the {variable} confuse it)."""
+    k = t.index('x:Key="PropertyItemLinksPanelButton"')
+    i = t.index('<Viewbox DockPanel.Dock="Left" Margin="0,0,5,0" Width="18" Height="18"', k)
+    j = t.index('</Viewbox>', i) + len('</Viewbox>')
+    old = t[i:j]
+    assert 'UrlToAsyncIconConverter' in old
+    ind = t[t.rindex('\n', 0, i) + 1:i]
+    themeextras = old.replace('<Viewbox DockPanel.Dock="Left" Margin="0,0,5,0" Width="18" Height="18"',
+                              '<Viewbox Margin="0,0,5,0" Width="18" Height="18"', 1)
+    files_trigger = '<DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="Files">'
+    new = (
+        '<!-- CUSTOM: File Links row shows an icon by file type (Playnite Toolkit); other rows use ThemeExtras -->\r\n'
+        + ind + '<Grid DockPanel.Dock="Left" VerticalAlignment="Center">\r\n'
+        + ind + '    <Grid>\r\n'
+        + ind + '        <Grid.Style><Style TargetType="Grid"><Style.Triggers>' + files_trigger
+        + '<Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Grid.Style>\r\n'
+        + ind + '        ' + themeextras.replace('\n', '\n        ') + '\r\n'
+        + ind + '    </Grid>\r\n'
+        + ind + '    <Viewbox Margin="0,0,5,0" Width="18" Height="18" RenderOptions.ClearTypeHint="Enabled">\r\n'
+        + ind + '        <Viewbox.Style><Style TargetType="Viewbox"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>'
+        + files_trigger + '<Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Viewbox.Style>\r\n'
+        + ind + '        <!-- icon by file type from the Playnite Toolkit add-on; a book icon if it isn\'t installed -->\r\n'
+        + ind + '        <TextBlock FontFamily="{DynamicResource FontIcoFont}" FontWeight="Light" Foreground="{TemplateBinding Foreground}"\r\n'
+        + ind + '                   Text="{Binding Url, Converter={PluginConverter Plugin=PlayniteToolkit, Converter=LinkGlyphConverter}, FallbackValue=&#xead1;}"/>\r\n'
+        + ind + '    </Viewbox>\r\n'
+        + ind + '</Grid>')
+    return t[:i] + new + t[j:]
+
+def no_hover_bounce(t):
+    """The DuplicateHider source-selector slot next to the game name switches from Collapsed to Visible on hover.
+    It's 25 px tall, so with the header-image layout the name row grew a few pixels and the centred name shifted:
+    a 'bounce'. Put it in a zero-size Canvas so showing it never changes the row's size."""
+    i = t.index('<ContentControl x:Name="DuplicateHider_SourceSelector"')
+    j = t.index('/>', i) + 2
+    old = t[i:j]
+    ind = t[t.rindex('\n', 0, i) + 1:i]
+    inner = old
+    inner = re.sub(r'\s+HorizontalAlignment="Right"', '', inner)
+    inner = re.sub(r'\s+DockPanel\.Dock="Right"', '', inner)
+    inner = re.sub(r'\s+Margin="0,0,0,0"', '', inner)
+    inner = inner.replace('<ContentControl x:Name="DuplicateHider_SourceSelector"',
+                          '<ContentControl x:Name="DuplicateHider_SourceSelector" Canvas.Right="0" Canvas.Top="-12.5"', 1)
+    assert 'DockPanel.Dock' not in inner, inner
+    new = ('<!-- CUSTOM: zero-size holder, so the selector appearing on hover can\'t resize the row (the name used to "bounce") -->\r\n'
+           + ind + '<Canvas DockPanel.Dock="Right" Width="0" Height="0" VerticalAlignment="Center" ClipToBounds="False">\r\n'
+           + ind + '    ' + inner.replace('\n', '\n    ') + '\r\n'
+           + ind + '</Canvas>')
+    return t[:i] + new + t[j:]
+
+def build(out, version, border, band=False):
+    with zipfile.ZipFile(BASE) as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zout:
+        for it in zin.infolist():
+            data = zin.read(it.filename)
+            if it.filename in ('Views/DetailsViewGameOverview.xaml', 'Views/GridViewGameOverview.xaml'):
+                t = gallery(nomirror(data.decode('utf-8-sig'), band))
+                ET.fromstring(t)
+                data = b'\xef\xbb\xbf' + t.encode('utf-8')
+            elif it.filename == 'Constants.xaml':
+                t = files_by_address(data.decode('utf-8-sig'))
+                ET.fromstring(t)
+                data = b'\xef\xbb\xbf' + t.encode('utf-8')
+            elif it.filename == 'DerivedStyles/DetailsViewItemTemplate.xaml':
+                t = no_hover_bounce(data.decode('utf-8-sig'))
+                ET.fromstring(t)
+                data = b'\xef\xbb\xbf' + t.encode('utf-8')
+            elif it.filename == 'DerivedStyles/PropertyItemButton.xaml':
+                t = file_link_icons(data.decode('utf-8-sig'))
+                ET.fromstring(t)
+                data = b'\xef\xbb\xbf' + t.encode('utf-8')
+            elif it.filename == 'theme.yaml':
+                t = data.decode('utf-8-sig')
+                t = re.sub(r'(?m)^Version:.*$', 'Version: ' + version, t)
+                # Own Id + name: a separate theme, so Playnite never offers Helium updates for it and an
+                # official Helium update installs into Helium's own folder instead of over this one.
+                t = re.sub(r'(?m)^Id:.*$', 'Id: ' + MY_ID, t)
+                t = re.sub(r'(?m)^Name:.*$', 'Name: ' + MY_NAME, t)
+                data = t.encode('utf-8')
+            zout.writestr(it, data)
+        if border:
+            ET.fromstring(SCROLL.lstrip('﻿'))
+            zout.writestr('DerivedStyles/DetailsScrollViewer.xaml', SCROLL.encode('utf-8'))
+
+# My theme's own identity (Helium's Id is b46f5ca0-be71-4398-b924-216c7c20efdd; Pastel sets its own in recolor_pastel.py).
+MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
+MY_NAME = 'Helium Tweaked'
+
+variants = [('title in play bar', '1.71.5.30', True, True)]
+for label, ver, border, band in variants:
+    mine = OUTDIR + f'{MY_NAME}.pthm'
+    build(mine, ver, border, band)
+    pastel = OUTDIR + f'{MY_NAME} (Pastel).pthm'
+    src = open(os.path.join(HERE, 'recolor_pastel.py')).read()
+    src, n1 = re.subn(r"(?m)^SRC=.*$", lambda m: f"SRC={mine!r}", src)
+    src, n2 = re.subn(r"(?m)^OUT=.*$", lambda m: f"OUT={pastel!r}", src)
+    assert n1 == 1 and n2 == 1, 'SRC/OUT lines not found in recolor_pastel.py'
+    exec(compile(src, 'recolor', 'exec'), {})
+    print('built', label)
+
+# Pastel accent buttons: the recolor turns the original blue accent gradient (#399AEC/#2A71D8/#235ECF, hover
+# #47BDFE/#3794EA/#3081E0) into near-white pinks; map those to a deeper orchid so white text/icons stay readable.
+ACCENT_MAP = [(b'#E4B4D5', b'#B36FA6'), (b'#E0B4CE', b'#9E6094'), (b'#DFB2CC', b'#8E5183'),
+              (b'#E9B4DB', b'#C47FB7'), (b'#E4B4D4', b'#B06FA4'), (b'#E1B4D1', b'#A26398')]
+
+# Pastel: the recolor compresses darks, so give its scrollbar column a deliberately deeper plum.
+import shutil
+for p in [OUTDIR + f'{MY_NAME} (Pastel).pthm']:
+  tmp = p + '.tmp'
+  with zipfile.ZipFile(p) as zin, zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as zout:
+    for it in zin.infolist():
+        d = zin.read(it.filename)
+        import re as _re
+        if it.filename == 'DerivedStyles/DetailsScrollViewer.xaml':
+            stops = iter([b'#2C1A31', b'#47304E', b'#2C1A31'])
+            d = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{6}', lambda m: m.group(1) + next(stops), d)
+            d = _re.sub(rb'BorderBrush="#[0-9A-Fa-f]{6}"', b'BorderBrush="#1F1124"', d, count=1)
+        elif it.filename in ('DerivedStyles/PlayButton.xaml', 'Views/TopPanel.xaml'):
+            # Same accent fix as the buttons in Constants.xaml: the Play bar's context button and the
+            # "filter active" button in the top bar were light pink behind white icons.
+            for old, new in ACCENT_MAP:
+                d = _re.sub(rb'(?i)' + old, new, d)
+            if it.filename == 'Views/TopPanel.xaml':
+                d, n = _re.subn(rb'(<Setter Property="Background" Value=")#E8AFD5(" />)', rb'\g<1>#9E6094\g<2>', d)
+                assert n == 1, 'filter-active colour not found'
+        elif it.filename == 'Constants.xaml':
+            for old, new in ACCENT_MAP:
+                d = _re.sub(rb'(?i)' + old, new, d)
+            # Pop-up menus, tooltips and the calendar: lift them off the window like the regular theme does
+            # (the recolor left them almost the same colour as the window).
+            k = d.index(b'x:Key="PopupBackgroundBrush"'); e = d.index(b'</RadialGradientBrush>', k)
+            stops = iter([b'#6C4F71', b'#6C4F71', b'#64496A'])
+            blk2 = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{6}', lambda m: m.group(1) + next(stops), d[k:e])
+            assert blk2 != d[k:e]
+            d = d[:k] + blk2 + d[e:]
+            k = d.index(b'x:Key="LinksContainerBackgroundBrush"'); e = d.index(b'</RadialGradientBrush>', k)
+            blk = d[k:e]
+            stops = iter([b'#26A07AA6', b'#1F906C96'])
+            blk2 = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{8}', lambda m: m.group(1) + next(stops), blk)
+            assert blk2 != blk
+            d = d[:k] + blk2 + d[e:]
+            # Input boxes: the recolor made their 60% dark fill almost the same as the window; use a deep plum instead.
+            d, n = _re.subn(rb'(<Color x:Key="ControlBackgroundColorDark">)#[0-9A-Fa-f]{8}', rb'\g<1>#99281A2C', d)
+            assert n == 1
+            # Accent buttons (e.g. Download Metadata / Description Editor): the recolor turned the blue gradient
+            # into a very light pink that white text can't be read on. Use a deeper orchid like the original's depth.
+            for key, cols in [(b'ButtonBackgroundBrush', [b'#B36FA6', b'#9E6094', b'#8E5183']),
+                              (b'ButtonIsMouseOverBackgroundBrush', [b'#C47FB7', b'#B06FA4', b'#A26398'])]:
+                k = d.index(b'x:Key="' + key + b'"'); e = d.index(b'</LinearGradientBrush>', k)
+                stops = iter(cols)
+                blk2 = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{6}', lambda m: m.group(1) + next(stops), d[k:e])
+                d = d[:k] + blk2 + d[e:]
+        zout.writestr(it, d)
+  shutil.move(tmp, p)
