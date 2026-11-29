@@ -1,6 +1,6 @@
 # Zokutech
 
-Kryzalin's userscripts for [Violentmonkey](https://violentmonkey.github.io/).
+Kryzalin's userscripts for [Violentmonkey](https://violentmonkey.github.io/), plus add-ons and themes for [Playnite](https://playnite.link/).
 
 ## Install
 
@@ -18,3 +18,4 @@ Click **Install**; Violentmonkey opens its install page. Scripts installed from 
 
 - `Userscripts/` – the scripts.
 - `VideoDeck/Hidden Games.json` – hidden-games list used by the VideoDeck script (synced between PCs by the script itself; don't edit it by hand while the script is running).
+- `Playnite/` – Playnite add-ons (Playnite Toolkit, Screenshot Gallery) and the Helium Tweaked theme build files. See [Playnite/README.md](Playnite/README.md); ready-to-install files are on the [Releases](https://github.com/Kyzoku/Zokutech/releases) page.
