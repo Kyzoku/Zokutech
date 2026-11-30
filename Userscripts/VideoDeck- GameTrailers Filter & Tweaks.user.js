@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.30.3
+// @version       2026.11.30.4
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -13,7 +13,7 @@
 //                Tweaks:
 //                Show/hide watched videos button in the top bar, columns with nothing unwatched collapse,
 //                GameTrailers keeps loading older videos until the column is filled, column count,
-//                Watchlist logo, "scroll to last video" button on each column, lighter rendering of long columns,
+//                Watchlist logo, "scroll to last video" button on each column (loads to the end), lighter rendering of long columns,
 //                PgUp/PgDn scroll the column under the mouse, "Refresh" / "Keep place" buttons instead of
 //                the 4-hour auto-reload (breathing refresh icon; "keep place" for every scrolled column),
 //                missing thumbnails loaded,
@@ -1014,6 +1014,8 @@ const VD_Events = (() => {
     const AUTOFILL_COLUMNS = [GT_ID];   // columns that keep loading until they're filled
     const AUTOFILL_MAX = 15;            // load at most this many batches in a row without the user scrolling
     const FILL_MAX = 3;                 // other columns: at most this many batches to fill the visible column
+    const DECK_LIMIT = 1000;            // Video Deck never loads more than this many videos into one column
+    let loadAllJob = null;              // "Scroll to last video" loading run (autofill pauses meanwhile)
 
     let showWatched = GM_getValue('showWatched', false);
 
@@ -1145,11 +1147,11 @@ const VD_Events = (() => {
             display: none; float: right; padding: 0; cursor: pointer;
         }
         header.column-header:not(.options-open):hover .vd-last-btn { display: block; }
-        header.column-header .vd-last-btn i {
-            position: absolute; left: 6px; height: 15px; width: 15px; padding: 3px 5px 2px;
-            color: #b2b2b2; border-radius: 3px; font-size: 20px !important;
+        header.column-header .vd-last-btn svg {
+            position: absolute; left: 4px; top: 2px; width: 21px; height: 21px;
+            color: #b2b2b2;
         }
-        header.column-header .vd-last-btn i:hover { color: #fff; }
+        header.column-header .vd-last-btn:hover svg, header.column-header .vd-last-btn.vd-busy svg { color: #fff; }
         header.column-header:not(.options-open):hover h1 strong { max-width: 193px; }   /* room for one more icon */
         .column.collapsed-column .vd-last-btn, .inactive .vd-last-btn { display: none !important; }
 
@@ -1334,7 +1336,7 @@ const VD_Events = (() => {
         function check(columnId, reset) {
             if (reset) runs.set(columnId, 0);
             whenDeck(deck => {
-                if (!isDeckOk() || Restore.active()) return;
+                if (!isDeckOk() || Restore.active() || loadAllJob) return;
                 const section = document.getElementById(columnId);
                 if (!section || showWatched || section.classList.contains('vd-collapsed')) return;
                 const cc = section.querySelector('.column-container');
@@ -1575,6 +1577,70 @@ const VD_Events = (() => {
     // "Scroll to last video" button (every column header)
     // ============================================================
 
+    // Load the column until the channel has no older videos (or Video Deck's 1,000-video limit), then
+    // scroll to the end. Clicking the button again (or Stop) cancels.
+    function loadToLast(section) {
+        if (loadAllJob) {
+            const same = loadAllJob.section === section;
+            loadAllJob.cancelled = true;
+            if (same) return;
+        }
+        if (Restore.active()) return;
+        whenDeck(deck => {
+            if (!isDeckOk()) return;
+            const cc = section.querySelector('.column-container');
+            if (!cc) return;
+            const id = section.id;
+            const name = section.dataset.vdTitle ||
+                (section.querySelector('.column-header strong[title]') || {}).title || 'this column';
+            const btn = section.querySelector('.vd-last-btn');
+            const job = { section, cancelled: false };
+            loadAllJob = job;
+            if (btn) btn.classList.add('vd-busy');
+            const note = toast(`Loading ${name} to the last video…`, {
+                sticky: true, action: 'Stop', onAction: () => { job.cancelled = true; }
+            });
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+            const tileCount = () => section.querySelectorAll('article.video-template').length;
+
+            (async () => {
+                let count = 0, lastGrowth = Date.now(), reason = '';
+                while (!job.cancelled && section.isConnected) {
+                    const n = tileCount();
+                    if (n > count) { count = n; lastGrowth = Date.now(); }
+                    note.setText(`Loading ${name} to the last video… ${count.toLocaleString()} videos`);
+                    if (count >= DECK_LIMIT) { reason = 'limit'; break; }
+                    const spinner = section.querySelector('article.spinner-article');
+                    const fetched = (deck.b[id] || []).length;
+                    // everything fetched is drawn and YouTube said there's no next page
+                    if (!spinner && count >= fetched && deck.C && deck.C[id] === false) { reason = 'end'; break; }
+                    if (Date.now() - lastGrowth > 20000) { reason = 'stalled'; break; }
+                    if (!spinner) deck.Dc(cc);                   // the deck's own "reached the bottom" loader
+                    await sleep(150);
+                }
+                note.close();
+                if (btn) btn.classList.remove('vd-busy');
+                if (loadAllJob === job) loadAllJob = null;
+                if (job.cancelled || !section.isConnected) {
+                    if (job.cancelled) toast(`Stopped loading ${name} at ${count.toLocaleString()} videos.`, { timeout: 4000 });
+                    return;
+                }
+                if (W.$ && cc.classList.contains('mCustomScrollbar')) {
+                    W.$(cc).mCustomScrollbar('update');
+                    // callbacks off: landing at the bottom shouldn't start the deck's loader again
+                    W.$(cc).mCustomScrollbar('scrollTo', 'bottom', { scrollInertia: 0, callbacks: false });
+                }
+                loadThumbs(section);
+                toast(reason === 'limit'
+                    ? `Reached Video Deck's limit of ${DECK_LIMIT.toLocaleString()} videos in ${name}.`
+                    : reason === 'end'
+                        ? `Reached the last video in ${name} (${count.toLocaleString()} videos).`
+                        : `No more videos came in for ${name} (${count.toLocaleString()} loaded). Scrolled to the last one.`,
+                { timeout: 6000 });
+            })();
+        });
+    }
+
     function addLastButton(section) {
         const header = section.querySelector('header.column-header');
         if (!header) return;
@@ -1583,17 +1649,28 @@ const VD_Events = (() => {
             btn = document.createElement('a');
             btn.className = 'vd-last-btn tooltip';
             btn.setAttribute('original-title', 'Scroll to last video');
-            const icon = document.createElement('i');
-            icon.className = 'icon-arrow-down';            // from the deck's icon font
-            btn.append(icon);
+            // down arrow in a circle
+            const ns = 'http://www.w3.org/2000/svg';
+            const svg = document.createElementNS(ns, 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('fill', 'none');
+            svg.setAttribute('stroke', 'currentColor');
+            svg.setAttribute('stroke-width', '2.4');
+            svg.setAttribute('stroke-linecap', 'round');
+            svg.setAttribute('stroke-linejoin', 'round');
+            const circle = document.createElementNS(ns, 'circle');
+            [['cx', 12], ['cy', 12], ['r', 9]].forEach(([k, v]) => circle.setAttribute(k, v));
+            const line = document.createElementNS(ns, 'line');
+            [['x1', 12], ['y1', 7], ['x2', 12], ['y2', 16]].forEach(([k, v]) => line.setAttribute(k, v));
+            const head = document.createElementNS(ns, 'polyline');
+            head.setAttribute('points', '8 12 12 16 16 12');
+            svg.append(circle, line, head);
+            btn.append(svg);
             btn.addEventListener('click', e => {
                 e.preventDefault();
                 e.stopPropagation();
-                const cc = section.querySelector('.column-container');
-                // Same as scrolling to the bottom yourself: the deck loads the next batch below.
-                if (cc && W.$ && cc.classList.contains('mCustomScrollbar')) {
-                    W.$(cc).mCustomScrollbar('scrollTo', 'bottom', { scrollInertia: 300 });
-                }
+                VD.clearTooltips();
+                loadToLast(section);
             });
             header.append(btn);                            // floats right, left of the eye
         }
