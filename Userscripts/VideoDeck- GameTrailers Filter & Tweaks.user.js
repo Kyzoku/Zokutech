@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.30.2
+// @version       2026.11.30.3
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -1013,6 +1013,7 @@ const VD_Events = (() => {
     const COLLAPSED_WIDTH = 46;         // px
     const AUTOFILL_COLUMNS = [GT_ID];   // columns that keep loading until they're filled
     const AUTOFILL_MAX = 15;            // load at most this many batches in a row without the user scrolling
+    const FILL_MAX = 3;                 // other columns: at most this many batches to fill the visible column
 
     let showWatched = GM_getValue('showWatched', false);
 
@@ -1317,7 +1318,9 @@ const VD_Events = (() => {
 
     function afterShowWatchedChange() {
         document.querySelectorAll('#columns > section.column.shown-column').forEach(s => { updateScrollbar(s); loadThumbs(s); });
-        if (!showWatched) AUTOFILL_COLUMNS.forEach(id => Autofill.check(id, true));
+        if (!showWatched) {
+            document.querySelectorAll('#columns > section.column:not(.hidden-column)').forEach(s => Autofill.check(s.id, true));
+        }
     }
 
     // ============================================================
@@ -1326,7 +1329,7 @@ const VD_Events = (() => {
 
     const Autofill = (() => {
         const runs = new Map();     // column id -> loads in a row without user scrolling
-        const wheeled = new Set();  // other columns the user scrolled in: keep filling them too
+        const wheeled = new Set();  // other columns the user scrolled in: fill them as far as GameTrailers
 
         function check(columnId, reset) {
             if (reset) runs.set(columnId, 0);
@@ -1344,10 +1347,19 @@ const VD_Events = (() => {
                 const last = tiles[tiles.length - 1];
                 const boxRect = box.getBoundingClientRect();
                 const bottom = last ? last.getBoundingClientRect().bottom : boxRect.top;
-                if (bottom > boxRect.bottom + boxRect.height) { wheeled.delete(columnId); return; }   // filled
+                // GameTrailers (and a column the user just scrolled in): a screen of videos below the view.
+                // Any other column: just enough to fill what you see and get a scrollbar, so a column whose
+                // videos are mostly hidden (Shorts, watched) doesn't open half empty.
+                const full = wants(columnId);
+                const target = full ? boxRect.bottom + boxRect.height : boxRect.bottom + 100;
+                if (bottom > target) {                                        // filled
+                    wheeled.delete(columnId);
+                    runs.set(columnId, 0);
+                    return;
+                }
 
                 const n = runs.get(columnId) || 0;
-                if (n >= AUTOFILL_MAX) { wheeled.delete(columnId); return; }
+                if (n >= (full ? AUTOFILL_MAX : FILL_MAX)) { wheeled.delete(columnId); return; }
                 runs.set(columnId, n + 1);
                 deck.Dc(cc);        // Video Deck's own "reached the bottom" loader
             });
@@ -1607,7 +1619,7 @@ const VD_Events = (() => {
         if (!section.classList.contains('vd-collapsed')) updateScrollbar(section);
         loadThumbs(section);
         addLastButton(section);
-        if (Autofill.wants(section.id)) Autofill.check(section.id);
+        Autofill.check(section.id);         // every column: fill it if hidden videos left it short
     });
 
     onReady(() => {
