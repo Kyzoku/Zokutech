@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.30.5
+// @version       2026.11.30.6
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -9,6 +9,8 @@
 //                Matches "Game - Official ...", "Game Season N", and "Game *" (any title starting with Game).
 //                Undo for "Hide game" and for the deck's own "mark as watched". Hidden-games list synced
 //                between PCs through GitHub (additions and removals).
+//                Channel filters: hide videos whose title contains some words in one column (F, or the
+//                tile's "..." menu); synced like hidden games.
 //
 //                Tweaks:
 //                Show/hide watched videos button in the top bar, columns with nothing unwatched collapse,
@@ -16,8 +18,13 @@
 //                Watchlist logo, "scroll to last video" button on each column (loads to the end), lighter rendering of long columns,
 //                PgUp/PgDn scroll the column under the mouse, "Refresh" / "Keep place" buttons instead of
 //                the 4-hour auto-reload (breathing refresh icon; "keep place" for every scrolled column),
-//                missing thumbnails loaded,
+//                missing thumbnails loaded, unwatched count on each column's channel picture,
+//                keyboard shortcuts for the video under the mouse (W, Shift+W, H, F; ? or the keyboard icon
+//                lists them), "Watched from here down" in the tile's "..." menu,
 //                visible warning if a Video Deck update breaks the script.
+//
+//                Live & upcoming: streams show LIVE / their start time instead of "NaN:NaN"; scheduled ones
+//                are hidden until they start.
 //
 //                Shorts: YouTube Shorts are hidden in every channel column (Violentmonkey menu: Hide Shorts ON/OFF).
 // @author        Kryzalin
@@ -313,10 +320,22 @@ const VD_Events = (() => {
         .replace(/\s+/g, ' ')
         .trim();
 
+    // Channel filters live in the same list (so they sync and merge the same way), as names like
+    // "@UCxxxx (Duncan): Mad Jeff" = in that column, hide videos whose title contains "Mad Jeff".
+    // Older script versions just see an odd game name that never matches anything.
+    const CF_RE = /^@([\w-]{10,}) \(([^)]*)\): (.+)$/;
+    const parseChannelFilter = n => {
+        const m = CF_RE.exec(n || '');
+        return m ? { col: m[1], channel: m[2], phrase: m[3].trim() } : null;
+    };
+    const channelFilterName = (col, channel, phrase) =>
+        `@${col} (${String(channel || '').replace(/[()]/g, '')}): ${phrase.trim()}`;
+
     let entries = loadEntries();
     let hiddenList = [];
     let hiddenSet = new Set();
     let prefixKeys = [];        // names ending in "*": hide every title that starts with them
+    let channelFilters = new Map();     // column id -> [{ n, phrase, norm }]
     rebuild();
 
     function loadEntries() {
@@ -331,10 +350,29 @@ const VD_Events = (() => {
     }
 
     function rebuild() {
-        hiddenList = Object.values(entries).filter(e => !e.d).map(e => e.n)
+        const live = Object.keys(entries).filter(k => !entries[k].d);
+        const games = live.filter(k => !parseChannelFilter(entries[k].n));
+        hiddenList = games.map(k => entries[k].n)
             .sort((a, b) => normalizeForMatch(a).localeCompare(normalizeForMatch(b)));
-        hiddenSet = new Set(Object.keys(entries).filter(k => !entries[k].d));
-        prefixKeys = [...hiddenSet].filter(k => /\*\s*$/.test(entries[k].n));
+        hiddenSet = new Set(games);
+        prefixKeys = games.filter(k => /\*\s*$/.test(entries[k].n));
+        channelFilters = new Map();
+        for (const k of live) {
+            const f = parseChannelFilter(entries[k].n);
+            if (!f) continue;
+            const norm = normalizeForMatch(f.phrase);
+            if (!norm) continue;
+            if (!channelFilters.has(f.col)) channelFilters.set(f.col, []);
+            channelFilters.get(f.col).push({ n: entries[k].n, phrase: f.phrase, channel: f.channel, norm });
+        }
+    }
+
+    // Whole words, any case: "mad jeff" matches "Mad Jeff - Day 3" but not "Madjeffrey".
+    function channelFilterMatch(col, title) {
+        const list = channelFilters.get(col);
+        if (!list || !title) return null;
+        const t = ` ${normalizeForMatch(title)} `;
+        return list.find(f => t.includes(` ${f.norm} `)) || null;
     }
 
     function persist() {
@@ -425,18 +463,27 @@ const VD_Events = (() => {
     // Mark hidden games as watched before Video Deck draws them
     // ============================================================
 
-    const checked = new Set();          // video ids already compared with the list
+    const checkedByCol = new Map();     // column id -> video ids already compared with the lists
 
     function itemTitle(deck, item) {
         return item.videoTitle || (deck.o && deck.o[item.videoId] || {}).videoTitle || '';
     }
 
-    // Look through the GameTrailers video list Video Deck has fetched so far. Returns ids marked.
-    function sweepList(deck, recheckAll) {
-        if (!isDeckOk()) return [];
-        const items = deck.b[GT_ID];
+    // Hidden game (GameTrailers) or channel filter (any column).
+    function isFilteredTitle(col, title) {
+        return (col === GT_ID && isHiddenTitle(title)) || !!channelFilterMatch(col, title);
+    }
+    VD.isFilteredTitle = isFilteredTitle;
+    const needsSweep = col => col === GT_ID || channelFilters.has(col);
+
+    // Look through the video list Video Deck has fetched so far for a column. Returns ids marked.
+    function sweepColumn(deck, col, recheckAll) {
+        if (!isDeckOk() || !needsSweep(col)) return [];
+        const items = deck.b[col];
         if (!items) return [];
-        const watched = new Set(deck.H[GT_ID] || []);
+        if (!checkedByCol.has(col)) checkedByCol.set(col, new Set());
+        const checked = checkedByCol.get(col);
+        const watched = new Set(deck.H[col] || []);
         const ids = [];
         for (const item of items) {
             const id = item.videoId;
@@ -444,9 +491,16 @@ const VD_Events = (() => {
             const title = itemTitle(deck, item);
             if (!title) continue;           // details not loaded yet, try again next time
             checked.add(id);
-            if (!watched.has(id) && isHiddenTitle(title)) ids.push(id);
+            if (!watched.has(id) && isFilteredTitle(col, title)) ids.push(id);
         }
-        return markWatched(deck, GT_ID, ids);
+        return markWatched(deck, col, ids);
+    }
+    const sweepList = (deck, recheckAll) => sweepColumn(deck, GT_ID, recheckAll);
+    function sweepAll(deck, recheckAll) {
+        for (const col of [GT_ID, ...channelFilters.keys()]) {
+            try { sweepColumn(deck, col, recheckAll); }
+            catch (e) { problem(`Marking filtered videos failed (${e.message}).`); }
+        }
     }
 
     // Wrap the deck's render functions: Ga draws the next batch, Kb draws new videos at the top.
@@ -456,9 +510,9 @@ const VD_Events = (() => {
             const orig = deck[name];
             if (orig.__vdWrapped) continue;
             const wrapped = function (columnId) {
-                if (columnId === GT_ID) {
-                    try { sweepList(deck, false); }
-                    catch (e) { problem(`Marking hidden games failed (${e.message}).`); }
+                if (needsSweep(columnId)) {
+                    try { sweepColumn(deck, columnId, false); }
+                    catch (e) { problem(`Marking hidden videos failed (${e.message}).`); }
                 }
                 return orig.apply(this, arguments);
             };
@@ -526,6 +580,61 @@ const VD_Events = (() => {
         });
     }
 
+    // ============================================================
+    // "Hide videos like this": a title filter for one column (+ undo)
+    // ============================================================
+
+    // Suggested phrase: the part before the first " | ", " - ", ": ", " (" or " #" (a series name is
+    // usually first), else the whole title.
+    function suggestPhrase(title) {
+        const sel = String(window.getSelection && window.getSelection() || '').trim();
+        if (sel && sel.length < 80 && title.toLowerCase().includes(sel.toLowerCase())) return sel;
+        let cut = -1;
+        for (const sep of [' | ', ' - ', ' – ', ' — ', ': ', ' (', ' [', ' #']) {
+            const i = title.indexOf(sep);
+            if (i >= 3 && (cut === -1 || i < cut)) cut = i;
+        }
+        return (cut === -1 ? title : title.slice(0, cut)).trim();
+    }
+
+    function columnTitle(section) {
+        return section.dataset.vdTitle ||
+            (section.querySelector('.column-header strong[title]') || {}).title || 'this channel';
+    }
+
+    function addChannelFilter(tile, deck) {
+        const section = tile && tile.closest('#columns > section.column');
+        if (!section) return;
+        const col = section.id;
+        const channel = columnTitle(section);
+        let phrase = prompt(
+            `Hide videos in ${channel} whose title contains:\n\n` +
+            '(whole words, any case; they\'re marked as watched, like hidden games)',
+            suggestPhrase(tileTitle(tile)));
+        phrase = (phrase || '').replace(/[\r\n]+/g, ' ').trim();
+        if (!normalizeForMatch(phrase)) return;
+        const name = channelFilterName(col, channel, phrase);
+        const existed = !!(channelFilters.get(col) || []).some(f => f.norm === normalizeForMatch(phrase));
+        changeGames([name]);
+        let marked = [];
+        if (isDeckOk()) marked = sweepColumn(deck, col, true);
+        VD_Events.columnChanged(col);
+        toast(`Hiding "${phrase}" in ${channel}` + (marked.length ? ` (${marked.length} video${marked.length > 1 ? 's' : ''})` : ''), {
+            action: 'Undo',
+            onAction: () => {
+                if (!existed) changeGames([], [name]);
+                if (marked.length) unmarkWatched(deck, col, marked);
+                VD_Events.columnChanged(col);
+            }
+        });
+    }
+
+    function removeChannelFilter(name, deck) {
+        changeGames([], [name]);
+        const f = parseChannelFilter(name);
+        if (f && isDeckOk()) checkedByCol.delete(f.col);
+    }
+
     const seenTiles = new WeakSet();
 
     function setupTiles(deck) {
@@ -590,6 +699,7 @@ const VD_Events = (() => {
 
     function showManageDialog() {
         const textarea = el('textarea', { value: hiddenList.join('\n'), spellcheck: false });
+        textarea.style.height = '220px';
         const count = el('span', { className: 'vd-count', textContent: `${hiddenList.length} games` });
         textarea.addEventListener('input', () => {
             count.textContent = `${textarea.value.split('\n').filter(s => s.trim()).length} games`;
@@ -619,25 +729,52 @@ const VD_Events = (() => {
             textarea.dispatchEvent(new Event('input'));
         });
 
+        // Channel filters: listed with a remove button (applied on Save).
+        const removedFilters = new Set();
+        const cfList = el('div', { className: 'vd-cf-list' });
+        const allFilters = [...channelFilters.values()].flat()
+            .sort((a, b) => (a.channel + a.phrase).toLowerCase().localeCompare((b.channel + b.phrase).toLowerCase()));
+        for (const f of allFilters) {
+            const row = el('div', { className: 'vd-cf-row' },
+                el('span', { className: 'vd-cf-ch', textContent: f.channel }),
+                el('span', { className: 'vd-cf-phrase', textContent: f.phrase }));
+            const x = button('×', () => {
+                const on = !removedFilters.has(f.n);
+                if (on) removedFilters.add(f.n); else removedFilters.delete(f.n);
+                row.classList.toggle('vd-cf-removed', on);
+                x.title = on ? 'Keep this filter' : 'Remove this filter';
+            });
+            x.title = 'Remove this filter';
+            row.append(x);
+            cfList.append(row);
+        }
+
         const saveBtn = button('Save', () => {
-            const lines = textarea.value.split('\n').map(s => s.trim()).filter(Boolean);
+            const lines = textarea.value.split('\n').map(s => s.trim()).filter(Boolean)
+                .filter(n => !parseChannelFilter(n));
             const newKeys = new Map(lines.map(n => [normalizeForMatch(n), n]));
             const add = [...newKeys].filter(([k]) => !hiddenSet.has(k)).map(([, n]) => n);
-            const remove = hiddenList.filter(n => !newKeys.has(normalizeForMatch(n)));
+            const remove = hiddenList.filter(n => !newKeys.has(normalizeForMatch(n))).concat([...removedFilters]);
             if (add.length || remove.length) {
                 changeGames(add, remove);
-                whenDeck(deck => sweepList(deck, true));
-                toast(`Hidden games saved (${add.length} added, ${remove.length} removed).`);
+                checkedByCol.clear();
+                whenDeck(deck => sweepAll(deck, true));
+                toast(`Saved (${add.length} added, ${remove.length} removed).`);
             }
             close();
         }, 'vd-primary');
 
         const dialog = el('div', { className: 'vd-dialog' },
-            el('h2', { textContent: 'Hidden Games' }),
+            el('h2', { textContent: 'Hidden Games (GameTrailers)' }),
             el('p', { textContent: 'One game name per line. Trailers whose game name matches are marked as watched ' +
                 '(also "Name Season N"). End a name with * to hide every title that starts with it. ' +
                 'Removing a game here also removes it on your other PCs.' }),
             textarea,
+            el('h3', { textContent: `Channel filters (${allFilters.length})` }),
+            el('p', { textContent: 'Videos in that column whose title contains the words are marked as watched. ' +
+                'Add one with F on a video, or "Hide videos like this…" in its ••• menu. ' +
+                'Removing a filter doesn\'t unmark videos it already marked.' }),
+            cfList,
             status,
             el('div', { className: 'vd-dialog-buttons' },
                 el('div', {}, exportBtn, syncBtn, count),
@@ -730,13 +867,12 @@ const VD_Events = (() => {
 
         async function syncOnce() {
             const cloud = await readCloud();
-            const before = hiddenSet;
             const merged = mergeEntries(entries, cloud.ents);
             if (!sameEntries(merged, entries)) {
                 entries = merged;
                 persist();
-                // games hidden on another PC: mark their loaded trailers too
-                if ([...hiddenSet].some(k => !before.has(k))) whenDeck(deck => sweepList(deck, true));
+                // games or channel filters added on another PC: mark their loaded videos too
+                whenDeck(deck => sweepAll(deck, true));
             }
             if (cloud.sha !== null && sameEntries(merged, cloud.ents)) return 'up to date';
             if (!token()) return 'pulled (no token, nothing uploaded)';
@@ -822,17 +958,19 @@ const VD_Events = (() => {
     // Init
     // ============================================================
 
-    GM_registerMenuCommand('Manage Hidden Games', () => onReady(showManageDialog));
+    // For the keyboard shortcuts and the tile "..." menu (VD_Tweaks).
+    VD.hideGameTile = tile => whenDeck(deck => hideGame(tile, deck));
+    VD.addChannelFilter = tile => whenDeck(deck => addChannelFilter(tile, deck));
+    VD.showManage = () => onReady(showManageDialog);
+
+    GM_registerMenuCommand('Manage Hidden Games & Filters', () => onReady(showManageDialog));
     GM_registerMenuCommand('Sync Hidden Games with GitHub now', () => GitHub.sync(true));
     GM_registerMenuCommand('Set GitHub token', GitHub.setToken);
 
     whenDeck(deck => {
         hookDeck(deck);
         onReady(() => {
-            if (isDeckOk()) {
-                try { sweepList(deck, false); }
-                catch (e) { problem(`Marking hidden games failed (${e.message}).`); }
-            }
+            if (isDeckOk()) sweepAll(deck, false);
             setupTiles(deck);
             setupWatchedUndo();
             GitHub.start();
@@ -896,6 +1034,8 @@ const VD_Events = (() => {
         const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || '');
         return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : null;
     }
+
+    VD.isShort = id => !!known[id];
 
     function tagSection(section) {
         for (const tile of section.querySelectorAll('article.video-template:not(.vd-short)')) {
@@ -996,6 +1136,110 @@ const VD_Events = (() => {
             else setTimeout(() => wait(n + 1), 200);
         };
         wait();
+    }));
+})();
+
+// ————————————————————————————————————————————————————————————
+// VideoDeck Live & upcoming
+// ————————————————————————————————————————————————————————————
+
+// Video Deck shows live and scheduled streams as "NaN:NaN, 0 views" (their length is zero). Ask YouTube
+// which they are (one request for up to 50 videos): live ones get a red LIVE label, scheduled ones are
+// hidden until they start (shown with an "Upcoming" label while watched videos are shown). Rechecked
+// every 10 minutes, so a stream appears once it goes live.
+(function VD_Live() {
+    'use strict';
+
+    if (window.top !== window.self) return;
+    const { W, whenDeck, onReady, log } = VD;
+
+    const RECHECK_MS = 10 * 60 * 1000;
+    const state = new Map();        // video id -> { s: 'live' | 'upcoming' | 'none', start, at }
+    const pending = new Set();
+    let timer = null;
+
+    VD.isUpcoming = id => (state.get(id) || {}).s === 'upcoming';
+
+    const isStreamTile = (deck, tile) => {
+        const d = deck.o && deck.o[tile.dataset.id];
+        return d ? d.videoLength === 'P0D' : /NaN/.test((tile.querySelector('.video-length') || {}).textContent || '');
+    };
+
+    function label(start) {
+        if (!start) return 'Upcoming';
+        const d = new Date(start);
+        const day = d.toDateString() === new Date().toDateString() ? 'Today'
+            : d.toLocaleDateString(undefined, { weekday: 'short' });
+        return `${day} ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+    }
+
+    function apply(tile) {
+        const st = state.get(tile.dataset.id);
+        if (!st) return;
+        tile.classList.toggle('vd-live', st.s === 'live');
+        tile.classList.toggle('vd-upcoming', st.s === 'upcoming');
+        const len = tile.querySelector('.video-length');
+        if (!len) return;
+        if (st.s === 'live') { len.textContent = 'LIVE'; len.title = 'Live now'; }
+        else if (st.s === 'upcoming') {
+            len.textContent = label(st.start);
+            len.title = st.start ? `Scheduled: ${new Date(st.start).toLocaleString()}` : 'Scheduled stream or premiere';
+        } else if (/NaN/.test(len.textContent)) { len.textContent = 'Stream'; len.title = 'Stream (length not known yet)'; }
+    }
+
+    function applyAll(ids) {
+        for (const id of ids) {
+            document.querySelectorAll(`#columns article.video-template[data-id="${CSS.escape(id)}"]`).forEach(apply);
+        }
+    }
+
+    function flush(deck) {
+        timer = null;
+        const ids = [...pending].slice(0, 50);
+        ids.forEach(id => pending.delete(id));
+        if (!ids.length) return;
+        try {
+            deck.A('videos', { part: 'snippet,liveStreamingDetails', id: ids.join(',') }, res => {
+                if (!res || res.error || !Array.isArray(res.items)) return log('live check failed', res && res.error);
+                const now = Date.now();
+                const seen = new Set();
+                for (const it of res.items) {
+                    seen.add(it.id);
+                    const lbc = it.snippet && it.snippet.liveBroadcastContent;
+                    const ls = it.liveStreamingDetails || {};
+                    state.set(it.id, { s: lbc === 'live' || lbc === 'upcoming' ? lbc : 'none', start: ls.scheduledStartTime || null, at: now });
+                }
+                ids.filter(id => !seen.has(id)).forEach(id => state.set(id, { s: 'none', at: now }));   // removed/private
+                applyAll(ids);
+                if (pending.size) queue(deck);
+            });
+        } catch (e) {
+            log('live check error', e);
+        }
+    }
+
+    function queue(deck) {
+        if (!timer) timer = setTimeout(() => flush(deck), 800);
+    }
+
+    function check(deck, section) {
+        for (const tile of section.querySelectorAll('article.video-template')) {
+            const id = tile.dataset.id;
+            if (!id || tile.classList.contains('channel') || tile.classList.contains('playlist')) continue;
+            const st = state.get(id);
+            if (st) { apply(tile); continue; }
+            if (isStreamTile(deck, tile)) { pending.add(id); queue(deck); }
+        }
+    }
+
+    whenDeck(deck => onReady(() => {
+        if (typeof deck.A !== 'function') return;
+        VD_Events.onColumnChange(section => check(deck, section));
+        document.querySelectorAll('#columns > section.column').forEach(s => check(deck, s));
+        setInterval(() => {         // live/upcoming ones again: has it started or ended?
+            for (const [id, st] of state) if (st.s !== 'none' && Date.now() - st.at >= RECHECK_MS - 5000) pending.add(id);
+            if (pending.size) queue(deck);
+        }, 60 * 1000);
     }));
 })();
 
@@ -1118,6 +1362,32 @@ const VD_Events = (() => {
 
         /* YouTube Shorts (marked by VD_Shorts) */
         html.vd-hide-shorts #columns article.video-template.vd-short { display: none !important; }
+
+        /* Live and scheduled streams (marked by VD_Live): scheduled ones hidden until they start */
+        html:not(.vd-show-watched) #columns article.video-template.vd-upcoming { display: none !important; }
+        #columns article.vd-live .video-length { background: #cc0000 !important; color: #fff !important; font-weight: bold; }
+        #columns article.vd-upcoming .video-length { background: #1f5fa8 !important; color: #fff !important; }
+
+        /* Unwatched count on each column's channel picture */
+        .column-header-ch-link > span { position: relative; display: inline-block; }
+        .column-header .vd-unwatched {
+            position: absolute; right: -4px; bottom: 6px; z-index: 2;     /* on the picture's corner, inside the header */
+            min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
+            background: #cf0000; color: #fff; box-shadow: 0 0 0 2px #292929;
+            font: bold 10px/16px system-ui, sans-serif; text-align: center; white-space: nowrap;
+        }
+
+        /* Extra items in the tile "..." menu (wider so they fit on one line) */
+        .more-menu.more-menu-template { width: 190px; }
+        .more-menu.more-menu-template li ul { left: 190px; }
+        .more-menu.more-menu-template.right { margin-left: -40px; }
+        .more-menu li.vd-menu-item { border-top: 1px solid #c4c4c4; }
+        .more-menu li.vd-menu-item + li.vd-menu-item { border-top: none; }
+
+        /* Keyboard shortcuts button in the top bar */
+        .nav-bar li.vd-keys-btn { cursor: pointer; padding: 0 6px; }
+        .nav-bar li.vd-keys-btn svg { vertical-align: middle; color: #b2b2b2; }
+        .nav-bar li.vd-keys-btn:hover svg { color: #fff; }
         #columns .mCustomScrollBox:focus { outline: none; }
 
         /* "Hide game" button: same box as the deck's own eye / "..." buttons (.video-watched-toggle), red icon */
@@ -1208,6 +1478,24 @@ const VD_Events = (() => {
         .vd-dialog button.vd-primary { background: #2d7cff; border-color: #2d7cff; color: #fff; }
         .vd-dialog button.vd-primary:hover { background: #1f5fcc; }
         .vd-dialog .vd-count { color: #888; margin-left: 4px; }
+        .vd-dialog h3 { margin: 14px 0 4px; font-size: 14px; }
+        .vd-cf-list { max-height: 160px; overflow-y: auto; border: 1px solid #444; border-radius: 4px; background: #111; }
+        .vd-cf-list:empty::before { content: 'None yet.'; display: block; padding: 6px 8px; color: #777; }
+        .vd-cf-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 8px; border-bottom: 1px solid #262626; }
+        .vd-cf-row:last-child { border-bottom: none; }
+        .vd-cf-row .vd-cf-ch { color: #9ab; min-width: 120px; }
+        .vd-cf-row .vd-cf-phrase { flex: 1; overflow-wrap: anywhere; }
+        .vd-cf-row.vd-cf-removed { opacity: .4; text-decoration: line-through; }
+        .vd-dialog .vd-cf-row button { padding: 0 7px; font-size: 14px; line-height: 20px; }
+        /* Keyboard shortcuts panel */
+        .vd-keys { width: 100%; border-collapse: collapse; margin: 4px 0 6px; }
+        .vd-keys td { padding: 5px 6px; border-bottom: 1px solid #2a2a2a; vertical-align: top; }
+        .vd-keys td:first-child { width: 120px; white-space: nowrap; }
+        .vd-keys kbd {
+            display: inline-block; min-width: 14px; padding: 1px 6px; margin-right: 3px; text-align: center;
+            border: 1px solid #555; border-bottom-width: 2px; border-radius: 4px; background: #2b2b2b;
+            font: bold 12px system-ui, sans-serif; color: #eee;
+        }
     `);
 
     // (hidden is the default, so nothing flashes while <html> doesn't exist yet at document-start)
@@ -1235,7 +1523,7 @@ const VD_Events = (() => {
             if (strong) section.dataset.vdTitle = strong.getAttribute('title');
         }
         const hasTiles = section.querySelector('article.video-template');
-        const hasUnwatched = section.querySelector('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short)');
+        const hasUnwatched = section.querySelector('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short):not(.vd-upcoming)');
         const collapse = !!hasTiles && !hasUnwatched;
         if (collapse !== section.classList.contains('vd-collapsed')) {
             section.classList.toggle('vd-collapsed', collapse);
@@ -1313,7 +1601,7 @@ const VD_Events = (() => {
         if (!deck || typeof deck.hc !== 'function' || !W.$) return;
         const sel = showWatched
             ? '.column-header-ch-link img[data-src], article.video-template:not(.vd-short) .video-thumb img[data-src]'
-            : '.column-header-ch-link img[data-src], article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short) .video-thumb img[data-src]';
+            : '.column-header-ch-link img[data-src], article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short):not(.vd-upcoming) .video-thumb img[data-src]';
         for (const img of section.querySelectorAll(sel)) {
             if (img.getClientRects().length) deck.hc(W.$(img));
         }
@@ -1346,7 +1634,7 @@ const VD_Events = (() => {
                 if (!cc || !box || !content || section.querySelector('article.spinner-article')) return;
 
                 // bottom of the last visible tile vs. bottom of the visible area
-                const tiles = content.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short)');
+                const tiles = content.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short):not(.vd-upcoming)');
                 const last = tiles[tiles.length - 1];
                 const boxRect = box.getBoundingClientRect();
                 const bottom = last ? last.getBoundingClientRect().bottom : boxRect.top;
@@ -1469,7 +1757,7 @@ const VD_Events = (() => {
             const box = section.querySelector('.mCustomScrollBox');
             if (!box) return null;
             const top = box.getBoundingClientRect().top;
-            for (const t of section.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short)')) {
+            for (const t of section.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short):not(.vd-upcoming)')) {
                 if (t.getBoundingClientRect().bottom > top + 10) return t;
             }
             return null;
@@ -1575,24 +1863,56 @@ const VD_Events = (() => {
     }, { passive: true });
 
     // ============================================================
-    // "Scroll to last video" button (every column header)
+    // Unwatched count on the column's channel picture
     // ============================================================
 
-    // With watched videos hidden, the last *visible* video is the oldest unwatched one. Find it first by
-    // reading the channel's upload list from YouTube (50 per request, nothing drawn), so we only load that far
-    // instead of all 1,000. Skips watched videos, known Shorts, hidden games (GameTrailers), and private or
-    // deleted entries. Resolves null if the list can't be read (then everything is loaded, as before).
-    function scanForLastUnwatched(deck, section, onProgress, isCancelled) {
+    // From Video Deck's own data (everything it has fetched for the column, drawn or not): not watched,
+    // not a Short, not a scheduled stream, not hidden by a game or channel filter.
+    function updateUnwatched(section) {
+        const deck = W.YTVD;
+        const holder = section.querySelector('.column-header-ch-link > span');
+        if (!deck || !deck.b || !deck.H || !holder) return;
+        const col = section.id;
+        const items = deck.b[col];
+        let badge = holder.querySelector('.vd-unwatched');
+        if (!Array.isArray(items) || !items.length) { if (badge) badge.remove(); return; }
+        const sets = {};
+        const watchedIn = ch => sets[ch] || (sets[ch] = new Set(deck.H[ch] || []));
+        let n = 0;
+        for (const it of items) {
+            const id = it.videoId;
+            if (!id || it.kind === 'youtube#channel' || it.kind === 'youtube#playlist') continue;
+            if (watchedIn(col).has(id) || (it.videoChId && it.videoChId !== col && watchedIn(it.videoChId).has(id))) continue;
+            if ((VD.isShort && VD.isShort(id)) || (VD.isUpcoming && VD.isUpcoming(id))) continue;
+            if (VD.isFilteredTitle && VD.isFilteredTitle(col, it.videoTitle || (deck.o[id] || {}).videoTitle)) continue;
+            n++;
+        }
+        if (!n) { if (badge) badge.remove(); return; }
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'vd-unwatched';
+            holder.append(badge);
+        }
+        const text = n > 999 ? '999+' : String(n);
+        if (badge.textContent !== text) badge.textContent = text;
+        badge.title = `${n} unwatched in the newest ${items.length} videos loaded` +
+            (deck.C && deck.C[col] ? ' (older ones not loaded yet)' : '');
+    }
+
+    // ============================================================
+    // Upload list from YouTube (for "from here down" and "last video")
+    // ============================================================
+
+    // The column's video list, newest first, up to Video Deck's 1,000 (50 per request, nothing drawn):
+    // [{ id, owner, title }]. Private/deleted entries are left out. Resolves null if it can't be read.
+    function readUploadList(deck, section, onProgress, isCancelled) {
         return new Promise(resolve => {
             const col = section.id;
             const info = deck.a && deck.a[col];
             const playlistId = (info && info.uploadsId) || (/^(PL|UU|LL|FL)/.test(col) ? col : null);
             if (!playlistId || typeof deck.A !== 'function') return resolve(null);
-            const shorts = GM_getValue('shortIds', {});
-            const isHidden = col === GT_ID && typeof VD.isHiddenTitle === 'function' ? VD.isHiddenTitle : null;
-            const watchedSets = {};
-            const watchedIn = ch => watchedSets[ch] || (watchedSets[ch] = new Set(deck.H[ch] || []));
-            let index = 0, lastId = null, lastIndex = -1, pages = 0;
+            const out = [];
+            let pages = 0;
             const next = token => {
                 if (isCancelled()) return resolve(null);
                 const params = { part: 'snippet', maxResults: 50, playlistId };
@@ -1604,24 +1924,230 @@ const VD_Events = (() => {
                             const sn = it.snippet || {};
                             const id = sn.resourceId && sn.resourceId.videoId;
                             const owner = sn.videoOwnerChannelId;      // missing for private/deleted videos
-                            if (!id || !owner) continue;
-                            const watched = watchedIn(col).has(id) || watchedIn(owner).has(id);
-                            if (!watched && !shorts[id] && !(isHidden && isHidden(sn.title))) {
-                                lastId = id;
-                                lastIndex = index;
-                            }
-                            if (++index >= DECK_LIMIT) break;
+                            if (id && owner) out.push({ id, owner, title: sn.title || '' });
+                            if (out.length >= DECK_LIMIT) break;
                         }
                         pages++;
-                        onProgress(index);
-                        if (index < DECK_LIMIT && res.nextPageToken && pages < 25) next(res.nextPageToken);
-                        else resolve({ lastId, lastIndex, scanned: index });
+                        onProgress(out.length);
+                        if (out.length < DECK_LIMIT && res.nextPageToken && pages < 25) next(res.nextPageToken);
+                        else resolve(out);
                     });
                 } catch (e) {
                     resolve(null);
                 }
             };
             next(null);
+        });
+    }
+
+    // ============================================================
+    // "Watched from here down": this video and every older one in the column (+ undo)
+    // ============================================================
+
+    function markFromHere(tile) {
+        const section = tile && tile.closest('#columns > section.column');
+        if (!section || markFromHere.busy) return;
+        whenDeck(async deck => {
+            if (!isDeckOk()) return;
+            const col = section.id;
+            const id = tile.dataset.id;
+            const items = deck.b[col] || [];
+            const idx = items.findIndex(it => it.videoId === id);
+            if (idx < 0) return;
+            const name = section.dataset.vdTitle ||
+                (section.querySelector('.column-header strong[title]') || {}).title || 'this column';
+            markFromHere.busy = true;
+            let cancelled = false;
+            // 1) everything Video Deck has fetched below this video: at once
+            let marked = VD.markWatched(deck, col, items.slice(idx).map(it => it.videoId).filter(Boolean));
+            VD_Events.columnChanged(col);
+            const note = toast(`Marked ${marked.length} as watched in ${name}. Checking older videos…`, {
+                sticky: true, action: 'Stop', onAction: () => { cancelled = true; }
+            });
+            // 2) older videos it hasn't fetched yet (up to its 1,000 limit), from YouTube's list
+            const list = await readUploadList(deck, section,
+                n => note.setText(`Marked ${marked.length} as watched in ${name}. Checking older videos… ${n.toLocaleString()}`),
+                () => cancelled);
+            if (list && !cancelled) {
+                const pos = list.findIndex(v => v.id === id);
+                if (pos >= 0) {
+                    const fetched = new Set(items.map(it => it.videoId));
+                    marked = marked.concat(VD.markWatched(deck, col,
+                        list.slice(pos).map(v => v.id).filter(v => !fetched.has(v))));
+                }
+            }
+            note.close();
+            markFromHere.busy = false;
+            VD_Events.columnChanged(col);
+            toast(`Marked ${marked.length.toLocaleString()} video${marked.length === 1 ? '' : 's'} as watched in ${name} (this one and older).`, {
+                action: 'Undo',
+                timeout: 20000,
+                onAction: () => {
+                    VD.unmarkWatched(deck, col, marked);
+                    VD_Events.columnChanged(col);
+                }
+            });
+        });
+    }
+
+    // ============================================================
+    // Tile "..." menu: extra items
+    // ============================================================
+
+    function setupMoreMenu() {
+        const ul = document.querySelector('.more-menu-template > ul');
+        if (!ul) return void setTimeout(setupMoreMenu, 500);
+        if (ul.querySelector('.vd-menu-item')) return;
+        const add = (text, fn) => {
+            const li = document.createElement('li');
+            li.className = 'vd-menu-item';
+            const span = document.createElement('span');
+            span.textContent = text;
+            li.append(span);
+            li.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                const more = document.querySelector('#columns .video-more.show');
+                const tile = more && more.closest('article.video-template');
+                try { if (W.YTVD && typeof W.YTVD.V === 'function') W.YTVD.V(); } catch (err) { /* ignore */ }
+                if (tile) fn(tile);
+            });
+            ul.append(li);
+        };
+        add('Watched from here down', markFromHere);
+        add('Hide videos like this…', tile => VD.addChannelFilter && VD.addChannelFilter(tile));
+    }
+
+    // ============================================================
+    // Keyboard shortcuts (act on the video under the mouse) + help
+    // ============================================================
+
+    const SHORTCUTS = [
+        [['W'], 'Mark the video under the mouse as watched (or unwatched again)'],
+        [['Shift', 'W'], 'Mark it and every older video in that column as watched (up to Video Deck\'s 1,000)'],
+        [['H'], 'Hide this game: all its trailers (GameTrailers)'],
+        [['F'], 'Hide videos like this in this channel (title filter)'],
+        [['PgUp'], 'Scroll the column under the mouse (also PgDn)'],
+        [['?'], 'Show this list'],
+        [['Esc'], 'Close this list or a dialog']
+    ];
+
+    let mouseX = -1, mouseY = -1;
+    document.addEventListener('mousemove', e => { mouseX = e.clientX; mouseY = e.clientY; }, { passive: true, capture: true });
+
+    function tileUnderMouse() {
+        if (mouseX < 0) return null;
+        const hit = document.elementFromPoint(mouseX, mouseY);
+        const tile = hit && hit.closest && hit.closest('#columns article.video-template');
+        if (!tile || ['channel', 'playlist', 'error'].some(c => tile.classList.contains(c))) return null;
+        return tile;
+    }
+
+    function showShortcuts() {
+        if (document.querySelector('.vd-dialog-overlay')) return;
+        const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+        const overlay = el('div', { className: 'vd-dialog-overlay' });
+        const close = () => overlay.remove();
+        const table = el('table', { className: 'vd-keys' });
+        for (const [keys, text] of SHORTCUTS) {
+            const k = el('td');
+            keys.forEach((key, i) => { if (i) k.append(' + '); k.append(el('kbd', { textContent: key })); });
+            table.append(el('tr', {}, k, el('td', { textContent: text })));
+        }
+        const btn = (text, fn, cls = '') => { const b = el('button', { textContent: text, className: cls }); b.addEventListener('click', fn); return b; };
+        const dialog = el('div', { className: 'vd-dialog' },
+            el('h2', { textContent: 'Keyboard shortcuts' }),
+            el('p', { textContent: 'Point at a video and press a key. The next video slides under the mouse, so you can keep going.' }),
+            table,
+            el('p', { textContent: 'Also in each video\'s ••• menu: "Watched from here down" and "Hide videos like this…".' }),
+            el('div', { className: 'vd-dialog-buttons' },
+                el('div', {}, btn('Manage hidden games & filters…', () => { close(); if (VD.showManage) VD.showManage(); })),
+                el('div', {}, btn('Close', close, 'vd-primary'))));
+        overlay.append(dialog);
+        overlay.addEventListener('mousedown', e => { if (e.target === overlay) close(); });
+        document.body.append(overlay);
+    }
+
+    function addKeysButton() {
+        const nav = document.querySelector('.nav-bar');
+        if (!nav || nav.querySelector('li.vd-keys-btn')) return;
+        const li = document.createElement('li');
+        li.className = 'vd-navitem vd-keys-btn';
+        li.title = 'Keyboard shortcuts (?)';
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('width', '24');
+        svg.setAttribute('height', '24');
+        svg.setAttribute('fill', 'none');
+        svg.setAttribute('stroke', 'currentColor');
+        svg.setAttribute('stroke-width', '1.8');
+        svg.setAttribute('stroke-linecap', 'round');
+        const rect = document.createElementNS(ns, 'rect');
+        [['x', 2.5], ['y', 6], ['width', 19], ['height', 12], ['rx', 2]].forEach(([k, v]) => rect.setAttribute(k, v));
+        const keys = document.createElementNS(ns, 'path');
+        keys.setAttribute('d', 'M6 9.5h.01M9 9.5h.01M12 9.5h.01M15 9.5h.01M18 9.5h.01M6 12h.01M9 12h.01M12 12h.01M15 12h.01M18 12h.01M8 15h8');
+        svg.append(rect, keys);
+        li.append(svg);
+        li.addEventListener('click', showShortcuts);
+        const after = nav.querySelector('li.vd-column-count');
+        if (after) after.after(li); else nav.insertBefore(li, nav.querySelector('li.btn-search'));
+        positionSearch();
+    }
+
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+            const overlay = document.querySelector('.vd-dialog-overlay');
+            if (overlay) { overlay.remove(); e.preventDefault(); }
+            return;
+        }
+        if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+        const a = e.target;
+        if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+        if (document.querySelector('.vd-dialog-overlay')) return;
+        if (W.$ && W.$('#modal-video').is(':visible')) return;            // a video is open
+        if (e.key === '?' || (e.shiftKey && e.code === 'Slash')) { e.preventDefault(); showShortcuts(); return; }
+        const key = e.key.toLowerCase();
+        if (!['w', 'h', 'f'].includes(key)) return;
+        const tile = tileUnderMouse();
+        if (!tile) return;
+        e.preventDefault();
+        if (key === 'w') {
+            if (e.shiftKey) markFromHere(tile);
+            else { const eye = tile.querySelector('.video-watched-toggle'); if (eye) eye.click(); }   // the deck's own toggle
+        } else if (e.shiftKey) {
+            return;
+        } else if (key === 'h') {
+            if (tile.closest(`#${GT_ID}`) && VD.hideGameTile) VD.hideGameTile(tile);
+        } else if (key === 'f') {
+            if (VD.addChannelFilter) VD.addChannelFilter(tile);
+        }
+    }, true);
+
+    // ============================================================
+    // "Scroll to last video" button (every column header)
+    // ============================================================
+
+    // With watched videos hidden, the last *visible* video is the oldest unwatched one. Find it first by
+    // reading the channel's upload list from YouTube (50 per request, nothing drawn), so we only load that far
+    // instead of all 1,000. Skips watched videos, known Shorts, hidden games and channel filters, and
+    // private or deleted entries. Resolves null if the list can't be read (then everything is loaded, as before).
+    function scanForLastUnwatched(deck, section, onProgress, isCancelled) {
+        return readUploadList(deck, section, onProgress, isCancelled).then(list => {
+            if (!list) return null;
+            const col = section.id;
+            const shorts = GM_getValue('shortIds', {});
+            const isShort = id => (VD.isShort ? VD.isShort(id) : !!shorts[id]);
+            const sets = {};
+            const watchedIn = ch => sets[ch] || (sets[ch] = new Set(deck.H[ch] || []));
+            let lastId = null, lastIndex = -1;
+            list.forEach((v, i) => {
+                if (watchedIn(col).has(v.id) || watchedIn(v.owner).has(v.id) || isShort(v.id)) return;
+                if (VD.isFilteredTitle && VD.isFilteredTitle(col, v.title)) return;
+                lastId = v.id;
+                lastIndex = i;
+            });
+            return { lastId, lastIndex, scanned: list.length };
         });
     }
 
@@ -1762,11 +2288,13 @@ const VD_Events = (() => {
         if (!section.classList.contains('vd-collapsed')) updateScrollbar(section);
         loadThumbs(section);
         addLastButton(section);
+        updateUnwatched(section);
         Autofill.check(section.id);         // every column: fill it if hidden videos left it short
     });
 
     onReady(() => {
-        const waitNav = () => (document.querySelector('.nav-bar') ? setupNavBar() : setTimeout(waitNav, 200));
+        const waitNav = () => (document.querySelector('.nav-bar') ? (setupNavBar(), addKeysButton()) : setTimeout(waitNav, 200));
+        setupMoreMenu();
         waitNav();
         Restore.resume();
     });
