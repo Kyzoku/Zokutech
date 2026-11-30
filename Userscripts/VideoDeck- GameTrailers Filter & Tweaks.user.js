@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.29
+// @version       2026.11.30.2
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -13,7 +13,7 @@
 //                Tweaks:
 //                Show/hide watched videos button in the top bar, columns with nothing unwatched collapse,
 //                GameTrailers keeps loading older videos until the column is filled, column count,
-//                Watchlist logo, "load older" button, lighter rendering of long columns,
+//                Watchlist logo, "scroll to last video" button on each column, lighter rendering of long columns,
 //                PgUp/PgDn scroll the column under the mouse, "Refresh" / "Keep place" buttons instead of
 //                the 4-hour auto-reload (breathing refresh icon; "keep place" for every scrolled column),
 //                missing thumbnails loaded,
@@ -1137,22 +1137,20 @@ const VD_Events = (() => {
         #${GT_ID} .vd-hide-game-btn:hover { color: #8f0000; background-color: #dedede; border: 1px solid #292929; }
         #${GT_ID} article.video-template.watched-video .vd-hide-game-btn { display: none !important; }
 
-        /* "Load older" button in the GameTrailers header */
-        header.column-header .vd-load-more-btn {
-            position: absolute;
-            top: 6px;
-            right: 94px;
-            width: 32px;
-            height: 32px;
-            display: none;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            opacity: .6;
-            z-index: 20;
+        /* "Scroll to last video" button in every column header: the deck's own icon font and button box
+           (like "Mark all videos as watched"), shown on header hover next to the eye */
+        header.column-header .vd-last-btn {
+            width: 27px; height: 26px; margin-top: 9px; position: relative;
+            display: none; float: right; padding: 0; cursor: pointer;
         }
-        header.column-header:hover .vd-load-more-btn { display: inline-flex; }
-        header.column-header .vd-load-more-btn:hover { opacity: 1; }
+        header.column-header:not(.options-open):hover .vd-last-btn { display: block; }
+        header.column-header .vd-last-btn i {
+            position: absolute; left: 6px; height: 15px; width: 15px; padding: 3px 5px 2px;
+            color: #b2b2b2; border-radius: 3px; font-size: 20px !important;
+        }
+        header.column-header .vd-last-btn i:hover { color: #fff; }
+        header.column-header:not(.options-open):hover h1 strong { max-width: 193px; }   /* room for one more icon */
+        .column.collapsed-column .vd-last-btn, .inactive .vd-last-btn { display: none !important; }
 
         /* Toasts (undo notices, warnings) */
         .vd-toasts {
@@ -1328,6 +1326,7 @@ const VD_Events = (() => {
 
     const Autofill = (() => {
         const runs = new Map();     // column id -> loads in a row without user scrolling
+        const wheeled = new Set();  // other columns the user scrolled in: keep filling them too
 
         function check(columnId, reset) {
             if (reset) runs.set(columnId, 0);
@@ -1345,22 +1344,28 @@ const VD_Events = (() => {
                 const last = tiles[tiles.length - 1];
                 const boxRect = box.getBoundingClientRect();
                 const bottom = last ? last.getBoundingClientRect().bottom : boxRect.top;
-                if (bottom > boxRect.bottom + boxRect.height) return;     // a screen of videos still below
+                if (bottom > boxRect.bottom + boxRect.height) { wheeled.delete(columnId); return; }   // filled
 
                 const n = runs.get(columnId) || 0;
-                if (n >= AUTOFILL_MAX) return;
+                if (n >= AUTOFILL_MAX) { wheeled.delete(columnId); return; }
                 runs.set(columnId, n + 1);
                 deck.Dc(cc);        // Video Deck's own "reached the bottom" loader
             });
         }
 
-        // Scrolling in the column resets the limit.
+        // Scrolling in a column resets the limit. Any column (not only AUTOFILL_COLUMNS) then loads older
+        // videos if what's left after hiding doesn't fill it: without a scrollbar the deck's own
+        // "reached the bottom" loader can never fire.
         document.addEventListener('wheel', e => {
             const s = e.target.closest && e.target.closest('#columns > section.column');
-            if (s && AUTOFILL_COLUMNS.includes(s.id)) check(s.id, true);
+            if (!s || e.deltaY <= 0) return;
+            if (!AUTOFILL_COLUMNS.includes(s.id)) wheeled.add(s.id);
+            check(s.id, true);
         }, { passive: true, capture: true });
 
-        return { check };
+        const wants = columnId => AUTOFILL_COLUMNS.includes(columnId) || wheeled.has(columnId);
+
+        return { check, wants };
     })();
 
     // ============================================================
@@ -1555,38 +1560,37 @@ const VD_Events = (() => {
     }, { passive: true });
 
     // ============================================================
-    // "Load older" button (GameTrailers header)
+    // "Scroll to last video" button (every column header)
     // ============================================================
 
-    function addLoadMoreButton(section) {
+    function addLastButton(section) {
         const header = section.querySelector('header.column-header');
-        if (!header || header.querySelector('.vd-load-more-btn')) return;
-        const btn = document.createElement('a');
-        btn.className = 'vd-load-more-btn tooltip';
-        btn.setAttribute('original-title', 'Load older videos');
-        const ns = 'http://www.w3.org/2000/svg';
-        const svg = document.createElementNS(ns, 'svg');
-        svg.setAttribute('viewBox', '0 0 24 24');
-        svg.setAttribute('width', '22');
-        svg.setAttribute('height', '22');
-        svg.setAttribute('fill', 'none');
-        svg.setAttribute('stroke', 'white');
-        svg.setAttribute('stroke-width', '2');
-        svg.setAttribute('stroke-linecap', 'round');
-        svg.setAttribute('stroke-linejoin', 'round');
-        const line = document.createElementNS(ns, 'line');
-        [['x1', 12], ['y1', 5], ['x2', 12], ['y2', 19]].forEach(([k, v]) => line.setAttribute(k, v));
-        const poly = document.createElementNS(ns, 'polyline');
-        poly.setAttribute('points', '5 12 12 19 19 12');
-        svg.append(line, poly);
-        btn.append(svg);
-        btn.addEventListener('click', e => {
-            e.preventDefault();
-            const cc = section.querySelector('.column-container');
-            if (cc && W.$) W.$(cc).mCustomScrollbar('scrollTo', 'bottom', { scrollInertia: 0 });
-        });
-        const link = header.querySelector('.column-header-ch-link');
-        if (link) link.after(btn);
+        if (!header) return;
+        let btn = header.querySelector('.vd-last-btn');
+        if (!btn) {
+            btn = document.createElement('a');
+            btn.className = 'vd-last-btn tooltip';
+            btn.setAttribute('original-title', 'Scroll to last video');
+            const icon = document.createElement('i');
+            icon.className = 'icon-arrow-down';            // from the deck's icon font
+            btn.append(icon);
+            btn.addEventListener('click', e => {
+                e.preventDefault();
+                e.stopPropagation();
+                const cc = section.querySelector('.column-container');
+                // Same as scrolling to the bottom yourself: the deck loads the next batch below.
+                if (cc && W.$ && cc.classList.contains('mCustomScrollbar')) {
+                    W.$(cc).mCustomScrollbar('scrollTo', 'bottom', { scrollInertia: 300 });
+                }
+            });
+            header.append(btn);                            // floats right, left of the eye
+        }
+        // The deck gives each header button its tooltip when it draws the column; copy those settings.
+        if (W.$ && !W.$.data(btn, 'tipsy')) {
+            const eye = header.querySelector('.column-watched-btn');
+            const tip = eye && W.$.data(eye, 'tipsy');
+            if (tip && W.$.fn.tipsy) W.$(btn).tipsy(tip.options);
+        }
     }
 
     // ============================================================
@@ -1596,9 +1600,14 @@ const VD_Events = (() => {
     VD_Events.onColumnChange(section => {
         updateCollapse(section);
         updateCount();
+        // Tiles hidden by CSS (marked watched, Shorts, hidden games) make the column shorter, but the deck's
+        // scrollbar keeps its old height and position: blank space at the bottom, and scrolling stops where
+        // the old content ended. Re-measure it (this also slides the column down so the last video sits at
+        // the bottom, like the deck does on its own).
+        if (!section.classList.contains('vd-collapsed')) updateScrollbar(section);
         loadThumbs(section);
-        if (section.id === GT_ID) addLoadMoreButton(section);
-        if (AUTOFILL_COLUMNS.includes(section.id)) Autofill.check(section.id);
+        addLastButton(section);
+        if (Autofill.wants(section.id)) Autofill.check(section.id);
     });
 
     onReady(() => {
