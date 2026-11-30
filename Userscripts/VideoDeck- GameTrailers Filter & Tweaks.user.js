@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.30.4
+// @version       2026.11.30.5
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -419,6 +419,7 @@ const VD_Events = (() => {
         for (const k of prefixKeys) if (full === k || full.startsWith(k + ' ')) return true;
         return false;
     }
+    VD.isHiddenTitle = isHiddenTitle;      // used by "Scroll to last video" to skip hidden games when scanning
 
     // ============================================================
     // Mark hidden games as watched before Video Deck draws them
@@ -1577,8 +1578,56 @@ const VD_Events = (() => {
     // "Scroll to last video" button (every column header)
     // ============================================================
 
-    // Load the column until the channel has no older videos (or Video Deck's 1,000-video limit), then
-    // scroll to the end. Clicking the button again (or Stop) cancels.
+    // With watched videos hidden, the last *visible* video is the oldest unwatched one. Find it first by
+    // reading the channel's upload list from YouTube (50 per request, nothing drawn), so we only load that far
+    // instead of all 1,000. Skips watched videos, known Shorts, hidden games (GameTrailers), and private or
+    // deleted entries. Resolves null if the list can't be read (then everything is loaded, as before).
+    function scanForLastUnwatched(deck, section, onProgress, isCancelled) {
+        return new Promise(resolve => {
+            const col = section.id;
+            const info = deck.a && deck.a[col];
+            const playlistId = (info && info.uploadsId) || (/^(PL|UU|LL|FL)/.test(col) ? col : null);
+            if (!playlistId || typeof deck.A !== 'function') return resolve(null);
+            const shorts = GM_getValue('shortIds', {});
+            const isHidden = col === GT_ID && typeof VD.isHiddenTitle === 'function' ? VD.isHiddenTitle : null;
+            const watchedSets = {};
+            const watchedIn = ch => watchedSets[ch] || (watchedSets[ch] = new Set(deck.H[ch] || []));
+            let index = 0, lastId = null, lastIndex = -1, pages = 0;
+            const next = token => {
+                if (isCancelled()) return resolve(null);
+                const params = { part: 'snippet', maxResults: 50, playlistId };
+                if (token) params.pageToken = token;
+                try {
+                    deck.A('playlistItems', params, res => {
+                        if (!res || res.error || !Array.isArray(res.items)) return resolve(null);
+                        for (const it of res.items) {
+                            const sn = it.snippet || {};
+                            const id = sn.resourceId && sn.resourceId.videoId;
+                            const owner = sn.videoOwnerChannelId;      // missing for private/deleted videos
+                            if (!id || !owner) continue;
+                            const watched = watchedIn(col).has(id) || watchedIn(owner).has(id);
+                            if (!watched && !shorts[id] && !(isHidden && isHidden(sn.title))) {
+                                lastId = id;
+                                lastIndex = index;
+                            }
+                            if (++index >= DECK_LIMIT) break;
+                        }
+                        pages++;
+                        onProgress(index);
+                        if (index < DECK_LIMIT && res.nextPageToken && pages < 25) next(res.nextPageToken);
+                        else resolve({ lastId, lastIndex, scanned: index });
+                    });
+                } catch (e) {
+                    resolve(null);
+                }
+            };
+            next(null);
+        });
+    }
+
+    // Load the column down to its last video, then scroll to the end. With watched videos hidden that's
+    // the oldest unwatched video (found by scanForLastUnwatched); when they're shown, it's the channel's
+    // last video or Video Deck's 1,000-video limit. Clicking the button again (or Stop) cancels.
     function loadToLast(section) {
         if (loadAllJob) {
             const same = loadAllJob.section === section;
@@ -1605,10 +1654,26 @@ const VD_Events = (() => {
 
             (async () => {
                 let count = 0, lastGrowth = Date.now(), reason = '';
-                while (!job.cancelled && section.isConnected) {
+                let scan = null;
+                if (!showWatched) {
+                    note.setText(`Checking ${name} for older unwatched videos…`);
+                    scan = await scanForLastUnwatched(deck, section,
+                        n => note.setText(`Checking ${name} for older unwatched videos… ${n.toLocaleString()} checked`),
+                        () => job.cancelled);
+                }
+                const target = scan && scan.lastId;
+                if (scan && !target) reason = 'none';             // nothing unwatched left to load
+                else if (target && section.querySelector(`article.video-template[data-id="${CSS.escape(target)}"]`)) {
+                    reason = 'none';                              // the last unwatched video is already drawn
+                }
+                while (!reason && !job.cancelled && section.isConnected) {
                     const n = tileCount();
                     if (n > count) { count = n; lastGrowth = Date.now(); }
-                    note.setText(`Loading ${name} to the last video… ${count.toLocaleString()} videos`);
+                    note.setText(target
+                        ? `Loading ${name} to the last unwatched video… ${count.toLocaleString()} / ${(scan.lastIndex + 1).toLocaleString()}`
+                        : `Loading ${name} to the last video… ${count.toLocaleString()} videos`);
+                    if (target && (section.querySelector(`article.video-template[data-id="${CSS.escape(target)}"]`) ||
+                                   count > scan.lastIndex + 30)) { reason = 'target'; break; }
                     if (count >= DECK_LIMIT) { reason = 'limit'; break; }
                     const spinner = section.querySelector('article.spinner-article');
                     const fetched = (deck.b[id] || []).length;
@@ -1631,12 +1696,13 @@ const VD_Events = (() => {
                     W.$(cc).mCustomScrollbar('scrollTo', 'bottom', { scrollInertia: 0, callbacks: false });
                 }
                 loadThumbs(section);
-                toast(reason === 'limit'
-                    ? `Reached Video Deck's limit of ${DECK_LIMIT.toLocaleString()} videos in ${name}.`
-                    : reason === 'end'
-                        ? `Reached the last video in ${name} (${count.toLocaleString()} videos).`
-                        : `No more videos came in for ${name} (${count.toLocaleString()} loaded). Scrolled to the last one.`,
-                { timeout: 6000 });
+                const msg = {
+                    none: `No older unwatched videos in ${name} (checked the newest ${scan && scan.scanned.toLocaleString()}). This is the last one.`,
+                    target: `Reached the last unwatched video in ${name}.`,
+                    limit: `Reached Video Deck's limit of ${DECK_LIMIT.toLocaleString()} videos in ${name}.`,
+                    end: `Reached the last video in ${name} (${count.toLocaleString()} videos).`
+                }[reason] || `No more videos came in for ${name} (${count.toLocaleString()} loaded). Scrolled to the last one.`;
+                toast(msg, { timeout: 6000 });
             })();
         });
     }
