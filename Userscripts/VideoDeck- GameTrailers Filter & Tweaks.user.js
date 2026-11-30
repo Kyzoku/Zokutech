@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.30.6
+// @version       2026.11.30.7
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -1377,16 +1377,25 @@ const VD_Events = (() => {
             font: bold 10px/16px system-ui, sans-serif; text-align: center; white-space: nowrap;
         }
 
-        /* Extra items in the tile "..." menu (wider so they fit on one line) */
+        /* Tile "..." menu: dark like the deck's other menus (it's light grey), and wider so the extra
+           items fit on one line. Near the right edge (.right) the deck opens submenus to the left. */
+        .more-menu, .more-menu li ul, .more-menu li ul li ul {
+            background: #302f2f !important; border-color: #212121 !important; box-shadow: 0 2px 8px rgba(0,0,0,.55);
+        }
+        .more-menu li { color: #dedede !important; }
+        .more-menu li:hover { background: #3c3b3b !important; color: #fff !important; }
+        .menu-caret { border-bottom-color: #302f2f !important; }
+        .more-menu.top .menu-caret { border-top-color: #302f2f !important; }
         .more-menu.more-menu-template { width: 190px; }
         .more-menu.more-menu-template li ul { left: 190px; }
         .more-menu.more-menu-template.right { margin-left: -40px; }
-        .more-menu li.vd-menu-item { border-top: 1px solid #c4c4c4; }
+        .more-menu.more-menu-template.right li ul { left: -127px; }
+        .more-menu li.vd-menu-item { border-top: 1px solid #444; }
         .more-menu li.vd-menu-item + li.vd-menu-item { border-top: none; }
 
         /* Keyboard shortcuts button in the top bar */
         .nav-bar li.vd-keys-btn { cursor: pointer; padding: 0 6px; }
-        .nav-bar li.vd-keys-btn svg { vertical-align: middle; color: #b2b2b2; }
+        .nav-bar li.vd-keys-btn svg { vertical-align: middle; position: relative; top: -2px; color: #b2b2b2; }
         .nav-bar li.vd-keys-btn:hover svg { color: #fff; }
         #columns .mCustomScrollBox:focus { outline: none; }
 
