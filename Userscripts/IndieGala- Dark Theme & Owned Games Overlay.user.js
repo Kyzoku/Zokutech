@@ -1,10 +1,11 @@
 // ==UserScript==
 // @name         IndieGala: Dark Theme & Owned Games Overlay
-// @version      2026.11.28
+// @version      2026.12.01
 // @license      none
 // @description  Dark Theme:
 //               Full dark theme for the main IndieGala site (home, store, giveaways, menus).
 //               Removes seasonal takeover backgrounds/banners.
+//               Also covers bundle pages, the library, and Feudalife.
 //
 //               Owned Games Overlay:
 //               Mark owned IndieGala freebies with an overlay ribbon.
@@ -12,6 +13,7 @@
 // @match        *://www.indiegala.com/*
 // @match        *://indiegala.com/*
 // @match        https://freebies.indiegala.com/*
+// @match        https://feudalife.indiegala.com/*
 // @grant        GM_addStyle
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -235,6 +237,79 @@
     `);
 
     // =====================================================
+    // Bundle Pages (/bundle/*)
+    // =====================================================
+
+    GM_addStyle(`
+        .bundle-page-timer-item,
+        .bundle-page-tier-item-inner figcaption,
+        .bundle-page-form-inner,
+        .bundle-page-form-login-h-sep-text,
+        .bundle-page-form-you-choose-amount-inner {
+            background-color: var(--igd-panel) !important;
+            color: var(--igd-text) !important;
+        }
+        .bundle-page-form-choose-amount-button a:not(.selected) {
+            background-color: var(--igd-panel-2) !important;
+            color: var(--igd-text) !important;
+        }
+        .bundle-page-form-proceed .text,
+        .bundle-page-affiliation-program-row-2 {
+            color: var(--igd-text) !important;
+        }
+    `);
+
+    // =====================================================
+    // Library / Profile (/library)
+    // =====================================================
+
+    GM_addStyle(`
+        html body .main-container,
+        html body .private-main-container {
+            background-color: transparent !important;
+        }
+
+        .profile-private-page-library-img {
+            background-color: var(--igd-panel-2) !important;
+        }
+
+        .profile-private-page-library-title-padding,
+        .profile-private-page-library-title-padding-showcase,
+        .profile-private-page-library-section-menu li a.selected,
+        .profile-private-form-submit-cont,
+        .ui-slider-range {
+            background-color: var(--igd-panel-2) !important;
+            color: var(--igd-text) !important;
+        }
+
+        .profile-private-form-line-through-text {
+            background-color: var(--igd-bg) !important;
+            color: var(--igd-muted) !important;
+        }
+
+        /* Grey toggle-button groups (games list / duration / level), sliders */
+        .profile-private-form-games-list-btn-cont,
+        .profile-private-form-games-list-btn,
+        .profile-private-form-duration-btn-inner,
+        .profile-private-form-level-btn-inner,
+        .profile-private-form-duration-btn-inner a,
+        .profile-private-form-level-btn-inner a,
+        .settings-galacredit-conversion-btn,
+        .ui-slider-handle {
+            background-color: #3a3a41 !important;
+            color: var(--igd-text) !important;
+            border-color: var(--igd-border) !important;
+        }
+
+        .profile-private-form-games-list-btn-cont a.selected,
+        .profile-private-form-duration-btn-inner a.selected,
+        .profile-private-form-level-btn-inner a.selected {
+            background-color: var(--igd-accent) !important;
+            color: #fff !important;
+        }
+    `);
+
+    // =====================================================
     // Inputs
     // =====================================================
 
@@ -248,6 +323,84 @@
 
         input::placeholder, textarea::placeholder {
             color: var(--igd-muted) !important;
+        }
+    `);
+
+})();
+
+// ————————————————————————————————————————————————————————————
+// IndieGala Feudalife (feudalife.indiegala.com)
+// ————————————————————————————————————————————————————————————
+
+(function IG_Feudalife() {
+    'use strict';
+
+    if (location.hostname !== 'feudalife.indiegala.com') return;
+
+    // =====================================================
+    // Palette (same as Dark Theme)
+    // =====================================================
+
+    GM_addStyle(`
+        :root {
+            --igd-bg:      #121214;
+            --igd-panel:   #1c1c20;
+            --igd-panel-2: #26262b;
+            --igd-text:    #e2e2e6;
+        }
+    `);
+
+    // =====================================================
+    // Page Background (light polygon image -> dark)
+    // =====================================================
+
+    GM_addStyle(`
+        html, body, body.body-bg {
+            background-color: var(--igd-bg) !important;
+            background-image: none !important;
+        }
+    `);
+
+    // =====================================================
+    // Parchment Frames -> Dark Wood
+    // (matches the site's own brown "Go fullscreen" button)
+    // =====================================================
+
+    GM_addStyle(`
+        .feudalife-game-frame,
+        .feudalife-game-frame-footer-box {
+            background-color: rgba(42, 26, 12, 0.92) !important;
+            border-color: #6b4a22 !important;
+            color: #f1e2b1 !important;
+        }
+
+        .feudalife-game-frame-footer-box a {
+            color: #ffd27a !important;
+        }
+    `);
+
+    // =====================================================
+    // Shared IndieGala Header Dropdowns
+    // =====================================================
+
+    GM_addStyle(`
+        .main-submenu-big, .main-submenu-big-left, .main-submenu-big-right-inner,
+        nav.main-menu ul li .main-submenu-small,
+        nav.secondary-menu ul li .main-submenu-small,
+        .header-search .results {
+            background-color: var(--igd-panel) !important;
+            color: var(--igd-text) !important;
+        }
+
+        nav.header-menu ul li ul li, nav.header-menu ul li ul li a,
+        .main-submenu-big-left ul li, .main-submenu-big-left ul li a,
+        .main-submenu-small a {
+            color: var(--igd-text) !important;
+        }
+
+        .main-submenu-big-left li a:hover,
+        .main-submenu-small a:hover {
+            background-color: var(--igd-panel-2) !important;
         }
     `);
 
