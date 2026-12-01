@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.30.7
+// @version       2026.11.30.8
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -11,13 +11,16 @@
 //                between PCs through GitHub (additions and removals).
 //                Channel filters: hide videos whose title contains some words in one column (F, or the
 //                tile's "..." menu); synced like hidden games.
+//                Hide movie on Rotten Tomatoes Trailers (and other "... Trailers" channels): button or H;
+//                only titles with exactly that movie name ("Name Trailer #2 (2026)", "Name Teaser"), so a
+//                sequel with a different name stays.
 //
 //                Tweaks:
 //                Show/hide watched videos button in the top bar, columns with nothing unwatched collapse,
 //                GameTrailers keeps loading older videos until the column is filled, column count,
 //                Watchlist logo, "scroll to last video" button on each column (loads to the end), lighter rendering of long columns,
-//                PgUp/PgDn scroll the column under the mouse, "Refresh" / "Keep place" buttons instead of
-//                the 4-hour auto-reload (breathing refresh icon; "keep place" for every scrolled column),
+//                PgUp/PgDn scroll the column under the mouse, refresh icon with "Refresh" / "Refresh & keep
+//                place" (always there; breathes orange instead of the deck's 4-hour auto-reload),
 //                missing thumbnails loaded, unwatched count on each column's channel picture,
 //                keyboard shortcuts for the video under the mouse (W, Shift+W, H, F; ? or the keyboard icon
 //                lists them), "Watched from here down" in the tile's "..." menu,
@@ -360,19 +363,53 @@ const VD_Events = (() => {
         for (const k of live) {
             const f = parseChannelFilter(entries[k].n);
             if (!f) continue;
-            const norm = normalizeForMatch(f.phrase);
+            // "=Name": a movie (trailer channels): the title's name before "Trailer", "Teaser", ... must be
+            // exactly this ("Name *": or start with it). Otherwise: the title contains these words.
+            const exact = f.phrase.startsWith('=');
+            const phrase = exact ? f.phrase.slice(1).trim() : f.phrase;
+            const prefix = exact && /\*\s*$/.test(phrase);
+            const norm = normalizeForMatch(phrase);
             if (!norm) continue;
             if (!channelFilters.has(f.col)) channelFilters.set(f.col, []);
-            channelFilters.get(f.col).push({ n: entries[k].n, phrase: f.phrase, channel: f.channel, norm });
+            channelFilters.get(f.col).push({ n: entries[k].n, phrase, channel: f.channel, norm, exact, prefix });
         }
     }
 
     // Whole words, any case: "mad jeff" matches "Mad Jeff - Day 3" but not "Madjeffrey".
+    // Exact (movie) filters compare the title's name: "Street Fighter" matches "Street Fighter Trailer #2
+    // (2026)" and "Street Fighter Teaser (2026)", not "Street Fighter: The Next Tournament Trailer #1".
     function channelFilterMatch(col, title) {
         const list = channelFilters.get(col);
         if (!list || !title) return null;
         const t = ` ${normalizeForMatch(title)} `;
-        return list.find(f => t.includes(` ${f.norm} `)) || null;
+        let name = null;
+        return list.find(f => {
+            if (!f.exact) return t.includes(` ${f.norm} `);
+            if (name === null) name = normalizeForMatch(trailerName(title));
+            return name === f.norm || (f.prefix && name.startsWith(f.norm + ' '));
+        }) || null;
+    }
+
+    // Name of the movie/show in a trailer channel's title: the part before "Trailer", "Teaser",
+    // "Featurette", "Clip", " - " ..., without the year. Also "NEW FEATURETTE for 'Name' - ...".
+    const TRAILER_KINDS = ['Official', 'Final Trailer', 'New Trailer', 'Teaser Trailer', 'Trailer', 'Teaser',
+        'Featurette', 'Clip', 'TV Spot', 'Spot', 'Sneak Peek', 'Exclusive', 'Red Band', 'Behind the Scenes', 'Get Tickets']
+        .map(k => new RegExp(`\\s${k.replace(/ /g, '\\s+')}(?=$|[\\s#:!,.\\-–])`, 'i'));
+    function trailerName(title) {
+        let t = String(title || '').trim();
+        const m = /^new\s+\w+(?:\s+\w+)?\s+for\s+['"‘’“”](.+?)['"‘’“”]/i.exec(t);
+        if (m) return m[1].trim();
+        t = t.replace(/\s*\((?:19|20)\d\d\)\s*$/, '');
+        let cut = -1;
+        for (const re of TRAILER_KINDS) {
+            const x = re.exec(t);
+            if (x && x.index > 0 && (cut === -1 || x.index < cut)) cut = x.index;
+        }
+        for (const sep of [' - ', ' – ', ' — ', ' | ']) {
+            const i = t.indexOf(sep);
+            if (i > 0 && (cut === -1 || i < cut)) cut = i;
+        }
+        return (cut === -1 ? t : t.slice(0, cut)).trim();
     }
 
     function persist() {
@@ -531,11 +568,11 @@ const VD_Events = (() => {
         return a ? (a.getAttribute('title') || a.textContent || '').trim() : '';
     }
 
-    function addHideButton(tile) {
+    function addHideButton(tile, title) {
         if (tile.querySelector('.vd-hide-game-btn')) return;
         const btn = document.createElement('div');
         btn.className = 'vd-hide-game-btn rounded-corners3';
-        btn.title = 'Hide this game (all its trailers)';
+        btn.title = title;
         const icon = document.createElement('i');
         icon.className = 'icon-eye-disabled';
         btn.append(icon);
@@ -578,6 +615,46 @@ const VD_Events = (() => {
         document.querySelectorAll(`#${GT_ID} article.video-template`).forEach(tile => {
             tile.classList.toggle('vd-filter-hidden', isHiddenTitle(tileTitle(tile)));
         });
+    }
+
+    // ============================================================
+    // "Hide movie" on trailer channels other than GameTrailers (e.g. Rotten Tomatoes Trailers)
+    // ============================================================
+
+    const isTrailerColumn = section => !!section && section.id !== GT_ID &&
+        /\btrailers?\b/i.test(columnTitle(section));
+
+    function hideMovie(tile, deck) {
+        const section = tile && tile.closest('#columns > section.column');
+        if (!isTrailerColumn(section)) return;
+        const col = section.id;
+        const channel = columnTitle(section);
+        const name = trailerName(tileTitle(tile));
+        let edited = prompt('Hide all videos for this movie?\n\nEdit the name if needed. Only titles with exactly ' +
+            'this name are hidden (a sequel with a different name stays). End with * to also hide names that start with it:', name);
+        edited = (edited || '').replace(/^=+/, '').trim();
+        if (!normalizeForMatch(edited)) return;
+        const filterName = channelFilterName(col, channel, '=' + edited);
+        const existed = (channelFilters.get(col) || []).some(f => f.n === filterName);
+        changeGames([filterName]);
+        let marked = [];
+        if (isDeckOk()) marked = markWatched(deck, col, [tile.dataset.id]).concat(sweepColumn(deck, col, true));
+        VD_Events.columnChanged(col);
+        toast(`Hidden "${edited}"${marked.length > 1 ? ` (${marked.length} videos)` : ''}`, {
+            action: 'Undo',
+            onAction: () => {
+                if (!existed) changeGames([], [filterName]);
+                if (marked.length) unmarkWatched(deck, col, marked);
+                VD_Events.columnChanged(col);
+            }
+        });
+    }
+
+    // Button / H key: game on GameTrailers, movie on other trailer channels.
+    function hideTitle(tile, deck) {
+        if (!tile) return;
+        if (tile.closest(`#${GT_ID}`)) hideGame(tile, deck);
+        else hideMovie(tile, deck);
     }
 
     // ============================================================
@@ -638,15 +715,15 @@ const VD_Events = (() => {
     const seenTiles = new WeakSet();
 
     function setupTiles(deck) {
-        const process = () => {
-            const col = document.getElementById(GT_ID);
-            if (!col) return;
-            col.querySelectorAll('article.video-template').forEach(tile => {
+        const process = section => {
+            const isGT = section.id === GT_ID;
+            if (!isGT && !isTrailerColumn(section)) return;
+            section.querySelectorAll('article.video-template').forEach(tile => {
                 if (seenTiles.has(tile)) return;
                 seenTiles.add(tile);
                 if (tile.classList.contains('channel') || tile.classList.contains('playlist')) return;
-                addHideButton(tile);
-                if (!isDeckOk() && isHiddenTitle(tileTitle(tile))) tile.classList.add('vd-filter-hidden');
+                addHideButton(tile, isGT ? 'Hide this game (all its trailers)' : 'Hide this movie (all its videos)');
+                if (isGT && !isDeckOk() && isHiddenTitle(tileTitle(tile))) tile.classList.add('vd-filter-hidden');
             });
         };
 
@@ -655,11 +732,11 @@ const VD_Events = (() => {
             if (!btn) return;
             e.preventDefault();
             e.stopPropagation();
-            hideGame(btn.closest('article.video-template'), deck);
+            hideTitle(btn.closest('article.video-template'), deck);
         }, true);
 
-        VD_Events.onTilesAdded(GT_ID, process);
-        process();
+        VD_Events.onColumnChange(process);
+        document.querySelectorAll('#columns > section.column').forEach(process);
     }
 
     // ============================================================
@@ -737,7 +814,7 @@ const VD_Events = (() => {
         for (const f of allFilters) {
             const row = el('div', { className: 'vd-cf-row' },
                 el('span', { className: 'vd-cf-ch', textContent: f.channel }),
-                el('span', { className: 'vd-cf-phrase', textContent: f.phrase }));
+                el('span', { className: 'vd-cf-phrase', textContent: f.exact ? `${f.phrase}  (movie: exact title)` : f.phrase }));
             const x = button('×', () => {
                 const on = !removedFilters.has(f.n);
                 if (on) removedFilters.add(f.n); else removedFilters.delete(f.n);
@@ -959,7 +1036,7 @@ const VD_Events = (() => {
     // ============================================================
 
     // For the keyboard shortcuts and the tile "..." menu (VD_Tweaks).
-    VD.hideGameTile = tile => whenDeck(deck => hideGame(tile, deck));
+    VD.hideGameTile = tile => whenDeck(deck => hideTitle(tile, deck));
     VD.addChannelFilter = tile => whenDeck(deck => addChannelFilter(tile, deck));
     VD.showManage = () => onReady(showManageDialog);
 
@@ -999,8 +1076,8 @@ const VD_Events = (() => {
     if (!ENABLED) return;
 
     const RECHECK_MS = 30 * 60 * 1000;      // re-read a channel's Shorts list at most every 30 min (and when new videos arrive)
-    const MAX_KNOWN = 20000;
-    const MAX_PAGES = 10;                   // 50 Shorts per page: look back at most 500 Shorts per channel per visit
+    const MAX_KNOWN = 50000;
+    const MAX_PAGES = 100;                  // 50 Shorts per page: up to 5,000 Shorts per channel (read only as needed)
     const SHORT_MAX_SECONDS = 180;          // Shorts are at most 3 minutes; longer videos are never checked
 
     const markRoot = () => {
@@ -1011,7 +1088,7 @@ const VD_Events = (() => {
 
     let known = GM_getValue('shortIds', {});            // video id -> 1
     let checkedAt = GM_getValue('shortsCheckedAt', {}); // channel id -> time of last check
-    const state = {};                                   // channel id -> { next: pageToken, pages, busy }
+    const state = {};       // channel id -> { next: pageToken, pages, busy, done, oldest: time of the oldest Short read }
     let saveTimer = null;
 
     function save() {
@@ -1037,6 +1114,25 @@ const VD_Events = (() => {
 
     VD.isShort = id => !!known[id];
 
+    // Read every page of a channel's Shorts list (for "Scroll to last video", so Shorts deep in the
+    // column are known before it decides where the last unwatched video is). Resolves when done.
+    VD.loadAllShorts = channel => new Promise(resolve => whenDeck(deck => {
+        if (!isChannel(channel) || typeof deck.A !== 'function') return resolve();
+        const started = Date.now();
+        let first = !state[channel];
+        const step = () => {
+            const st = state[channel];
+            if (Date.now() - started > 120000) return resolve();
+            if (st && st.busy) return void setTimeout(step, 120);
+            if (st && st.done && !first) return resolve();
+            if (st && st.done && first) { first = false; return resolve(); }
+            first = false;
+            fetchPage(deck, channel, !st || !st.next);
+            setTimeout(step, 120);
+        };
+        step();
+    }));
+
     function tagSection(section) {
         for (const tile of section.querySelectorAll('article.video-template:not(.vd-short)')) {
             if (known[tile.dataset.id]) tile.classList.add('vd-short');
@@ -1044,9 +1140,9 @@ const VD_Events = (() => {
     }
 
     function fetchPage(deck, channel, fresh) {
-        const st = state[channel] || (state[channel] = { next: null, pages: 0, busy: false });
+        const st = state[channel] || (state[channel] = { next: null, pages: 0, busy: false, done: false, oldest: Infinity });
         if (st.busy) return;
-        if (fresh) { st.next = null; st.pages = 0; }
+        if (fresh) { st.next = null; st.pages = 0; st.done = false; st.oldest = Infinity; }
         else if (!st.next || st.pages >= MAX_PAGES) return;
         st.busy = true;
         const params = { part: 'contentDetails', maxResults: 50, playlistId: 'UUSH' + channel.slice(2) };
@@ -1057,15 +1153,20 @@ const VD_Events = (() => {
                 if (!res || res.error || !Array.isArray(res.items)) {
                     // 404 = channel has no Shorts at all; anything else: try again on the next check
                     st.next = null;
+                    st.done = true;
                     if (res && res.error && res.error.code !== 404) log('Shorts list failed', channel, res.error);
                     return;
                 }
                 st.pages++;
                 st.next = res.nextPageToken || null;
+                st.done = !st.next || st.pages >= MAX_PAGES;
                 let added = 0;
                 for (const it of res.items) {
-                    const id = it.contentDetails && it.contentDetails.videoId;
+                    const cd = it.contentDetails || {};
+                    const id = cd.videoId;
                     if (id && !known[id]) { known[id] = 1; added++; }
+                    const when = Date.parse(cd.videoPublishedAt || '');
+                    if (when < st.oldest) st.oldest = when;
                 }
                 checkedAt[channel] = Date.now();
                 save();
@@ -1079,11 +1180,17 @@ const VD_Events = (() => {
         }
     }
 
-    // Deep in a column: a short-length video that isn't known yet may be an older Short beyond the
-    // pages read so far, so read the next page.
+    // Deep in a column: read the next page of Shorts when the column has loaded videos older than the
+    // oldest Short read so far, or a short-length video that isn't known yet.
     function maybeLoadMore(deck, section) {
         const st = state[section.id];
-        if (!st || !st.next || st.busy || st.pages >= MAX_PAGES) return;
+        if (!st) return fetchPage(deck, section.id, true);     // not read this visit (checked < 30 min ago)
+        if (!st.next || st.busy || st.pages >= MAX_PAGES) return;
+        const items = deck.b && deck.b[section.id];
+        const drawn = section.querySelectorAll('article.video-template').length;
+        const lastDrawn = items && items[Math.min(drawn, items.length) - 1];
+        const lastWhen = lastDrawn && Date.parse(lastDrawn.videoUpload || ((deck.o[lastDrawn.videoId] || {}).videoUpload) || '');
+        if (lastWhen && lastWhen < st.oldest) return fetchPage(deck, section.id, false);
         for (const tile of section.querySelectorAll('article.video-template:not(.vd-short)')) {
             const id = tile.dataset.id;
             const d = deck.o && deck.o[id];
@@ -1257,9 +1364,11 @@ const VD_Events = (() => {
     const WATCHLIST_LOGO = 'https://i.imgur.com/zVMejrB.png';
     const COLLAPSED_WIDTH = 46;         // px
     const AUTOFILL_COLUMNS = [GT_ID];   // columns that keep loading until they're filled
-    const AUTOFILL_MAX = 15;            // load at most this many batches in a row without the user scrolling
-    const FILL_MAX = 3;                 // other columns: at most this many batches to fill the visible column
-    const DECK_LIMIT = 1000;            // Video Deck never loads more than this many videos into one column
+    const AUTOFILL_MAX = 5;             // GameTrailers / a column you scrolled in: fetch at most this many pages (50 each) in a row without the user scrolling
+    const FILL_MAX = 1;                 // other columns: fetch at most one more page (50 videos) to fill the visible column
+    // Safety cap for "Scroll to last video" / "Watched from here down". (Video Deck itself has no limit:
+    // it loaded 1,400+ into one column in a test; an earlier version wrongly stopped at 1,000.)
+    const MAX_VIDEOS = 5000;
     let loadAllJob = null;              // "Scroll to last video" loading run (autofill pauses meanwhile)
 
     let showWatched = GM_getValue('showWatched', false);
@@ -1330,16 +1439,19 @@ const VD_Events = (() => {
         }
         .nav-bar li.vd-refresh .vd-refresh-btn {
             height: 39px; box-sizing: border-box; padding-top: 9px; text-align: center; cursor: pointer;
-            border-right: 1px solid #212121; border-left: 1px solid #212121; color: #ffb347;
+            border-right: 1px solid #212121; border-left: 1px solid #212121; color: #b2b2b2;
         }
-        .nav-bar li.vd-refresh .vd-refresh-btn svg {
-            width: 20px; height: 20px; display: inline-block;
-            animation: vd-breathe 2.8s ease-in-out infinite;
-        }
+        .nav-bar li.vd-refresh .vd-refresh-btn svg { width: 20px; height: 20px; display: inline-block; }
+        .nav-bar li.vd-refresh .vd-refresh-btn:hover { color: #fff; }
+        /* Orange and "breathing" only once Video Deck asks for its 4-hour reload */
+        .nav-bar li.vd-refresh.vd-wanted .vd-refresh-btn { color: #ffb347; }
+        .nav-bar li.vd-refresh.vd-wanted .vd-refresh-btn svg { animation: vd-breathe 2.8s ease-in-out infinite; }
         .nav-bar li.vd-refresh .vd-refresh-btn:hover,
         .nav-bar li.vd-refresh.vd-open .vd-refresh-btn { background: #302f2f; }
         .nav-bar li.vd-refresh .vd-refresh-btn:hover svg,
-        .nav-bar li.vd-refresh.vd-open .vd-refresh-btn svg { animation: none; opacity: 1; color: #ffc46b; }
+        .nav-bar li.vd-refresh.vd-open .vd-refresh-btn svg { animation: none; opacity: 1; color: #fff; }
+        .nav-bar li.vd-refresh.vd-wanted .vd-refresh-btn:hover svg,
+        .nav-bar li.vd-refresh.vd-wanted.vd-open .vd-refresh-btn svg { color: #ffc46b; }
         @keyframes vd-breathe {
             0%, 100% { opacity: .45; filter: none; }
             50%      { opacity: 1;   filter: drop-shadow(0 0 5px rgba(255, 179, 71, .85)); }
@@ -1400,7 +1512,7 @@ const VD_Events = (() => {
         #columns .mCustomScrollBox:focus { outline: none; }
 
         /* "Hide game" button: same box as the deck's own eye / "..." buttons (.video-watched-toggle), red icon */
-        #${GT_ID} .vd-hide-game-btn {
+        #columns .vd-hide-game-btn {
             display: none;
             position: absolute;
             top: 52px;
@@ -1415,10 +1527,10 @@ const VD_Events = (() => {
             border: 1px solid transparent;
             cursor: pointer;
         }
-        #${GT_ID} .video-container:hover .vd-hide-game-btn,
-        #${GT_ID} .video-container.hover .vd-hide-game-btn { display: block; }
-        #${GT_ID} .vd-hide-game-btn:hover { color: #8f0000; background-color: #dedede; border: 1px solid #292929; }
-        #${GT_ID} article.video-template.watched-video .vd-hide-game-btn { display: none !important; }
+        #columns .video-container:hover .vd-hide-game-btn,
+        #columns .video-container.hover .vd-hide-game-btn { display: block; }
+        #columns .vd-hide-game-btn:hover { color: #8f0000; background-color: #dedede; border: 1px solid #292929; }
+        #columns article.video-template.watched-video .vd-hide-game-btn { display: none !important; }
 
         /* "Scroll to last video" button in every column header: the deck's own icon font and button box
            (like "Mark all videos as watched"), shown on header hover next to the eye */
@@ -1627,6 +1739,23 @@ const VD_Events = (() => {
     // Autofill: keep loading older videos while the column isn't filled
     // ============================================================
 
+    // Is there an unwatched, not hidden video in what the deck has fetched for a column, past `from`?
+    function unwatchedBeyond(deck, col, from) {
+        const items = deck.b[col] || [];
+        if (from >= items.length) return false;
+        const sets = {};
+        const watchedIn = ch => sets[ch] || (sets[ch] = new Set(deck.H[ch] || []));
+        for (let i = from; i < items.length; i++) {
+            const it = items[i], id = it.videoId;
+            if (!id || it.kind === 'youtube#channel' || it.kind === 'youtube#playlist') continue;
+            if (watchedIn(col).has(id) || (it.videoChId && it.videoChId !== col && watchedIn(it.videoChId).has(id))) continue;
+            if ((VD.isShort && VD.isShort(id)) || (VD.isUpcoming && VD.isUpcoming(id))) continue;
+            if (VD.isFilteredTitle && VD.isFilteredTitle(col, it.videoTitle || (deck.o[id] || {}).videoTitle)) continue;
+            return true;
+        }
+        return false;
+    }
+
     const Autofill = (() => {
         const runs = new Map();     // column id -> loads in a row without user scrolling
         const wheeled = new Set();  // other columns the user scrolled in: fill them as far as GameTrailers
@@ -1636,11 +1765,19 @@ const VD_Events = (() => {
             whenDeck(deck => {
                 if (!isDeckOk() || Restore.active() || loadAllJob) return;
                 const section = document.getElementById(columnId);
-                if (!section || showWatched || section.classList.contains('vd-collapsed')) return;
+                if (!section || showWatched) return;
                 const cc = section.querySelector('.column-container');
                 const box = section.querySelector('.mCustomScrollBox');
                 const content = section.querySelector('.mCSB_container');
                 if (!cc || !box || !content || section.querySelector('article.spinner-article')) return;
+
+                // Collapsed (nothing unwatched drawn yet): keep drawing what the deck already fetched if an
+                // unwatched video is in there, so it isn't hidden just because it's past the first 15.
+                if (section.classList.contains('vd-collapsed')) {
+                    const drawnNow = content.querySelectorAll('article.video-template').length;
+                    if (unwatchedBeyond(deck, columnId, drawnNow)) deck.Dc(cc);
+                    return;
+                }
 
                 // bottom of the last visible tile vs. bottom of the visible area
                 const tiles = content.querySelectorAll('article.video-template:not(.watched-video):not(.vd-filter-hidden):not(.vd-short):not(.vd-upcoming)');
@@ -1658,9 +1795,16 @@ const VD_Events = (() => {
                     return;
                 }
 
-                const n = runs.get(columnId) || 0;
-                if (n >= (full ? AUTOFILL_MAX : FILL_MAX)) { wheeled.delete(columnId); return; }
-                runs.set(columnId, n + 1);
+                // Videos the deck has already fetched but not drawn yet cost nothing: draw them until the
+                // column is filled. Only batches that make it fetch more from YouTube count toward the limit.
+                const fetched = (deck.b[columnId] || []).length;
+                const drawn = content.querySelectorAll('article.video-template').length;
+                if (drawn >= fetched) {
+                    if (deck.C && deck.C[columnId] === false) return;          // channel has no older videos
+                    const n = runs.get(columnId) || 0;
+                    if (n >= (full ? AUTOFILL_MAX : FILL_MAX)) { wheeled.delete(columnId); return; }
+                    runs.set(columnId, n + 1);
+                }
                 deck.Dc(cc);        // Video Deck's own "reached the bottom" loader
             });
         }
@@ -1685,21 +1829,33 @@ const VD_Events = (() => {
     // ============================================================
 
     // Video Deck reloads the whole page 4 hours after it starts (unless a video is open).
-    // Catch that one timer and show "Refresh" / "Keep place" buttons in the top bar instead.
+    // Catch that one timer: the refresh icon (always in the top bar, with "Refresh" / "Refresh & keep
+    // place") turns orange and breathes instead.
     const DECK_RELOAD_MS = 4 * 60 * 60 * 1000;
     let refreshItem = null;
+    let refreshNote = null;
+    const NOTE = '"Keep place" loads each scrolled column back down to where you are.';
 
-    function showRefreshButtons() {
+    function deckWantsRefresh() {
+        ensureRefreshButton();
+        if (!refreshItem) return void setTimeout(deckWantsRefresh, 1000);
+        refreshItem.classList.add('vd-wanted');
+        const btn = refreshItem.querySelector('.vd-refresh-btn');
+        if (btn) btn.setAttribute('original-title', 'Video Deck wants to refresh');
+        if (refreshNote) refreshNote.textContent = `Video Deck wants to refresh (it does every 4 hours). ${NOTE}`;
+    }
+
+    function ensureRefreshButton() {
         if (refreshItem) return;
         const eye = document.querySelector('.nav-bar li.btn-hide-watched');
-        if (!eye) return void setTimeout(showRefreshButtons, 1000);
+        if (!eye) return void setTimeout(ensureRefreshButton, 1000);
 
         refreshItem = document.createElement('li');
         refreshItem.className = 'vd-refresh';
 
         const btn = document.createElement('div');
         btn.className = 'vd-refresh-btn tooltip';
-        btn.setAttribute('original-title', 'Video Deck wants to refresh');
+        btn.setAttribute('original-title', 'Refresh');
         const ns = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(ns, 'svg');
         svg.setAttribute('viewBox', '0 0 24 24');
@@ -1723,10 +1879,11 @@ const VD_Events = (() => {
             if (cls) d.className = cls;
             if (onClick) d.addEventListener('click', onClick);
             menu.append(d);
+            return d;
         };
         item('↻  Refresh', () => location.reload());
         item('↻  Refresh & keep place', () => Restore.saveAndReload());
-        item('Video Deck reloads itself every 4 hours. "Keep place" loads each scrolled column back down to where you are.', null, 'vd-refresh-note');
+        refreshNote = item(NOTE, null, 'vd-refresh-note');
 
         btn.addEventListener('click', e => {
             e.stopPropagation();
@@ -1745,7 +1902,7 @@ const VD_Events = (() => {
         const realSetTimeout = W.setTimeout;
         W.setTimeout = function (fn, ms, ...rest) {
             if (ms === DECK_RELOAD_MS && typeof fn === 'function') {
-                return realSetTimeout.call(W, showRefreshButtons, ms);
+                return realSetTimeout.call(W, deckWantsRefresh, ms);
             }
             return realSetTimeout.call(W, fn, ms, ...rest);
         };
@@ -1912,8 +2069,9 @@ const VD_Events = (() => {
     // Upload list from YouTube (for "from here down" and "last video")
     // ============================================================
 
-    // The column's video list, newest first, up to Video Deck's 1,000 (50 per request, nothing drawn):
-    // [{ id, owner, title }]. Private/deleted entries are left out. Resolves null if it can't be read.
+    // The column's video list, newest first, up to MAX_VIDEOS (50 per request, nothing drawn):
+    // [{ id, owner, title }]. Private/deleted entries have no owner (kept, so positions match the column).
+    // Resolves null if it can't be read.
     function readUploadList(deck, section, onProgress, isCancelled) {
         return new Promise(resolve => {
             const col = section.id;
@@ -1933,12 +2091,12 @@ const VD_Events = (() => {
                             const sn = it.snippet || {};
                             const id = sn.resourceId && sn.resourceId.videoId;
                             const owner = sn.videoOwnerChannelId;      // missing for private/deleted videos
-                            if (id && owner) out.push({ id, owner, title: sn.title || '' });
-                            if (out.length >= DECK_LIMIT) break;
+                            if (id) out.push({ id, owner: owner || null, title: sn.title || '' });
+                            if (out.length >= MAX_VIDEOS) break;
                         }
                         pages++;
                         onProgress(out.length);
-                        if (out.length < DECK_LIMIT && res.nextPageToken && pages < 25) next(res.nextPageToken);
+                        if (out.length < MAX_VIDEOS && res.nextPageToken && pages < MAX_VIDEOS / 50 + 5) next(res.nextPageToken);
                         else resolve(out);
                     });
                 } catch (e) {
@@ -1973,7 +2131,7 @@ const VD_Events = (() => {
             const note = toast(`Marked ${marked.length} as watched in ${name}. Checking older videos…`, {
                 sticky: true, action: 'Stop', onAction: () => { cancelled = true; }
             });
-            // 2) older videos it hasn't fetched yet (up to its 1,000 limit), from YouTube's list
+            // 2) older videos it hasn't fetched yet (up to MAX_VIDEOS), from YouTube's list
             const list = await readUploadList(deck, section,
                 n => note.setText(`Marked ${marked.length} as watched in ${name}. Checking older videos… ${n.toLocaleString()}`),
                 () => cancelled);
@@ -2033,8 +2191,8 @@ const VD_Events = (() => {
 
     const SHORTCUTS = [
         [['W'], 'Mark the video under the mouse as watched (or unwatched again)'],
-        [['Shift', 'W'], 'Mark it and every older video in that column as watched (up to Video Deck\'s 1,000)'],
-        [['H'], 'Hide this game: all its trailers (GameTrailers)'],
+        [['Shift', 'W'], 'Mark it and every older video in that column as watched'],
+        [['H'], 'Hide this game or movie: all its trailers (GameTrailers, Rotten Tomatoes Trailers and other trailer channels)'],
         [['F'], 'Hide videos like this in this channel (title filter)'],
         [['PgUp'], 'Scroll the column under the mouse (also PgDn)'],
         [['?'], 'Show this list'],
@@ -2127,7 +2285,7 @@ const VD_Events = (() => {
         } else if (e.shiftKey) {
             return;
         } else if (key === 'h') {
-            if (tile.closest(`#${GT_ID}`) && VD.hideGameTile) VD.hideGameTile(tile);
+            if (VD.hideGameTile) VD.hideGameTile(tile);     // game on GameTrailers, movie on other trailer channels
         } else if (key === 'f') {
             if (VD.addChannelFilter) VD.addChannelFilter(tile);
         }
@@ -2138,11 +2296,13 @@ const VD_Events = (() => {
     // ============================================================
 
     // With watched videos hidden, the last *visible* video is the oldest unwatched one. Find it first by
-    // reading the channel's upload list from YouTube (50 per request, nothing drawn), so we only load that far
-    // instead of all 1,000. Skips watched videos, known Shorts, hidden games and channel filters, and
-    // private or deleted entries. Resolves null if the list can't be read (then everything is loaded, as before).
+    // reading the channel's upload list from YouTube (50 per request, nothing drawn), so we only load that far.
+    // Its whole Shorts list is read at the same time, so Shorts deep in the column don't count as unwatched.
+    // Skips watched videos, Shorts, hidden games and channel filters, and private or deleted entries.
+    // Resolves null if the list can't be read (then everything is loaded, as before).
     function scanForLastUnwatched(deck, section, onProgress, isCancelled) {
-        return readUploadList(deck, section, onProgress, isCancelled).then(list => {
+        const shortsDone = VD.loadAllShorts ? VD.loadAllShorts(section.id) : Promise.resolve();
+        return Promise.all([readUploadList(deck, section, onProgress, isCancelled), shortsDone]).then(([list]) => {
             if (!list) return null;
             const col = section.id;
             const shorts = GM_getValue('shortIds', {});
@@ -2151,6 +2311,7 @@ const VD_Events = (() => {
             const watchedIn = ch => sets[ch] || (sets[ch] = new Set(deck.H[ch] || []));
             let lastId = null, lastIndex = -1;
             list.forEach((v, i) => {
+                if (!v.owner) return;                              // private or deleted
                 if (watchedIn(col).has(v.id) || watchedIn(v.owner).has(v.id) || isShort(v.id)) return;
                 if (VD.isFilteredTitle && VD.isFilteredTitle(col, v.title)) return;
                 lastId = v.id;
@@ -2162,7 +2323,7 @@ const VD_Events = (() => {
 
     // Load the column down to its last video, then scroll to the end. With watched videos hidden that's
     // the oldest unwatched video (found by scanForLastUnwatched); when they're shown, it's the channel's
-    // last video or Video Deck's 1,000-video limit. Clicking the button again (or Stop) cancels.
+    // last video (up to MAX_VIDEOS). Clicking the button again (or Stop) cancels.
     function loadToLast(section) {
         if (loadAllJob) {
             const same = loadAllJob.section === section;
@@ -2209,7 +2370,7 @@ const VD_Events = (() => {
                         : `Loading ${name} to the last video… ${count.toLocaleString()} videos`);
                     if (target && (section.querySelector(`article.video-template[data-id="${CSS.escape(target)}"]`) ||
                                    count > scan.lastIndex + 30)) { reason = 'target'; break; }
-                    if (count >= DECK_LIMIT) { reason = 'limit'; break; }
+                    if (count >= MAX_VIDEOS) { reason = 'limit'; break; }
                     const spinner = section.querySelector('article.spinner-article');
                     const fetched = (deck.b[id] || []).length;
                     // everything fetched is drawn and YouTube said there's no next page
@@ -2234,7 +2395,7 @@ const VD_Events = (() => {
                 const msg = {
                     none: `No older unwatched videos in ${name} (checked the newest ${scan && scan.scanned.toLocaleString()}). This is the last one.`,
                     target: `Reached the last unwatched video in ${name}.`,
-                    limit: `Reached Video Deck's limit of ${DECK_LIMIT.toLocaleString()} videos in ${name}.`,
+                    limit: `Stopped at ${MAX_VIDEOS.toLocaleString()} videos in ${name} (the script's safety limit).`,
                     end: `Reached the last video in ${name} (${count.toLocaleString()} videos).`
                 }[reason] || `No more videos came in for ${name} (${count.toLocaleString()} loaded). Scrolled to the last one.`;
                 toast(msg, { timeout: 6000 });
@@ -2302,7 +2463,8 @@ const VD_Events = (() => {
     });
 
     onReady(() => {
-        const waitNav = () => (document.querySelector('.nav-bar') ? (setupNavBar(), addKeysButton()) : setTimeout(waitNav, 200));
+        const waitNav = () => (document.querySelector('.nav-bar')
+            ? (setupNavBar(), addKeysButton(), ensureRefreshButton()) : setTimeout(waitNav, 200));
         setupMoreMenu();
         waitNav();
         Restore.resume();
