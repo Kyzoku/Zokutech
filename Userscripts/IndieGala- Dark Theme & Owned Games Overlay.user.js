@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         IndieGala: Dark Theme & Owned Games Overlay
-// @version      2026.12.01
+// @version      2026.12.01.2
 // @license      none
 // @description  Dark Theme:
 //               Full dark theme for the main IndieGala site (home, store, giveaways, menus).
@@ -310,6 +310,17 @@
     `);
 
     // =====================================================
+    // Footer (keep only the logo / Discord / download row)
+    // =====================================================
+
+    GM_addStyle(`
+        footer.default-footer > .top-bar,
+        footer.default-footer > .bottom-bar {
+            display: none !important;
+        }
+    `);
+
+    // =====================================================
     // Inputs
     // =====================================================
 
@@ -376,6 +387,17 @@
 
         .feudalife-game-frame-footer-box a {
             color: #ffd27a !important;
+        }
+    `);
+
+    // =====================================================
+    // Footer (keep only the logo / Discord / download row)
+    // =====================================================
+
+    GM_addStyle(`
+        footer.default-footer > .top-bar,
+        footer.default-footer > .bottom-bar {
+            display: none !important;
         }
     `);
 
