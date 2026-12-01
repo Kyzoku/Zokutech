@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name          VideoDeck: GameTrailers Filter & Tweaks
 // @namespace     https://youtube.videodeck.net/
-// @version       2026.11.30.8
+// @version       2026.11.30.10
 // @license       none
 // @description   GameTrailers Filter:
 //                "Hide game" button on GameTrailers tiles. Trailers for hidden games are marked as watched in
@@ -228,9 +228,26 @@ const VD = (() => {
         clearTooltips();
     }
 
+    // YouTube API through the deck (its key and sign-in). The deck never calls back for some failures
+    // (e.g. a channel with no Shorts playlist, 404), so give up after `ms` and answer null.
+    function api(deck, endpoint, params, cb, ms = 12000) {
+        let answered = false;
+        const timer = setTimeout(() => { if (!answered) { answered = true; cb(null); } }, ms);
+        try {
+            deck.A(endpoint, params, res => {
+                if (answered) return;
+                answered = true;
+                clearTimeout(timer);
+                cb(res);
+            });
+        } catch (e) {
+            if (!answered) { answered = true; clearTimeout(timer); cb(null); }
+        }
+    }
+
     return {
         W, GT_ID, log, onReady, throttleFrame, whenDeck, isDeckOk,
-        toast, problem, markWatched, unmarkWatched, clearTooltips
+        toast, problem, markWatched, unmarkWatched, clearTooltips, api
     };
 })();
 
@@ -1088,6 +1105,7 @@ const VD_Events = (() => {
 
     let known = GM_getValue('shortIds', {});            // video id -> 1
     let checkedAt = GM_getValue('shortsCheckedAt', {}); // channel id -> time of last check
+    const complete = GM_getValue('shortsComplete', {}); // channel id -> 1 once its whole Shorts list was read
     const state = {};       // channel id -> { next: pageToken, pages, busy, done, oldest: time of the oldest Short read }
     let saveTimer = null;
 
@@ -1102,6 +1120,7 @@ const VD_Events = (() => {
             }
             GM_setValue('shortIds', known);
             GM_setValue('shortsCheckedAt', checkedAt);
+            GM_setValue('shortsComplete', complete);
         }, 2000);
     }
 
@@ -1122,8 +1141,10 @@ const VD_Events = (() => {
         let first = !state[channel];
         const step = () => {
             const st = state[channel];
-            if (Date.now() - started > 120000) return resolve();
+            if (Date.now() - started > 90000) return resolve();
             if (st && st.busy) return void setTimeout(step, 120);
+            // Read in full before and the newest page has nothing new: everything older is known already.
+            if (st && st.pages >= 1 && complete[channel] && st.lastAdded === 0) return resolve();
             if (st && st.done && !first) return resolve();
             if (st && st.done && first) { first = false; return resolve(); }
             first = false;
@@ -1148,7 +1169,7 @@ const VD_Events = (() => {
         const params = { part: 'contentDetails', maxResults: 50, playlistId: 'UUSH' + channel.slice(2) };
         if (st.next) params.pageToken = st.next;
         try {
-            deck.A('playlistItems', params, res => {
+            VD.api(deck, 'playlistItems', params, res => {
                 st.busy = false;
                 if (!res || res.error || !Array.isArray(res.items)) {
                     // 404 = channel has no Shorts at all; anything else: try again on the next check
@@ -1161,6 +1182,7 @@ const VD_Events = (() => {
                 st.next = res.nextPageToken || null;
                 st.done = !st.next || st.pages >= MAX_PAGES;
                 let added = 0;
+                if (!st.next) complete[channel] = 1;             // read to the end at least once
                 for (const it of res.items) {
                     const cd = it.contentDetails || {};
                     const id = cd.videoId;
@@ -1168,6 +1190,7 @@ const VD_Events = (() => {
                     const when = Date.parse(cd.videoPublishedAt || '');
                     if (when < st.oldest) st.oldest = when;
                 }
+                st.lastAdded = added;
                 checkedAt[channel] = Date.now();
                 save();
                 const section = document.getElementById(channel);
@@ -1306,7 +1329,7 @@ const VD_Events = (() => {
         ids.forEach(id => pending.delete(id));
         if (!ids.length) return;
         try {
-            deck.A('videos', { part: 'snippet,liveStreamingDetails', id: ids.join(',') }, res => {
+            VD.api(deck, 'videos', { part: 'snippet,liveStreamingDetails', id: ids.join(',') }, res => {
                 if (!res || res.error || !Array.isArray(res.items)) return log('live check failed', res && res.error);
                 const now = Date.now();
                 const seen = new Set();
@@ -1368,7 +1391,7 @@ const VD_Events = (() => {
     const FILL_MAX = 1;                 // other columns: fetch at most one more page (50 videos) to fill the visible column
     // Safety cap for "Scroll to last video" / "Watched from here down". (Video Deck itself has no limit:
     // it loaded 1,400+ into one column in a test; an earlier version wrongly stopped at 1,000.)
-    const MAX_VIDEOS = 5000;
+    const MAX_VIDEOS = 10000;
     let loadAllJob = null;              // "Scroll to last video" loading run (autofill pauses meanwhile)
 
     let showWatched = GM_getValue('showWatched', false);
@@ -2069,42 +2092,53 @@ const VD_Events = (() => {
     // Upload list from YouTube (for "from here down" and "last video")
     // ============================================================
 
-    // The column's video list, newest first, up to MAX_VIDEOS (50 per request, nothing drawn):
-    // [{ id, owner, title }]. Private/deleted entries have no owner (kept, so positions match the column).
-    // Resolves null if it can't be read.
-    function readUploadList(deck, section, onProgress, isCancelled) {
+    const uploadsPlaylist = (deck, col) => {
+        const info = deck.a && deck.a[col];
+        return (info && info.uploadsId) || (/^(PL|UU|LL|FL)/.test(col) ? col : null);
+    };
+
+    // One page (50) of a playlist: { items: [{ id, owner, title }], next, total } or null.
+    // Every entry is kept (private/deleted ones have no owner, a missing id is null), so an entry's
+    // position in the list = its position in the column.
+    function readPage(deck, playlistId, token) {
         return new Promise(resolve => {
-            const col = section.id;
-            const info = deck.a && deck.a[col];
-            const playlistId = (info && info.uploadsId) || (/^(PL|UU|LL|FL)/.test(col) ? col : null);
-            if (!playlistId || typeof deck.A !== 'function') return resolve(null);
-            const out = [];
-            let pages = 0;
-            const next = token => {
-                if (isCancelled()) return resolve(null);
-                const params = { part: 'snippet', maxResults: 50, playlistId };
-                if (token) params.pageToken = token;
-                try {
-                    deck.A('playlistItems', params, res => {
-                        if (!res || res.error || !Array.isArray(res.items)) return resolve(null);
-                        for (const it of res.items) {
-                            const sn = it.snippet || {};
-                            const id = sn.resourceId && sn.resourceId.videoId;
-                            const owner = sn.videoOwnerChannelId;      // missing for private/deleted videos
-                            if (id) out.push({ id, owner: owner || null, title: sn.title || '' });
-                            if (out.length >= MAX_VIDEOS) break;
-                        }
-                        pages++;
-                        onProgress(out.length);
-                        if (out.length < MAX_VIDEOS && res.nextPageToken && pages < MAX_VIDEOS / 50 + 5) next(res.nextPageToken);
-                        else resolve(out);
-                    });
-                } catch (e) {
-                    resolve(null);
-                }
-            };
-            next(null);
+            const params = { part: 'snippet', maxResults: 50, playlistId };
+            if (token) params.pageToken = token;
+            VD.api(deck, 'playlistItems', params, res => {
+                if (!res || res.error || !Array.isArray(res.items)) return resolve(null);
+                resolve({
+                    items: res.items.map(it => {
+                        const sn = it.snippet || {};
+                        return { id: (sn.resourceId && sn.resourceId.videoId) || null, owner: sn.videoOwnerChannelId || null, title: sn.title || '' };
+                    }),
+                    next: res.nextPageToken || null,
+                    total: res.pageInfo && res.pageInfo.totalResults
+                });
+            });
         });
+    }
+
+    // The column's video list, newest first, up to MAX_VIDEOS (nothing drawn). `meta` (optional) gets
+    // the page bookmarks (`tokens[p]` = token for page p) and the channel's total, for the scan memory.
+    // Resolves null if it can't be read.
+    async function readUploadList(deck, section, onProgress, isCancelled, meta = {}) {
+        const playlistId = uploadsPlaylist(deck, section.id);
+        if (!playlistId || typeof deck.A !== 'function') return null;
+        const out = [];
+        meta.tokens = [null];
+        let token = null;
+        for (let p = 0; p < MAX_VIDEOS / 50 + 5; p++) {
+            if (isCancelled()) return null;
+            const page = await readPage(deck, playlistId, token);
+            if (!page) return null;
+            if (p === 0) meta.total = page.total;
+            out.push(...page.items);
+            onProgress(Math.min(out.length, MAX_VIDEOS));
+            if (!page.next || out.length >= MAX_VIDEOS) break;
+            token = page.next;
+            meta.tokens[p + 1] = token;
+        }
+        return out.slice(0, MAX_VIDEOS);
     }
 
     // ============================================================
@@ -2140,7 +2174,7 @@ const VD_Events = (() => {
                 if (pos >= 0) {
                     const fetched = new Set(items.map(it => it.videoId));
                     marked = marked.concat(VD.markWatched(deck, col,
-                        list.slice(pos).map(v => v.id).filter(v => !fetched.has(v))));
+                        list.slice(pos).map(v => v.id).filter(v => v && !fetched.has(v))));
                 }
             }
             note.close();
@@ -2300,31 +2334,84 @@ const VD_Events = (() => {
     // Its whole Shorts list is read at the same time, so Shorts deep in the column don't count as unwatched.
     // Skips watched videos, Shorts, hidden games and channel filters, and private or deleted entries.
     // Resolves null if the list can't be read (then everything is loaded, as before).
-    function scanForLastUnwatched(deck, section, onProgress, isCancelled) {
-        const shortsDone = VD.loadAllShorts ? VD.loadAllShorts(section.id) : Promise.resolve();
-        return Promise.all([readUploadList(deck, section, onProgress, isCancelled), shortsDone]).then(([list]) => {
-            if (!list) return null;
-            const col = section.id;
-            const shorts = GM_getValue('shortIds', {});
-            const isShort = id => (VD.isShort ? VD.isShort(id) : !!shorts[id]);
-            const sets = {};
-            const watchedIn = ch => sets[ch] || (sets[ch] = new Set(deck.H[ch] || []));
-            let lastId = null, lastIndex = -1;
-            list.forEach((v, i) => {
-                if (!v.owner) return;                              // private or deleted
-                if (watchedIn(col).has(v.id) || watchedIn(v.owner).has(v.id) || isShort(v.id)) return;
-                if (VD.isFilteredTitle && VD.isFilteredTitle(col, v.title)) return;
-                lastId = v.id;
-                lastIndex = i;
-            });
-            return { lastId, lastIndex, scanned: list.length };
-        });
+    // Memory per column (GM 'uploadScans'): the page bookmarks from the last full read, the channel's
+    // total then, and where the oldest unwatched video was. Nothing older than that was unwatched, so the
+    // next check starts there (moved down by the number of new uploads) and reads pages back toward the
+    // newest until one has an unwatched video: usually 1-2 requests instead of up to 200. Shift+click = full.
+    const SCAN_KEY = 'uploadScans';
+    function saveScan(col, data) {
+        const all = GM_getValue(SCAN_KEY, {});
+        all[col] = Object.assign({}, data, { at: Date.now() });
+        Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(60).forEach(k => delete all[k]);
+        GM_setValue(SCAN_KEY, all);
+    }
+
+    function unwatchedTest(deck, col) {
+        const shorts = GM_getValue('shortIds', {});
+        const isShort = id => (VD.isShort ? VD.isShort(id) : !!shorts[id]);
+        const sets = {};
+        const watchedIn = ch => sets[ch] || (sets[ch] = new Set(deck.H[ch] || []));
+        return v => !!v.id && !!v.owner &&                                 // not private/deleted
+            !watchedIn(col).has(v.id) && !watchedIn(v.owner).has(v.id) && !isShort(v.id) &&
+            !(VD.isFilteredTitle && VD.isFilteredTitle(col, v.title));
+    }
+
+    // From the remembered spot. Resolves null if it can't (no memory, a bookmark fails): then full read.
+    async function quickScan(deck, col, playlistId, memo, onPage, isCancelled) {
+        if (!memo || memo.playlistId !== playlistId || !Array.isArray(memo.tokens) || !memo.tokens.length) return null;
+        const totalNow = +((deck.a[col] || {}).videoCount) || memo.total || 0;
+        const shift = Math.max(0, totalNow - (memo.total || totalNow));    // new uploads since
+        const boundary = memo.lastIndex + shift;                            // nothing older is unwatched
+        const isUnwatched = unwatchedTest(deck, col);
+        if (boundary < 0) return { lastId: null, lastIndex: -1, scanned: memo.scanned, quick: true, pages: 0 };
+        // one page deeper than needed, in case the total was a little stale
+        let p = Math.min(Math.floor(boundary / 50) + 1, memo.tokens.length - 1);
+        let pages = 0;
+        for (; p >= 0; p--) {
+            if (isCancelled()) return null;
+            const token = memo.tokens[p];
+            if (p > 0 && !token) return null;
+            const page = await readPage(deck, playlistId, token);
+            if (!page) return null;
+            onPage(++pages);
+            for (let i = page.items.length - 1; i >= 0; i--) {
+                if (!isUnwatched(page.items[i])) continue;
+                const lastIndex = p * 50 + i;
+                saveScan(col, Object.assign({}, memo, { total: page.total || totalNow, lastIndex, lastId: page.items[i].id }));
+                return { lastId: page.items[i].id, lastIndex, scanned: memo.scanned, quick: true, pages };
+            }
+        }
+        saveScan(col, Object.assign({}, memo, { total: totalNow, lastIndex: -1, lastId: null }));
+        return { lastId: null, lastIndex: -1, scanned: memo.scanned, quick: true, pages };
+    }
+
+    async function scanForLastUnwatched(deck, section, onProgress, isCancelled, full, onQuickPage) {
+        const col = section.id;
+        const playlistId = uploadsPlaylist(deck, col);
+        if (!playlistId) return null;
+        const shortsDone = VD.loadAllShorts ? VD.loadAllShorts(col) : Promise.resolve();
+        if (!full) {
+            const memo = GM_getValue(SCAN_KEY, {})[col];
+            if (memo) {
+                await shortsDone;                    // Shorts must be known before deciding
+                const quick = await quickScan(deck, col, playlistId, memo, onQuickPage || (() => {}), isCancelled);
+                if (quick || isCancelled()) return quick;
+            }
+        }
+        const meta = {};
+        const [list] = await Promise.all([readUploadList(deck, section, onProgress, isCancelled, meta), shortsDone]);
+        if (!list) return null;
+        const isUnwatched = unwatchedTest(deck, col);
+        let lastId = null, lastIndex = -1;
+        list.forEach((v, i) => { if (isUnwatched(v)) { lastId = v.id; lastIndex = i; } });
+        saveScan(col, { playlistId, tokens: meta.tokens, total: meta.total || list.length, scanned: list.length, lastIndex, lastId });
+        return { lastId, lastIndex, scanned: list.length, quick: false };
     }
 
     // Load the column down to its last video, then scroll to the end. With watched videos hidden that's
     // the oldest unwatched video (found by scanForLastUnwatched); when they're shown, it's the channel's
     // last video (up to MAX_VIDEOS). Clicking the button again (or Stop) cancels.
-    function loadToLast(section) {
+    function loadToLast(section, full) {
         if (loadAllJob) {
             const same = loadAllJob.section === section;
             loadAllJob.cancelled = true;
@@ -2353,9 +2440,13 @@ const VD_Events = (() => {
                 let scan = null;
                 if (!showWatched) {
                     note.setText(`Checking ${name} for older unwatched videos…`);
+                    if (full) note.setText(`Full check of ${name} for older unwatched videos…`);
                     scan = await scanForLastUnwatched(deck, section,
-                        n => note.setText(`Checking ${name} for older unwatched videos… ${n.toLocaleString()} checked`),
-                        () => job.cancelled);
+                        n => note.setText(n >= MAX_VIDEOS
+                            ? `Checking ${name}… ${n.toLocaleString()} checked (the most it reads); checking Shorts…`
+                            : `Checking ${name} for older unwatched videos… ${n.toLocaleString()} checked`),
+                        () => job.cancelled, full,
+                        n => note.setText(`Checking ${name} from where it stopped last time… page ${n}`));
                 }
                 const target = scan && scan.lastId;
                 if (scan && !target) reason = 'none';             // nothing unwatched left to load
@@ -2392,9 +2483,12 @@ const VD_Events = (() => {
                     W.$(cc).mCustomScrollbar('scrollTo', 'bottom', { scrollInertia: 0, callbacks: false });
                 }
                 loadThumbs(section);
+                const total = +((deck.a && deck.a[id] && deck.a[id].videoCount) || 0);
                 const msg = {
-                    none: `No older unwatched videos in ${name} (checked the newest ${scan && scan.scanned.toLocaleString()}). This is the last one.`,
-                    target: `Reached the last unwatched video in ${name}.`,
+                    none: `No older unwatched videos in ${name} (checked the newest ${scan && scan.scanned.toLocaleString()}${total > (scan && scan.scanned) ? ` of ${total.toLocaleString()}` : ''}). This is the last one.`,
+                    target: total > (scan && scan.scanned)
+                        ? `Reached the last unwatched video in ${name}'s newest ${scan.scanned.toLocaleString()} (of ${total.toLocaleString()}; the script stops at ${MAX_VIDEOS.toLocaleString()}).`
+                        : `Reached the last unwatched video in ${name}.`,
                     limit: `Stopped at ${MAX_VIDEOS.toLocaleString()} videos in ${name} (the script's safety limit).`,
                     end: `Reached the last video in ${name} (${count.toLocaleString()} videos).`
                 }[reason] || `No more videos came in for ${name} (${count.toLocaleString()} loaded). Scrolled to the last one.`;
@@ -2410,7 +2504,7 @@ const VD_Events = (() => {
         if (!btn) {
             btn = document.createElement('a');
             btn.className = 'vd-last-btn tooltip';
-            btn.setAttribute('original-title', 'Scroll to last video');
+            btn.setAttribute('original-title', 'Scroll to last video (Shift+click: full check)');
             // down arrow in a circle
             const ns = 'http://www.w3.org/2000/svg';
             const svg = document.createElementNS(ns, 'svg');
@@ -2432,7 +2526,7 @@ const VD_Events = (() => {
                 e.preventDefault();
                 e.stopPropagation();
                 VD.clearTooltips();
-                loadToLast(section);
+                loadToLast(section, e.shiftKey);              // Shift+click: full check, ignore the memory
             });
             header.append(btn);                            // floats right, left of the eye
         }
