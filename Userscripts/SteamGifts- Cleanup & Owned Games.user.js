@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         SteamGifts: Cleanup & Owned Games
-// @version      2026.12.03.3
+// @version      2026.12.03.4
 // @license      none
 // @description  Removes ads, Deals, Discussions, New Bundles and most of the footer, adds a dark mode and hides giveaways for games you own.
 // @author       Kryzalin
@@ -11,6 +11,8 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
+// @grant        GM_xmlhttpRequest
+// @connect      raw.githubusercontent.com
 // @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/SteamGifts-%20Cleanup%20%26%20Owned%20Games.user.js
 // @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/SteamGifts-%20Cleanup%20%26%20Owned%20Games.user.js
 // ==/UserScript==
@@ -23,6 +25,9 @@
     // =====================================================================
     const DARK = GM_getValue('dark', true);
     const HIDE_OWNED = GM_getValue('hideOwned', true);
+    // Owned-games list, uploaded from Playnite (header: Name,Source,GameId).
+    const LIST_URL = 'https://raw.githubusercontent.com/Kyzoku/Zokutech/main/SteamGifts/Owned%20Games.csv';
+    const LIST_MAX_AGE = 4 * 3600 * 1000;
 
     const root = document.documentElement;
     if (DARK) root.classList.add('sgk-dark');
@@ -411,6 +416,31 @@ html.sgk-dark .user-notification-dismiss{color:#9eacbd!important}
         return bases.has(base(cut ? full.replace(/-/g, ' ') : full)) ? 'maybe' : '';
     }
 
+    // Loads the list from GitHub. Any failure keeps the saved copy.
+    // done(error, count) is only used by the menu command.
+    function refreshList(force, done = () => {}) {
+        if (!force && Date.now() - GM_getValue('listChecked', 0) < LIST_MAX_AGE) return;
+        GM_setValue('listChecked', Date.now());
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url: LIST_URL,
+            timeout: 20000,
+            onload: res => {
+                if (res.status !== 200) return done(res.status === 404 ? 'file not found (404). Set up the upload in Playnite first.' : `GitHub answered ${res.status}.`);
+                const text = (res.responseText || '').replace(/^\uFEFF/, '');
+                if (!/^"?name"?\s*[,;]/i.test(text)) return done('the file does not start with a "Name" column.');
+                const list = parseList(text);
+                if (!list.names.length) return done('the file has no games in it.');
+                GM_setValue('playnite', list);
+                loadOwned();
+                apply();
+                done(null, list.names.length);
+            },
+            onerror: () => done('could not reach GitHub.'),
+            ontimeout: () => done('GitHub took too long to answer.')
+        });
+    }
+
     const slugOf = a => (/\/giveaway\/[^/]+\/([^/?#]+)/.exec((a && a.getAttribute('href')) || '') || [])[1] || '';
 
     // =====================================================================
@@ -462,6 +492,7 @@ html.sgk-dark .user-notification-dismiss{color:#9eacbd!important}
             GM_setValue('playnite', list);
             loadOwned();
             apply();
+            alert(`Imported ${list.names.length} games.\nThe next successful refresh from GitHub replaces this list.`);
         };
         input.click();
     }
@@ -481,7 +512,8 @@ html.sgk-dark .user-notification-dismiss{color:#9eacbd!important}
         text(`${hidden} owned hidden`);
         if (hidden) button(root.classList.contains('sgk-show') ? 'Hide them' : 'Show them', () => { root.classList.toggle('sgk-show'); apply(); });
         const count = GM_getValue('playnite', { names: [] }).names.length;
-        button(count ? `Playnite list: ${count} (replace)` : 'Import Playnite list', importList);
+        button(count ? `Owned list: ${count} (import file)` : 'Import Playnite list', importList)
+            .title = 'Loaded from GitHub automatically. A file imported here is replaced at the next refresh.';
     }
 
     // =====================================================================
@@ -491,11 +523,14 @@ html.sgk-dark .user-notification-dismiss{color:#9eacbd!important}
         () => { GM_setValue(key, !value); location.reload(); });
     toggle('dark', DARK, 'Dark mode');
     toggle('hideOwned', HIDE_OWNED, 'Hide owned games');
-    GM_registerMenuCommand('Import Playnite list', importList);
+    GM_registerMenuCommand('Refresh owned list now', () => refreshList(true, (error, count) =>
+        alert(error ? `Owned list not refreshed: ${error}\nThe saved copy is kept.` : `Owned list refreshed: ${count} games.`)));
+    GM_registerMenuCommand('Import Playnite list (until next refresh)', importList);
 
     function start() {
         loadOwned();
-        apply();
+        apply();            // saved copy first
+        refreshList(false);
         let queued = false;
         new MutationObserver(muts => {
             const added = muts.some(m => [...m.addedNodes].some(n => n.nodeType === 1 &&
