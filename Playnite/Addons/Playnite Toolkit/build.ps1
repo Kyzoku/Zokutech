@@ -41,6 +41,7 @@ $refs = @(
     (Join-Path $fw 'WPF\WindowsBase.dll'),
     (Join-Path $fw 'System.Xaml.dll'),
     (Join-Path $fw 'System.Net.Http.dll'),
+    (Join-Path $fw 'System.Security.dll'),
     (Join-Path $fw 'System.IO.Compression.dll'),
     (Join-Path $fw 'System.IO.Compression.FileSystem.dll'),
     (Join-Path $fw 'Microsoft.VisualBasic.dll'),

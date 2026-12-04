@@ -12,6 +12,7 @@ namespace PlayniteToolkit
     ///  - move games, theme and settings to another Playnite (formerly Playnite Transfer)
     ///  - give this Playnite's window its own icon and name (formerly Window Identity)
     ///  - bulk metadata edits with Claude: export games, apply an edits file with preview + backup, undo
+    ///  - upload the owned games list to GitHub for the SteamGifts userscript
     ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
     /// </summary>
     public class ToolkitPlugin : GenericPlugin
@@ -24,6 +25,7 @@ namespace PlayniteToolkit
         private readonly PackTransfer pack;
         private readonly WindowIdentity identity;
         private readonly ClaudeEdits claude;
+        private readonly OwnedGamesSync owned;
 
         public ToolkitPlugin(IPlayniteAPI api) : base(api)
         {
@@ -32,6 +34,7 @@ namespace PlayniteToolkit
             pack = new PackTransfer(api);
             identity = new WindowIdentity(api, GetPluginUserDataPath());
             claude = new ClaudeEdits(api, GetPluginUserDataPath());
+            owned = new OwnedGamesSync(api, GetPluginUserDataPath());
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -57,6 +60,17 @@ namespace PlayniteToolkit
             }
 
             identity.Apply();
+            owned.SyncInBackground();
+        }
+
+        public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args)
+        {
+            owned.SyncInBackground();
+        }
+
+        public override void OnApplicationStopped(OnApplicationStoppedEventArgs args)
+        {
+            owned.SyncOnExit();
         }
 
         public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
@@ -91,6 +105,10 @@ namespace PlayniteToolkit
             yield return new MainMenuItem { MenuSection = section, Description = "-" };
             yield return new MainMenuItem { MenuSection = section, Description = "Window icon & name...", Action = a => Run(identity.Choose) };
             yield return new MainMenuItem { MenuSection = section, Description = "Reset window icon & name", Action = a => Run(identity.Reset) };
+            yield return new MainMenuItem { MenuSection = section, Description = "-" };
+            yield return new MainMenuItem { MenuSection = section, Description = "Update owned games list now", Action = a => Run(owned.UpdateNow) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Owned games upload setup...", Action = a => Run(owned.Setup) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Games with no Steam match...", Action = a => Run(owned.ShowUnmatched) };
         }
 
         private void Run(Action action)
