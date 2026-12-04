@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Steam: Header & Store Tweaks
-// @version      2026.11.28
+// @version      2026.12.03
 // @license      none
 // @description  Part: Compacts the Steam header and hides broadcast/sale banners (store + community).
 //               Part: Adult-only store pages get a 🔞 banner and a purple theme (Steam blues recoloured).
@@ -59,12 +59,15 @@
             display: none !important;
         }
 
-        div.logo,
-        div.supernav_container {
+        /* Header rules are scoped to Steam's header (#global_header): the bare
+           "div.content" also matched forum posts, sidebar boxes and the key
+           activation page/popup, squashing them to 56px. */
+        #global_header div.logo,
+        #global_header div.supernav_container {
             margin-top: -24px !important;
         }
 
-        div.content {
+        #global_header > div.content {
             height: 56px !important;
         }
 
@@ -89,7 +92,7 @@
             top: -14px !important;
         }
 
-        a[aria-label="View your profile"] {
+        #global_header a[aria-label="View your profile"] {
             position: relative !important;
             top: 6px !important;
         }
