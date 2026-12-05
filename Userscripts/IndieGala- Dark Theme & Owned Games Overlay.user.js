@@ -1,11 +1,14 @@
 // ==UserScript==
 // @name         IndieGala: Dark Theme & Owned Games Overlay
-// @version      2026.12.05.3
+// @version      2026.12.05.4
 // @license      none
 // @description  Dark Theme:
 //               Full dark theme for the main IndieGala site (home, store, giveaways, menus).
 //               Removes seasonal takeover backgrounds/banners.
 //               Also covers bundle pages, the library, login/register, and Feudalife.
+//
+//               Owned Giveaways:
+//               Hides giveaways for games in your Playnite library (same GitHub list as the SteamGifts script).
 //
 //               Owned Games Overlay:
 //               Mark owned IndieGala freebies with an overlay ribbon.
@@ -18,6 +21,8 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
+// @grant        GM_xmlhttpRequest
+// @connect      raw.githubusercontent.com
 // @run-at       document-start
 // @downloadURL  https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/IndieGala-%20Dark%20Theme%20%26%20Owned%20Games%20Overlay.user.js
 // @updateURL    https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/IndieGala-%20Dark%20Theme%20%26%20Owned%20Games%20Overlay.user.js
@@ -416,6 +421,290 @@
             color: var(--igd-muted) !important;
         }
     `);
+
+})();
+
+// ————————————————————————————————————————————————————————————
+// IndieGala Owned Giveaways (www.indiegala.com)
+// ————————————————————————————————————————————————————————————
+
+(function IG_OwnedGiveaways() {
+    'use strict';
+
+    if (window.top !== window.self) return;
+    const host = location.hostname;
+    if (host !== 'www.indiegala.com' && host !== 'indiegala.com') return;
+
+    // =====================================================
+    // Settings
+    // =====================================================
+
+    const HIDE_OWNED   = GM_getValue('hideOwnedGiveaways', true);
+    // Same Playnite list the SteamGifts script uses (header: Name,Source,GameId)
+    const LIST_URL     = 'https://raw.githubusercontent.com/Kyzoku/Zokutech/main/SteamGifts/Owned%20Games.csv';
+    const LIST_MAX_AGE = 4 * 3600 * 1000;
+
+    // Main giveaways list: owned cards are hidden.
+    // Top slider and the home page preview: owned cards are only dimmed and tagged
+    // (hiding them would leave holes in the slider and uneven home columns).
+    const MAIN_LIST    = '#ajax-contents-container .items-list-item';
+    const SLIDER_LIST  = '.page-slider-cont .items-list-item';
+    const HOME_LIST    = '#big-list-ajax-giveaways .item-cont';
+
+    // =====================================================
+    // Styles
+    // =====================================================
+
+    GM_addStyle(`
+        html:not(.igo-show) .igo-hidden {
+            display: none !important;
+        }
+
+        .igo-dim {
+            opacity: .35;
+            transition: opacity .15s;
+        }
+
+        .igo-dim:hover {
+            opacity: 1;
+        }
+
+        .igo-tag {
+            display: inline-block;
+            margin-left: 6px;
+            padding: 1px 6px;
+            border-radius: 4px;
+            background: #3a3a41;
+            color: #e2e2e6;
+            font-size: 10px;
+            font-weight: bold;
+            line-height: 15px;
+            text-transform: uppercase;
+            vertical-align: middle;
+        }
+
+        .igo-tag--owned {
+            background: #28a745;
+            color: #fff;
+        }
+
+        #igo-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin: 10px 0;
+            padding: 8px 12px;
+            border: 1px solid var(--igd-border, #34343a);
+            border-radius: 12px;
+            background: var(--igd-panel, #1c1c20);
+            color: var(--igd-text, #e2e2e6);
+            font-size: 14px;
+        }
+
+        #igo-bar button {
+            padding: 4px 12px;
+            border: 1px solid var(--igd-border, #34343a);
+            border-radius: 6px;
+            background: #3a3a41;
+            color: var(--igd-text, #e2e2e6);
+            cursor: pointer;
+        }
+
+        #igo-bar button:hover {
+            background: var(--igd-accent, #ff3d7f);
+            color: #fff;
+        }
+    `);
+
+    // =====================================================
+    // Name Matching (same rules as the SteamGifts script)
+    // =====================================================
+
+    const norm = s => String(s).normalize('NFKD').replace(/[̀-ͯ]/g, '')
+        .replace(/[™®©℠]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^\p{L}\p{N}]/gu, '');
+    const EDITION = /\s*[-–—:]?\s*\(?\b(game of the year|goty|deluxe|digital deluxe|definitive|complete|enhanced|ultimate|gold|special|collector['’]?s|anniversary|remastered)(\s+edition)?\)?\s*$/i;
+    const base = s => norm(String(s).replace(EDITION, ''));
+
+    function splitCsv(text) {
+        const rows = [];
+        let row = [], cell = '', quoted = false;
+        for (let i = 0; i < text.length; i++) {
+            const c = text[i];
+            if (quoted) {
+                if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+                else if (c === '"') quoted = false;
+                else cell += c;
+            } else if (c === '"' && !cell) quoted = true;
+            else if (c === ',') { row.push(cell); cell = ''; }
+            else if (c === '\n') { row.push(cell.replace(/\r$/, '')); rows.push(row); row = []; cell = ''; }
+            else cell += c;
+        }
+        if (cell || row.length) { row.push(cell.replace(/\r$/, '')); rows.push(row); }
+        return rows;
+    }
+
+    function parseList(text) {
+        const rows = splitCsv(text.replace(/^﻿/, ''));
+        const cols = (rows[0] || []).map(h => h.trim().toLowerCase().replace(/\s/g, ''));
+        const nameCol = cols.indexOf('name'), srcCol = cols.indexOf('source'), idCol = cols.indexOf('gameid');
+        const names = [], apps = [];
+        if (nameCol < 0) return { names, apps };
+        for (const r of rows.slice(1)) {
+            const name = (r[nameCol] || '').trim();
+            if (name) names.push(name);
+            if (srcCol >= 0 && idCol >= 0 && /^steam$/i.test((r[srcCol] || '').trim()) && /^\d+$/.test(r[idCol] || '')) apps.push(+r[idCol]);
+        }
+        return { names, apps };
+    }
+
+    // =====================================================
+    // Owned Data
+    // =====================================================
+
+    let apps, names, bases;
+
+    function loadOwned() {
+        const list = GM_getValue('ownedList', { names: [], apps: [] });
+        apps  = new Set(list.apps);
+        names = new Set(list.names.map(norm).filter(Boolean));
+        bases = new Set(list.names.map(base).filter(Boolean));
+    }
+
+    // 'owned', 'maybe' (edition-suffix match) or ''
+    function check(imgUrl, title) {
+        const m = /\/apps\/(\d+)\//.exec(imgUrl || '');
+        if (m && apps.has(+m[1])) return 'owned';
+        if (!title) return '';
+        if (names.has(norm(title))) return 'owned';
+        return bases.has(base(title)) ? 'maybe' : '';
+    }
+
+    // Loads the list from GitHub; any failure keeps the saved copy.
+    function refreshList(force, done = () => {}) {
+        if (!force && Date.now() - GM_getValue('ownedListChecked', 0) < LIST_MAX_AGE) return;
+        GM_setValue('ownedListChecked', Date.now());
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url: LIST_URL,
+            timeout: 20000,
+            onload: res => {
+                if (res.status !== 200) return done(`GitHub answered ${res.status}.`);
+                const text = (res.responseText || '').replace(/^﻿/, '');
+                if (!/^"?name"?\s*,/i.test(text)) return done('the file does not start with a "Name" column.');
+                const list = parseList(text);
+                if (!list.names.length) return done('the file has no games in it.');
+                GM_setValue('ownedList', list);
+                loadOwned();
+                apply();
+                done(null, list.names.length);
+            },
+            onerror: () => done('could not reach GitHub.'),
+            ontimeout: () => done('GitHub took too long to answer.')
+        });
+    }
+
+    // =====================================================
+    // Page
+    // =====================================================
+
+    const imgOf = card => {
+        const img = card.querySelector('figure img');
+        return img ? (img.getAttribute('data-img-src') || img.getAttribute('src') || '') : '';
+    };
+
+    function tag(parent, state) {
+        if (!parent) return;
+        const t = document.createElement('span');
+        t.className = 'igo-tag' + (state === 'owned' ? ' igo-tag--owned' : '');
+        t.textContent = state === 'owned' ? 'Owned' : 'Possibly owned';
+        t.title = 'In your Playnite library';
+        parent.appendChild(t);
+    }
+
+    function mark(card, titleEl, cell, canHide) {
+        const state = check(imgOf(card), titleEl && titleEl.textContent.trim());
+        const hide = canHide && HIDE_OWNED && state === 'owned';
+        cell.classList.toggle('igo-hidden', hide);
+        cell.classList.toggle('igo-dim', !!state && !hide);
+        if (state) tag(titleEl, state);
+        return hide;
+    }
+
+    function apply() {
+        if (!document.body) return;
+        document.querySelectorAll('.igo-tag').forEach(e => e.remove());
+        let hidden = 0;
+
+        for (const card of document.querySelectorAll(MAIN_LIST)) {
+            const titleEl = card.querySelector('.items-list-item-title a') || card.querySelector('.items-list-item-title');
+            if (mark(card, titleEl, card.closest('.items-list-col') || card, true)) hidden++;
+        }
+        for (const card of document.querySelectorAll(SLIDER_LIST)) {
+            const titleEl = card.querySelector('.items-list-item-title a') || card.querySelector('.items-list-item-title');
+            mark(card, titleEl, card, false);
+        }
+        for (const card of document.querySelectorAll(HOME_LIST)) {
+            if (!card.querySelector('a[href*="/giveaways/card/"]')) continue;
+            mark(card, card.querySelector('.item-title'), card, false);
+        }
+        bar(hidden);
+    }
+
+    function bar(hidden) {
+        const list = document.querySelector('#ajax-contents-container');
+        if (!list) return;
+        let el = document.getElementById('igo-bar');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'igo-bar';
+            list.parentElement.insertBefore(el, list);
+        }
+        el.textContent = '';
+        const count = GM_getValue('ownedList', { names: [] }).names.length;
+        if (!count) {
+            el.append('Owned list not loaded yet. ');
+            el.appendChild(Object.assign(document.createElement('button'), {
+                type: 'button', textContent: 'Load it now',
+                onclick: () => refreshList(true, err => err ? alert(`Owned list not loaded: ${err}`) : null)
+            }));
+            return;
+        }
+        const showing = document.documentElement.classList.contains('igo-show');
+        el.append(`${hidden} owned giveaway${hidden === 1 ? '' : 's'} hidden on this page`);
+        if (hidden) {
+            el.appendChild(Object.assign(document.createElement('button'), {
+                type: 'button', textContent: showing ? 'Hide them' : 'Show them',
+                onclick: () => { document.documentElement.classList.toggle('igo-show'); apply(); }
+            }));
+        }
+        el.title = `Owned list: ${count} games from Playnite (GitHub), refreshed every 4 hours.`;
+    }
+
+    // =====================================================
+    // Menu and Start
+    // =====================================================
+
+    GM_registerMenuCommand(`Hide owned giveaways: ${HIDE_OWNED ? 'ON (click to turn off)' : 'OFF (click to turn on)'}`,
+        () => { GM_setValue('hideOwnedGiveaways', !HIDE_OWNED); location.reload(); });
+    GM_registerMenuCommand('Refresh owned list now', () => refreshList(true, (error, count) =>
+        alert(error ? `Owned list not refreshed: ${error}\nThe saved copy is kept.` : `Owned list refreshed: ${count} games.`)));
+
+    function start() {
+        loadOwned();
+        apply();                // saved copy first
+        refreshList(!GM_getValue('ownedList', null));   // fetch at once if there's no copy yet
+        let queued = false;
+        new MutationObserver(muts => {
+            const added = muts.some(m => [...m.addedNodes].some(n => n.nodeType === 1 &&
+                (n.matches('.items-list-item, .item-cont') || n.querySelector('.items-list-item, .item-cont'))));
+            if (!added || queued) return;
+            queued = true;
+            requestAnimationFrame(() => { queued = false; apply(); });
+        }).observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
 
 })();
 
