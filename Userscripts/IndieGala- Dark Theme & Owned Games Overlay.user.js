@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         IndieGala: Dark Theme & Owned Games Overlay
-// @version      2026.12.05
+// @version      2026.12.05.2
 // @license      none
 // @description  Dark Theme:
 //               Full dark theme for the main IndieGala site (home, store, giveaways, menus).
@@ -336,6 +336,12 @@
         .login-nav a.login-tab-btn-active {
             background-color: var(--igd-panel) !important;
             color: var(--igd-text) !important;
+        }
+
+        /* Google's button image has transparent edges; the site's
+           white box behind it showed as a white frame */
+        #googleLoginButton {
+            background-color: transparent !important;
         }
 
         /* "or" divider */
