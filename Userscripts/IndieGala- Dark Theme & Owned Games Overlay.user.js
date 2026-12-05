@@ -1,14 +1,15 @@
 // ==UserScript==
 // @name         IndieGala: Dark Theme & Owned Games Overlay
-// @version      2026.12.05.4
+// @version      2026.12.05.5
 // @license      none
 // @description  Dark Theme:
 //               Full dark theme for the main IndieGala site (home, store, giveaways, menus).
 //               Removes seasonal takeover backgrounds/banners.
-//               Also covers bundle pages, the library, login/register, and Feudalife.
+//               Also covers bundle pages, giveaway pages, the library, login/register, and Feudalife.
 //
 //               Owned Giveaways:
 //               Hides giveaways for games in your Playnite library (same GitHub list as the SteamGifts script).
+//               Adds a Steam store link to every giveaway tile.
 //
 //               Owned Games Overlay:
 //               Mark owned IndieGala freebies with an overlay ribbon.
@@ -315,6 +316,57 @@
     `);
 
     // =====================================================
+    // Giveaway Page (/giveaways/card/*)
+    // =====================================================
+
+    GM_addStyle(`
+        section.card-title,
+        .card-ticket,
+        .card-contents-padding {
+            background-color: var(--igd-panel) !important;
+            color: var(--igd-text) !important;
+        }
+
+        /* Grey "no image" box behind the main picture */
+        figure.card-main-img {
+            background-color: #5a5a62 !important;
+            background-blend-mode: multiply !important;
+        }
+
+        /* White veil over the blurred background picture -> dark */
+        .card-outer-bg-gradient-inner-opacity {
+            background-color: rgba(18, 18, 20, .55) !important;
+        }
+
+        /* White ticket "teeth" image -> dark */
+        .card-ticket-tooth {
+            filter: brightness(0.11) !important;
+        }
+
+        .card-ticket-placeholder {
+            border-color: var(--igd-panel) !important;
+        }
+
+        .card-owner {
+            background-color: var(--igd-panel-2) !important;
+        }
+
+        .card-data-col-sep {
+            border-color: var(--igd-border) !important;
+        }
+
+        .card-join-info, .card-data-col, .card-timer {
+            color: var(--igd-muted) !important;
+        }
+
+        /* Comments box */
+        .xf-comments-inner {
+            background-color: var(--igd-panel) !important;
+            border: 1px solid var(--igd-border) !important;
+        }
+    `);
+
+    // =====================================================
     // Login / Register / Reset Password (/login)
     // =====================================================
 
@@ -483,6 +535,39 @@
             vertical-align: middle;
         }
 
+        /* Steam store link on giveaway tiles (right end of the title bar) */
+        .items-list-item-title {
+            position: relative !important;
+            padding-left: 34px !important;
+            padding-right: 34px !important;
+        }
+
+        a.igo-steam {
+            position: absolute;
+            top: 50%;
+            right: 12px;
+            transform: translateY(-50%);
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            color: var(--igd-muted, #9d9da6) !important;
+            text-decoration: none !important;
+        }
+
+        a.igo-steam i {
+            display: block;
+            font-size: 17px;
+            line-height: 1;
+        }
+
+        a.igo-steam:hover {
+            background: #3a3a41;
+            color: #fff !important;
+        }
+
         .igo-tag--owned {
             background: #28a745;
             color: #fff;
@@ -612,6 +697,25 @@
         return img ? (img.getAttribute('data-img-src') || img.getAttribute('src') || '') : '';
     };
 
+    // Steam store link from the card's Steam image (checked: same app as the giveaway page's Steam logo)
+    function steamLink(card) {
+        const title = card.querySelector('.items-list-item-title');
+        if (!title || title.querySelector('.igo-steam')) return;
+        const m = /\/apps\/(\d+)\//.exec(imgOf(card));
+        if (!m) return;
+        const a = document.createElement('a');
+        a.className = 'igo-steam';
+        a.href = `https://store.steampowered.com/app/${m[1]}/`;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.title = 'View this game on Steam';
+        const icon = document.createElement('i');
+        icon.className = 'fa fa-steam';
+        icon.setAttribute('aria-hidden', 'true');
+        a.appendChild(icon);
+        title.appendChild(a);
+    }
+
     function tag(parent, state) {
         if (!parent) return;
         const t = document.createElement('span');
@@ -639,6 +743,7 @@
             const titleEl = card.querySelector('.items-list-item-title a') || card.querySelector('.items-list-item-title');
             if (mark(card, titleEl, card.closest('.items-list-col') || card, true)) hidden++;
         }
+        document.querySelectorAll('.items-list-item').forEach(steamLink);
         for (const card of document.querySelectorAll(SLIDER_LIST)) {
             const titleEl = card.querySelector('.items-list-item-title a') || card.querySelector('.items-list-item-title');
             mark(card, titleEl, card, false);
