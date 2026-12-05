@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         IndieGala: Dark Theme & Owned Games Overlay
-// @version      2026.12.01.2
+// @version      2026.12.05
 // @license      none
 // @description  Dark Theme:
 //               Full dark theme for the main IndieGala site (home, store, giveaways, menus).
 //               Removes seasonal takeover backgrounds/banners.
-//               Also covers bundle pages, the library, and Feudalife.
+//               Also covers bundle pages, the library, login/register, and Feudalife.
 //
 //               Owned Games Overlay:
 //               Mark owned IndieGala freebies with an overlay ribbon.
@@ -306,6 +306,78 @@
         .profile-private-form-level-btn-inner a.selected {
             background-color: var(--igd-accent) !important;
             color: #fff !important;
+        }
+    `);
+
+    // =====================================================
+    // Login / Register / Reset Password (/login)
+    // =====================================================
+
+    GM_addStyle(`
+        .login-box {
+            background-color: var(--igd-panel) !important;
+            border: 1px solid var(--igd-border) !important;
+        }
+
+        /* Login / Register tabs */
+        .login-nav {
+            background-color: var(--igd-panel-2) !important;
+        }
+
+        .login-nav a {
+            background-color: transparent !important;
+            color: var(--igd-muted) !important;
+        }
+
+        .login-nav a:hover {
+            color: var(--igd-text) !important;
+        }
+
+        .login-nav a.login-tab-btn-active {
+            background-color: var(--igd-panel) !important;
+            color: var(--igd-text) !important;
+        }
+
+        /* "or" divider */
+        .login-form-or span {
+            background-color: var(--igd-panel) !important;
+            color: var(--igd-muted) !important;
+        }
+
+        .login-form-or hr {
+            border-color: var(--igd-border) !important;
+        }
+
+        /* "Forgot your password?" strip */
+        .login-box-footer {
+            background-color: var(--igd-panel-2) !important;
+        }
+
+        .login-box-footer-inner {
+            background-color: transparent !important;
+        }
+
+        .login-box-footer-row-2 {
+            color: var(--igd-muted) !important;
+        }
+
+        .login-box-footer a {
+            color: var(--igd-text) !important;
+            text-decoration: underline !important;
+        }
+
+        .login-box-footer a:hover {
+            color: var(--igd-accent) !important;
+        }
+
+        /* Error popup */
+        .login-form-error-inner {
+            background-color: var(--igd-panel) !important;
+            border: 1px solid var(--igd-border) !important;
+        }
+
+        .login-form-error-confirm a {
+            background-color: #3a3a41 !important;
         }
     `);
 
