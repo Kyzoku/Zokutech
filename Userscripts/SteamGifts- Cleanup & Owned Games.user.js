@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         SteamGifts: Cleanup & Owned Games
-// @version      2026.12.03.4
+// @version      2026.12.08
 // @license      none
 // @description  Removes ads, Deals, Discussions, New Bundles and most of the footer, adds a dark mode and hides giveaways for games you own.
 // @author       Kryzalin
@@ -47,7 +47,7 @@
 
     .sgk-hidden { display: none !important; }
     html.sgk-show .sgk-hidden { display: block !important; }
-    html.sgk-show .sgk-hidden .giveaway__row-inner-wrap { opacity: .45; }
+    html.sgk-show .sgk-hidden .giveaway__row-inner-wrap, html.sgk-show .featured__container.sgk-hidden { opacity: .45; }
     .sgk-maybe .giveaway__row-inner-wrap { opacity: .55; }
     .sgk-tag { font: 700 10px Arial, sans-serif; padding: 2px 6px; border-radius: 3px; background: #7a5b16; color: #fff; text-shadow: none; }
     .sgk-tag--owned { background: #8a2f3c; }
@@ -470,6 +470,16 @@ html.sgk-dark .user-notification-dismiss{color:#9eacbd!important}
             row.classList.toggle('sgk-maybe', state === 'maybe');
             if (hide) hidden++;
             if (state) tag(link.parentElement, state);
+        }
+        // The large header giveaway on list pages (single giveaway pages keep theirs).
+        const head = LIST_PAGE && document.querySelector('.featured__container');
+        if (head) {
+            const hl = head.querySelector('.featured__heading__medium a');
+            const state = hl ? check('', hl.textContent.trim(), slugOf(hl)) : '';
+            const hide = state === 'owned' && HIDE_OWNED;
+            head.classList.toggle('sgk-hidden', hide);
+            if (hide) hidden++;
+            if (state && !hide) tag(hl.parentElement, state);
         }
         // A single giveaway page is never hidden, only labelled.
         if (location.pathname.startsWith('/giveaway/')) {
