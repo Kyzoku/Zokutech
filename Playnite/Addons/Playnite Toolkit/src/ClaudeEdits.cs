@@ -18,7 +18,7 @@ namespace PlayniteToolkit
 {
     /// <summary>
     /// Round trip for bulk metadata edits:
-    ///  1. Export games (current values + library name lists + finished examples) to a JSON file.
+    ///  1. Export games (current values + library name lists) to a JSON file.
     ///  2. Claude researches them and writes an edits file (only the fields it fills; each one replaced as a whole).
     ///  3. Apply edits: preview old -> new with checkboxes, back up the old values, apply through the API,
     ///     add the review category. "Undo last Claude edits" puts the backed-up values back.
@@ -45,7 +45,6 @@ namespace PlayniteToolkit
             "Series", "CompletionStatus", "CriticScore", "CommunityScore", "Version", "Description", "Links", "Categories"
         };
 
-        private const int MaxReferenceGames = 15;
 
         private static readonly ILogger logger = LogManager.GetLogger();
         private readonly IPlayniteAPI api;
@@ -534,33 +533,6 @@ namespace PlayniteToolkit
             lib["CompletionStatuses"] = SortedNames(db.CompletionStatuses);
             lib["Companies"] = SortedNames(db.Companies);
             root["Library"] = lib;
-
-            // Finished entries to copy the style from: same series first, then the most recently edited.
-            var exportIds = new HashSet<Guid>(games.Select(g => g.Id));
-            var seriesIds = new HashSet<Guid>(games.Where(g => g.SeriesIds != null).SelectMany(g => g.SeriesIds));
-            var finished = db.Games.Where(g => !exportIds.Contains(g.Id) && IsFinished(g)).ToList();
-            var refs = finished.Where(g => g.SeriesIds != null && g.SeriesIds.Any(seriesIds.Contains))
-                .OrderByDescending(g => g.Modified ?? DateTime.MinValue).ToList();
-            foreach (var g in finished.OrderByDescending(x => x.Modified ?? DateTime.MinValue))
-            {
-                if (refs.Count >= MaxReferenceGames)
-                {
-                    break;
-                }
-
-                if (!refs.Contains(g))
-                {
-                    refs.Add(g);
-                }
-            }
-
-            var refArr = new JArray();
-            foreach (var g in refs.Take(MaxReferenceGames))
-            {
-                refArr.Add(GameJson(g));
-            }
-
-            root["FinishedExamples"] = refArr;
 
             var arr = new JArray();
             foreach (var g in games)
