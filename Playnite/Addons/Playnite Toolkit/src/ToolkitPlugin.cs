@@ -29,6 +29,7 @@ namespace PlayniteToolkit
         private readonly OwnedGamesSync owned;
         private readonly MediaBorders borders;
         private readonly ImageSources sources;
+        private readonly ConsistencyCheck check;
 
         public ToolkitPlugin(IPlayniteAPI api) : base(api)
         {
@@ -40,6 +41,7 @@ namespace PlayniteToolkit
             owned = new OwnedGamesSync(api, GetPluginUserDataPath());
             sources = new ImageSources(api, GetPluginUserDataPath());
             borders = new MediaBorders(api, GetPluginUserDataPath(), sources);
+            check = new ConsistencyCheck(api, claude);
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -119,6 +121,7 @@ namespace PlayniteToolkit
             yield return new MainMenuItem { MenuSection = section, Description = "Clean up leftover extension data...", Action = a => Run(pack.CleanUpExtensionData) };
             yield return new MainMenuItem { MenuSection = section, Description = "Restore extension data from a backup...", Action = a => Run(pack.RestoreExtensionData) };
             yield return new MainMenuItem { MenuSection = section, Description = "-" };
+            yield return new MainMenuItem { MenuSection = section, Description = "Check release dates and series...", Action = a => Run(check.Show) };
             yield return new MainMenuItem { MenuSection = section, Description = "Export unfinished games for Claude...", Action = a => Run(claude.ExportUnfinished) };
             yield return new MainMenuItem { MenuSection = section, Description = "Apply edits from Claude...", Action = a => Run(claude.Apply) };
             yield return new MainMenuItem { MenuSection = section, Description = "Undo last Claude edits", Action = a => Run(claude.Undo) };

@@ -70,7 +70,8 @@ namespace PlayniteToolkit
             <Button x:Name=""btnSteam"" Content=""Steam"" Padding=""10,3"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnSgdb"" Content=""SteamGridDB"" Padding=""10,3"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnIgdb"" Content=""IGDB"" Padding=""10,3"" Margin=""0,0,8,0""/>
-            <Button x:Name=""btnFile"" Content=""A file..."" Padding=""10,3""/>
+            <Button x:Name=""btnFile"" Content=""A file..."" Padding=""10,3"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnBuild"" Content=""Build a header..."" Padding=""10,3""/>
         </StackPanel>
         <CheckBox x:Name=""chkBorder"" Content=""Add the border (untick for a picture that is already finished)"" IsChecked=""True"" Margin=""0,8,0,0""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFile"" Margin=""0,8,0,4"" TextWrapping=""Wrap"" Text=""No picture chosen yet.""/>
@@ -148,7 +149,7 @@ namespace PlayniteToolkit
                     preview.Source = null;
                     if (source != null && border.IsChecked == true)
                     {
-                        var size = TargetSize(kind, (int)crop.Width);
+                        var size = TargetSize(kind);
                         result = BorderPixels.Frame(Scale(source, crop, size.Item1, size.Item2), Radius(kind));
                         preview.Source = ToBitmap(result);
                     }
@@ -168,7 +169,7 @@ namespace PlayniteToolkit
                         return;
                     }
 
-                    var size = TargetSize(kind, 0);
+                    var size = TargetSize(kind);
                     var aspect = size.Item1 / (double)size.Item2;
                     var width = Math.Min(source.PixelWidth, source.PixelHeight * aspect) * slider.Value;
                     var height = width / aspect;
@@ -273,6 +274,50 @@ namespace PlayniteToolkit
                     }
                 };
 
+                // headers only: a logo on a background
+                var build = (Button)root.FindName("btnBuild");
+                build.Click += delegate
+                {
+                    // start from the background picked here, else the game's own (without its old frame)
+                    Choice chosenBack;
+                    BitmapSource start = null;
+                    if (choices.TryGetValue(ImageKind.Background, out chosenBack))
+                    {
+                        start = chosenBack.Source;
+                    }
+                    else
+                    {
+                        var current = FilePath(game.BackgroundImage);
+                        if (current != null)
+                        {
+                            try
+                            {
+                                start = Load(current);
+                                if (start.PixelWidth == 1920 && start.PixelHeight == 620 && BorderPixels.Inspect(ToPixels(start), false) == BorderState.Done)
+                                {
+                                    start = new CroppedBitmap(start, new Int32Rect(2, 2, 1916, 616));
+                                }
+                            }
+                            catch (Exception)
+                            {
+                                start = null; // unreadable: pick another in the builder
+                            }
+                        }
+                    }
+
+                    var folder = System.IO.Path.Combine(temp, "Header");
+                    Directory.CreateDirectory(folder);
+                    var made = HeaderBuilder.Build(api, sources, game, start, folder);
+                    if (made != null)
+                    {
+                        border.IsChecked = true;
+                        open(made, "Built header");
+                    }
+                };
+                ((RadioButton)root.FindName("rdoIcon")).Checked += delegate { build.IsEnabled = true; };
+                ((RadioButton)root.FindName("rdoCover")).Checked += delegate { build.IsEnabled = false; };
+                ((RadioButton)root.FindName("rdoBackground")).Checked += delegate { build.IsEnabled = false; };
+
                 Action<string, ImageSite> online = (button, site) => ((Button)root.FindName(button)).Click += delegate
                 {
                     if (!sources.IsReady(site))
@@ -372,7 +417,7 @@ namespace PlayniteToolkit
                 var choice = pair.Value;
                 if (choice.Border)
                 {
-                    var size = TargetSize(pair.Key, (int)choice.Crop.Width);
+                    var size = TargetSize(pair.Key);
                     var picture = BorderPixels.Frame(Scale(choice.Source, choice.Crop, size.Item1, size.Item2), Radius(pair.Key));
                     Save(game, pair.Key, picture, null, stamp);
                 }
@@ -420,7 +465,7 @@ namespace PlayniteToolkit
                     }
 
                     progress.Text = "Checking " + game.Name;
-                    foreach (ImageKind kind in Enum.GetValues(typeof(ImageKind)))
+                    foreach (var kind in new[] { ImageKind.Icon, ImageKind.Cover, ImageKind.Background })
                     {
                         var path = FilePath(Current(game, kind));
                         if (path == null)
@@ -504,7 +549,14 @@ namespace PlayniteToolkit
         {
             problem = null;
             var source = Load(path);
-            var size = TargetSize(kind, source.PixelWidth);
+            // headers saved at 920 x 430 by earlier versions: drop the old frame, then frame again at 460 x 215
+            if (kind == ImageKind.Icon && source.PixelWidth == 920 && source.PixelHeight == 430
+                && BorderPixels.Inspect(ToPixels(source), true) != BorderState.Plain)
+            {
+                source = new CroppedBitmap(source, new Int32Rect(2, 2, 916, 426));
+            }
+
+            var size = TargetSize(kind);
             var exact = source.PixelWidth == size.Item1 && source.PixelHeight == size.Item2;
             var state = exact ? BorderPixels.Inspect(ToPixels(source), kind == ImageKind.Icon) : BorderState.Plain;
             if (state == BorderState.Done)
@@ -583,7 +635,7 @@ namespace PlayniteToolkit
             return kind == ImageKind.Icon ? BorderPixels.IconRadius : 0;
         }
 
-        private static Tuple<int, int> TargetSize(ImageKind kind, int sourceWidth)
+        private static Tuple<int, int> TargetSize(ImageKind kind)
         {
             if (kind == ImageKind.Cover)
             {
@@ -595,8 +647,7 @@ namespace PlayniteToolkit
                 return Tuple.Create(1920, 620);
             }
 
-            // headers stay big when there is enough picture for it
-            return sourceWidth >= 920 ? Tuple.Create(920, 430) : Tuple.Create(460, 215);
+            return Tuple.Create(460, 215);
         }
 
         private static string Current(Game game, ImageKind kind)
@@ -616,7 +667,7 @@ namespace PlayniteToolkit
             return File.Exists(path) ? path : null;
         }
 
-        private static BitmapSource Load(string path)
+        internal static BitmapSource Load(string path)
         {
             using (var stream = File.OpenRead(path))
             {

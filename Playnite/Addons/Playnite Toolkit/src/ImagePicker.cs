@@ -114,6 +114,12 @@ namespace PlayniteToolkit
                         label.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
                         stack.Children.Add(label);
                         var button = new Button { Content = stack, Margin = new Thickness(6), Padding = new Thickness(4) };
+                        if (kind == ImageKind.Logo)
+                        {
+                            // grey shows both white and black logos
+                            button.Background = Brushes.Gray;
+                        }
+
                         button.Click += async delegate
                         {
                             if (busy)

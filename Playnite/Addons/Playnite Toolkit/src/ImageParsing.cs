@@ -10,7 +10,8 @@ namespace PlayniteToolkit
     {
         Icon,
         Cover,
-        Background
+        Background,
+        Logo // only for building headers; games have no such picture
     }
 
     /// <summary>One picture a site offers.</summary>
@@ -107,6 +108,11 @@ namespace PlayniteToolkit
         public static List<RemoteImage> SteamClassic(string appId, ImageKind kind)
         {
             var file = kind == ImageKind.Icon ? "header.jpg" : kind == ImageKind.Cover ? "library_600x900_2x.jpg" : "library_hero.jpg";
+            if (kind == ImageKind.Logo)
+            {
+                file = "logo.png";
+            }
+
             var url = SteamOldCdn + appId + "/" + file;
             return new List<RemoteImage> { new RemoteImage { Thumb = url, Full = url, Label = "Steam" } };
         }
@@ -124,6 +130,11 @@ namespace PlayniteToolkit
 
         public static string SgdbImagesUrl(string gameId, ImageKind kind)
         {
+            if (kind == ImageKind.Logo)
+            {
+                return "https://www.steamgriddb.com/api/v2/logos/game/" + gameId + "?mimes=image/png&types=static&limit=40";
+            }
+
             var what = kind == ImageKind.Background ? "heroes" : "grids";
             var sizes = kind == ImageKind.Icon ? "460x215,920x430" : kind == ImageKind.Cover ? "600x900" : "1920x620,3840x1240";
             return "https://www.steamgriddb.com/api/v2/" + what + "/game/" + gameId +

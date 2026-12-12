@@ -295,6 +295,11 @@ namespace PlayniteToolkit
 
             var input = "{\"ids\":[{\"appid\":" + long.Parse(found.Id) + "}],\"context\":{\"language\":\"english\",\"country_code\":\"US\"}," +
                         "\"data_request\":{\"include_assets\":true}}";
+            if (kind == ImageKind.Logo)
+            {
+                return ImageParsing.SteamClassic(found.Id, kind); // the store list has no logos
+            }
+
             var images = new List<RemoteImage>();
             try
             {
