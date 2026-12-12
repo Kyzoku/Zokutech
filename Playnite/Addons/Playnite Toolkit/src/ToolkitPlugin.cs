@@ -12,7 +12,7 @@ namespace PlayniteToolkit
     ///  - move games, theme and settings to another Playnite (formerly Playnite Transfer)
     ///  - give this Playnite's window its own icon and name (formerly Window Identity)
     ///  - bulk metadata edits with Claude: export games, apply an edits file with preview + backup, undo
-    ///  - black borders for icons, covers and backgrounds, from a file or on what a game already has
+    ///  - black borders for icons, covers and backgrounds, from Steam, SteamGridDB, IGDB or a file, or on what a game already has
     ///  - upload the owned games list to GitHub for the SteamGifts userscript
     ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
     /// </summary>
@@ -28,6 +28,7 @@ namespace PlayniteToolkit
         private readonly ClaudeEdits claude;
         private readonly OwnedGamesSync owned;
         private readonly MediaBorders borders;
+        private readonly ImageSources sources;
 
         public ToolkitPlugin(IPlayniteAPI api) : base(api)
         {
@@ -37,7 +38,8 @@ namespace PlayniteToolkit
             identity = new WindowIdentity(api, GetPluginUserDataPath());
             claude = new ClaudeEdits(api, GetPluginUserDataPath());
             owned = new OwnedGamesSync(api, GetPluginUserDataPath());
-            borders = new MediaBorders(api, GetPluginUserDataPath());
+            sources = new ImageSources(api, GetPluginUserDataPath());
+            borders = new MediaBorders(api, GetPluginUserDataPath(), sources);
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -95,8 +97,8 @@ namespace PlayniteToolkit
                 yield return new GameMenuItem
                 {
                     MenuSection = Title,
-                    Description = "Set image from file...",
-                    Action = a => Run(() => borders.SetFromFile(a.Games[0]))
+                    Description = "Set image...",
+                    Action = a => Run(() => borders.SetImage(a.Games[0]))
                 };
             }
 
@@ -123,6 +125,7 @@ namespace PlayniteToolkit
             yield return new MainMenuItem { MenuSection = section, Description = "Choose Claude exchange folder...", Action = a => Run(claude.ChooseFolder) };
             yield return new MainMenuItem { MenuSection = section, Description = "-" };
             yield return new MainMenuItem { MenuSection = section, Description = "Window icon & name...", Action = a => Run(identity.Choose) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Image sources setup...", Action = a => Run(sources.Setup) };
             yield return new MainMenuItem { MenuSection = section, Description = "Reset window icon & name", Action = a => Run(identity.Reset) };
             yield return new MainMenuItem { MenuSection = section, Description = "-" };
             yield return new MainMenuItem { MenuSection = section, Description = "Update owned games list now", Action = a => Run(owned.UpdateNow) };

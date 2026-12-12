@@ -18,7 +18,8 @@ Double-click `build.bat`. It uses the C# compiler that comes with Windows and lo
   - *Apply edits from Claude…* shows old → new for every game and field with checkboxes, warns about names not in your library yet, and never drops a game's local file links. It saves a backup of the old values, applies the changes, and adds the **🔎 Claude - Review** category (optional).
   - *Undo last Claude edits* puts the backed-up values (and categories) back. Backups are in the data folder's `claude-edits\Backups\`.
 - **Image borders** (black 2px inside the picture; icons/headers also get round corners):
-  - *Set image from file…* (right-click one game): pick icon, cover or background, choose a picture, move/size the crop box, check the preview and save. Untick the border for a picture that is already finished.
+  - *Set image…* (right-click one game): pick icon, cover or background, then get a picture from Steam, SteamGridDB, IGDB or a file. Move/size the crop box and check the preview. Each type keeps its own picture (marked ✓), and *Save all chosen* saves them together. Untick the border for a picture that is already finished.
+  - *Image sources setup…* (Extensions menu): SteamGridDB API key, and optionally a Twitch client ID and secret for IGDB (if empty, the pair saved in Screenshot Gallery is used). Steam needs no key. Keys are encrypted for this Windows account.
   - *Add or fix image borders…* (right-click game(s)): adds the border to current images and redraws the corners of older bordered icons, with a before/after preview. Images of another shape are listed as skipped. A picture whose edges are already black counts as done.
   - Sizes: icon 460×215 (920×430 if the picture is big enough), cover 600×900, background 1920×620. Replaced pictures are copied to the data folder's `image-backups\`.
 - **Window icon & name:** Extensions → Playnite Toolkit. Your earlier icon and name are carried over automatically.

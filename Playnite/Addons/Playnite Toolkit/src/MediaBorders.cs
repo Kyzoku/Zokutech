@@ -16,23 +16,27 @@ namespace PlayniteToolkit
 {
     /// <summary>
     /// Borders for icons (header images), covers and backgrounds:
-    /// set one from a picture file with crop and preview, or add / fix the border on what games already have.
+    /// set one from Steam, SteamGridDB, IGDB or a file with crop and preview, or add / fix the border on what games already have.
     /// </summary>
     internal class MediaBorders
     {
         private const string Title = "Playnite Toolkit - Image borders";
 
-        private enum Kind
+        /// <summary>What has been chosen for one image type while the window is open.</summary>
+        private class Choice
         {
-            Icon,
-            Cover,
-            Background
+            public BitmapSource Source;
+            public string File;
+            public string Label;
+            public Rect Crop;
+            public double Size;
+            public bool Border;
         }
 
         private class Change
         {
             public Game Game;
-            public Kind Kind;
+            public ImageKind Kind;
             public BitmapSource Before;
             public BitmapSource After;
             public CheckBox Box;
@@ -40,14 +44,16 @@ namespace PlayniteToolkit
 
         private readonly IPlayniteAPI api;
         private readonly string backupDir;
+        private readonly ImageSources sources;
 
-        public MediaBorders(IPlayniteAPI api, string dataPath)
+        public MediaBorders(IPlayniteAPI api, string dataPath, ImageSources sources)
         {
+            this.sources = sources;
             this.api = api;
             backupDir = System.IO.Path.Combine(dataPath, "image-backups");
         }
 
-        // ------------------------------------------------------------ one image from a file
+        // ------------------------------------------------------------ one image from a site or a file
 
         private const string FileXaml = @"
 <Grid xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
@@ -57,30 +63,49 @@ namespace PlayniteToolkit
         <StackPanel Orientation=""Horizontal"" Margin=""0,8,0,0"">
             <RadioButton x:Name=""rdoIcon"" Content=""Icon (header)"" IsChecked=""True"" Margin=""0,0,14,0"" VerticalAlignment=""Center""/>
             <RadioButton x:Name=""rdoCover"" Content=""Cover"" Margin=""0,0,14,0"" VerticalAlignment=""Center""/>
-            <RadioButton x:Name=""rdoBackground"" Content=""Background"" Margin=""0,0,20,0"" VerticalAlignment=""Center""/>
-            <Button x:Name=""btnFile"" Content=""Choose picture..."" Padding=""10,3""/>
+            <RadioButton x:Name=""rdoBackground"" Content=""Background"" VerticalAlignment=""Center""/>
+        </StackPanel>
+        <StackPanel Orientation=""Horizontal"" Margin=""0,8,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Get a picture from:"" VerticalAlignment=""Center"" Margin=""0,0,10,0""/>
+            <Button x:Name=""btnSteam"" Content=""Steam"" Padding=""10,3"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnSgdb"" Content=""SteamGridDB"" Padding=""10,3"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnIgdb"" Content=""IGDB"" Padding=""10,3"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnFile"" Content=""A file..."" Padding=""10,3""/>
         </StackPanel>
         <CheckBox x:Name=""chkBorder"" Content=""Add the border (untick for a picture that is already finished)"" IsChecked=""True"" Margin=""0,8,0,0""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFile"" Margin=""0,8,0,4"" TextWrapping=""Wrap"" Text=""No picture chosen yet.""/>
-        <Canvas x:Name=""cnvCrop"" Width=""680"" Height=""280"" Background=""#40000000"" ClipToBounds=""True""/>
+        <Canvas x:Name=""cnvCrop"" Width=""680"" Height=""250"" Background=""#40000000"" ClipToBounds=""True""/>
         <DockPanel Margin=""0,6,0,0"">
             <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Crop size"" VerticalAlignment=""Center"" Margin=""0,0,8,0""/>
             <Slider x:Name=""sldSize"" Minimum=""0.1"" Maximum=""1"" Value=""1""/>
         </DockPanel>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the box to move it. Preview:"" Margin=""0,8,0,4""/>
-        <Border Background=""#808080"" Height=""220"" Padding=""8"">
+        <Border Background=""#808080"" Height=""200"" Padding=""8"">
             <Image x:Name=""imgPreview"" Stretch=""Uniform"" StretchDirection=""DownOnly""/>
         </Border>
         <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
-            <Button x:Name=""btnOk"" Content=""Save to game"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
+            <Button x:Name=""btnOk"" Content=""Save all chosen"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
             <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
         </StackPanel>
     </StackPanel>
 </Grid>";
 
-        public void SetFromFile(Game game)
+        public void SetImage(Game game)
         {
-            var kind = Kind.Icon;
+            var temp = Util.NewTempDir(); // downloads wait here until saved
+            try
+            {
+                SetImage(game, temp);
+            }
+            finally
+            {
+                Util.DeleteDir(temp);
+            }
+        }
+
+        private void SetImage(Game game, string temp)
+        {
+            var kind = ImageKind.Icon;
             string file = null;
             BitmapSource source = null;
             Pixels result = null;
@@ -89,6 +114,8 @@ namespace PlayniteToolkit
             var offset = new Point();
             var dragging = false;
             var last = new Point();
+            var choices = new Dictionary<ImageKind, Choice>();
+            var restoring = false; // the slider is being set from a remembered choice
             var box = new Rectangle
             {
                 Stroke = Brushes.Yellow,
@@ -130,7 +157,7 @@ namespace PlayniteToolkit
                         preview.Source = source;
                     }
 
-                    ok.IsEnabled = source != null;
+                    ok.IsEnabled = source != null || choices.Count > 0;
                 };
 
                 // largest box of the right shape, then shrunk by the slider around the same center
@@ -154,7 +181,36 @@ namespace PlayniteToolkit
                     place();
                 };
 
-                Action show = () =>
+                // keeps what is on screen for the current type
+                Action remember = () =>
+                {
+                    if (source != null)
+                    {
+                        choices[kind] = new Choice
+                        {
+                            Source = source,
+                            File = file,
+                            Label = label.Text,
+                            Crop = crop,
+                            Size = slider.Value,
+                            Border = border.IsChecked == true
+                        };
+                        ok.IsEnabled = true;
+                    }
+
+                    foreach (var pair in new[]
+                    {
+                        Tuple.Create("rdoIcon", ImageKind.Icon, "Icon (header)"),
+                        Tuple.Create("rdoCover", ImageKind.Cover, "Cover"),
+                        Tuple.Create("rdoBackground", ImageKind.Background, "Background")
+                    })
+                    {
+                        ((RadioButton)root.FindName(pair.Item1)).Content = pair.Item3 + (choices.ContainsKey(pair.Item2) ? " \u2713" : string.Empty);
+                    }
+                };
+
+                // draws the picture and crop box; a remembered crop is kept, a new picture starts centered
+                Action<Choice> show = saved =>
                 {
                     canvas.Children.Clear();
                     box.Visibility = border.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -174,27 +230,33 @@ namespace PlayniteToolkit
                         Canvas.SetTop(image, offset.Y);
                         canvas.Children.Add(image);
                         canvas.Children.Add(box);
-                        slider.Value = 1;
-                        resize(true);
+                        restoring = true;
+                        slider.Value = saved == null ? 1 : saved.Size;
+                        restoring = false;
+                        if (saved == null)
+                        {
+                            resize(true);
+                        }
+                        else
+                        {
+                            crop = saved.Crop;
+                            place();
+                        }
                     }
 
                     render();
                 };
 
-                ((Button)root.FindName("btnFile")).Click += delegate
+                // a picture from anywhere ends up here
+                Action<string, string> open = (chosen, from) =>
                 {
-                    var chosen = api.Dialogs.SelectFile("Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.ico");
-                    if (string.IsNullOrEmpty(chosen))
-                    {
-                        return;
-                    }
-
                     try
                     {
                         source = Load(chosen);
                         file = chosen;
-                        label.Text = System.IO.Path.GetFileName(chosen) + "  (" + source.PixelWidth + " x " + source.PixelHeight + ")";
-                        show();
+                        label.Text = from + "  (" + source.PixelWidth + " x " + source.PixelHeight + ")";
+                        show(null);
+                        remember();
                     }
                     catch (Exception ex)
                     {
@@ -202,18 +264,68 @@ namespace PlayniteToolkit
                     }
                 };
 
-                Action<string, Kind> pick = (name, value) => ((RadioButton)root.FindName(name)).Checked += delegate
+                ((Button)root.FindName("btnFile")).Click += delegate
                 {
-                    kind = value;
-                    show();
+                    var chosen = api.Dialogs.SelectFile("Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.ico");
+                    if (!string.IsNullOrEmpty(chosen))
+                    {
+                        open(chosen, System.IO.Path.GetFileName(chosen));
+                    }
                 };
-                pick("rdoIcon", Kind.Icon);
-                pick("rdoCover", Kind.Cover);
-                pick("rdoBackground", Kind.Background);
-                border.Click += delegate { show(); };
+
+                Action<string, ImageSite> online = (button, site) => ((Button)root.FindName(button)).Click += delegate
+                {
+                    if (!sources.IsReady(site))
+                    {
+                        sources.Setup();
+                        if (!sources.IsReady(site))
+                        {
+                            return;
+                        }
+                    }
+
+                    // a folder per type, so one download can't overwrite another
+                    var folder = System.IO.Path.Combine(temp, kind.ToString());
+                    Directory.CreateDirectory(folder);
+                    var chosen = ImagePicker.Pick(api, sources, site, game, kind, folder);
+                    if (chosen != null)
+                    {
+                        open(chosen, "From " + System.IO.Path.GetFileNameWithoutExtension(chosen));
+                    }
+                };
+                online("btnSteam", ImageSite.Steam);
+                online("btnSgdb", ImageSite.SteamGridDb);
+                online("btnIgdb", ImageSite.Igdb);
+
+                Action<string, ImageKind> pick = (name, value) => ((RadioButton)root.FindName(name)).Checked += delegate
+                {
+                    remember();
+                    kind = value;
+                    Choice saved;
+                    choices.TryGetValue(kind, out saved);
+                    source = saved == null ? null : saved.Source;
+                    file = saved == null ? null : saved.File;
+                    label.Text = saved == null ? "No picture chosen yet." : saved.Label;
+                    border.IsChecked = saved == null || saved.Border;
+                    show(saved);
+                };
+                pick("rdoIcon", ImageKind.Icon);
+                pick("rdoCover", ImageKind.Cover);
+                pick("rdoBackground", ImageKind.Background);
+                border.Click += delegate
+                {
+                    show(null);
+                    remember();
+                };
+                ((Button)root.FindName("btnOk")).Click += delegate { remember(); };
 
                 slider.ValueChanged += delegate
                 {
+                    if (restoring)
+                    {
+                        return;
+                    }
+
                     resize(false);
                     if (!dragging)
                     {
@@ -248,20 +360,31 @@ namespace PlayniteToolkit
                 };
             });
 
-            if (content == null || source == null)
-            {
-                return;
-            }
-
-            var finished = ((CheckBox)content.FindName("chkBorder")).IsChecked != true;
-            if (!finished && result == null)
+            if (content == null || choices.Count == 0)
             {
                 return;
             }
 
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss");
-            Save(game, kind, finished ? null : result, finished ? file : null, stamp);
-            api.Dialogs.ShowMessage(kind + " saved for " + game.Name + ".", Title);
+            var written = new List<string>();
+            foreach (var pair in choices.OrderBy(c => c.Key))
+            {
+                var choice = pair.Value;
+                if (choice.Border)
+                {
+                    var size = TargetSize(pair.Key, (int)choice.Crop.Width);
+                    var picture = BorderPixels.Frame(Scale(choice.Source, choice.Crop, size.Item1, size.Item2), Radius(pair.Key));
+                    Save(game, pair.Key, picture, null, stamp);
+                }
+                else
+                {
+                    Save(game, pair.Key, null, choice.File, stamp);
+                }
+
+                written.Add(pair.Key.ToString());
+            }
+
+            api.Dialogs.ShowMessage(string.Join(", ", written.ToArray()) + " saved for " + game.Name + ".", Title);
         }
 
         // ------------------------------------------------------------ what games already have
@@ -297,7 +420,7 @@ namespace PlayniteToolkit
                     }
 
                     progress.Text = "Checking " + game.Name;
-                    foreach (Kind kind in Enum.GetValues(typeof(Kind)))
+                    foreach (ImageKind kind in Enum.GetValues(typeof(ImageKind)))
                     {
                         var path = FilePath(Current(game, kind));
                         if (path == null)
@@ -335,7 +458,7 @@ namespace PlayniteToolkit
             var summary = done + " already correct.";
             if (skipped.Count > 0)
             {
-                summary += "\n\nSkipped (use Set image from file):\n" + string.Join("\n", skipped.Take(15).ToArray());
+                summary += "\n\nSkipped (use Set image):\n" + string.Join("\n", skipped.Take(15).ToArray());
                 if (skipped.Count > 15)
                 {
                     summary += "\n...and " + (skipped.Count - 15) + " more.";
@@ -377,13 +500,13 @@ namespace PlayniteToolkit
         /// The bordered or repaired version of a game's picture. null with no problem = already correct;
         /// null with a problem = can't be done without cropping.
         /// </summary>
-        private static Pixels Build(string path, Kind kind, out string problem)
+        private static Pixels Build(string path, ImageKind kind, out string problem)
         {
             problem = null;
             var source = Load(path);
             var size = TargetSize(kind, source.PixelWidth);
             var exact = source.PixelWidth == size.Item1 && source.PixelHeight == size.Item2;
-            var state = exact ? BorderPixels.Inspect(ToPixels(source), kind == Kind.Icon) : BorderState.Plain;
+            var state = exact ? BorderPixels.Inspect(ToPixels(source), kind == ImageKind.Icon) : BorderState.Plain;
             if (state == BorderState.Done)
             {
                 return null;
@@ -455,19 +578,19 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ helpers
 
-        private static double Radius(Kind kind)
+        private static double Radius(ImageKind kind)
         {
-            return kind == Kind.Icon ? BorderPixels.IconRadius : 0;
+            return kind == ImageKind.Icon ? BorderPixels.IconRadius : 0;
         }
 
-        private static Tuple<int, int> TargetSize(Kind kind, int sourceWidth)
+        private static Tuple<int, int> TargetSize(ImageKind kind, int sourceWidth)
         {
-            if (kind == Kind.Cover)
+            if (kind == ImageKind.Cover)
             {
                 return Tuple.Create(600, 900);
             }
 
-            if (kind == Kind.Background)
+            if (kind == ImageKind.Background)
             {
                 return Tuple.Create(1920, 620);
             }
@@ -476,9 +599,9 @@ namespace PlayniteToolkit
             return sourceWidth >= 920 ? Tuple.Create(920, 430) : Tuple.Create(460, 215);
         }
 
-        private static string Current(Game game, Kind kind)
+        private static string Current(Game game, ImageKind kind)
         {
-            return kind == Kind.Icon ? game.Icon : (kind == Kind.Cover ? game.CoverImage : game.BackgroundImage);
+            return kind == ImageKind.Icon ? game.Icon : (kind == ImageKind.Cover ? game.CoverImage : game.BackgroundImage);
         }
 
         /// <summary>The file behind a game's image, or null for none or a web address.</summary>
@@ -547,7 +670,7 @@ namespace PlayniteToolkit
         }
 
         /// <summary>Puts a new picture on a game, keeping a copy of the old one.</summary>
-        private void Save(Game game, Kind kind, Pixels picture, string readyFile, string stamp)
+        private void Save(Game game, ImageKind kind, Pixels picture, string readyFile, string stamp)
         {
             var current = api.Database.Games.Get(game.Id);
             if (current == null)
@@ -571,10 +694,10 @@ namespace PlayniteToolkit
                 if (path == null)
                 {
                     // icons need see-through corners (PNG); covers and backgrounds are much smaller as JPG
-                    BitmapEncoder encoder = kind == Kind.Icon
+                    BitmapEncoder encoder = kind == ImageKind.Icon
                         ? (BitmapEncoder)new PngBitmapEncoder()
                         : new JpegBitmapEncoder { QualityLevel = 95 };
-                    path = System.IO.Path.Combine(temp, kind.ToString().ToLowerInvariant() + (kind == Kind.Icon ? ".png" : ".jpg"));
+                    path = System.IO.Path.Combine(temp, kind.ToString().ToLowerInvariant() + (kind == ImageKind.Icon ? ".png" : ".jpg"));
                     encoder.Frames.Add(BitmapFrame.Create(ToBitmap(picture)));
                     using (var stream = File.Create(path))
                     {
@@ -583,11 +706,11 @@ namespace PlayniteToolkit
                 }
 
                 var id = api.Database.AddFile(path, current.Id);
-                if (kind == Kind.Icon)
+                if (kind == ImageKind.Icon)
                 {
                     current.Icon = id;
                 }
-                else if (kind == Kind.Cover)
+                else if (kind == ImageKind.Cover)
                 {
                     current.CoverImage = id;
                 }
