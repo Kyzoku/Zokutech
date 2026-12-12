@@ -66,6 +66,27 @@ namespace PlayniteToolkit
             return Regex.Replace(name ?? string.Empty, "[™®©]", string.Empty).Trim();
         }
 
+        // an ending that names an edition of a game, with whatever joins it to the name
+        private static readonly Regex EditionEnding = new Regex(
+            @"(\s*[:\-\u2013\u2014,]\s*|\s+)(\(\d{4}\)|((the\s+)?(definitive|complete|ultimate|deluxe|digital deluxe|gold|enhanced|special|anniversary|collector'?s|legendary|premium|standard|remastered|extended|goty|game of the year)(\s+(edition|version))?)|remaster|director'?s cut|goty|hd|ce)\s*$",
+            RegexOptions.IgnoreCase);
+
+        /// <summary>The name without edition endings: "Dark Deity: Complete Edition" gives "Dark Deity".</summary>
+        public static string BaseName(string name)
+        {
+            var result = CleanName(name);
+            while (true)
+            {
+                var match = EditionEnding.Match(result);
+                if (!match.Success || match.Index == 0)
+                {
+                    return result;
+                }
+
+                result = result.Substring(0, match.Index).Trim();
+            }
+        }
+
         // ------------------------------------------------------------ Steam
 
         public static List<RemoteGame> SteamSearch(JToken json)

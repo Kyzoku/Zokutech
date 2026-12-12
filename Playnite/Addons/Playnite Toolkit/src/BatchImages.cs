@@ -51,7 +51,7 @@ namespace PlayniteToolkit
             };
             panel.Children.Add(Line(games.Count + " game(s) selected. Images that already have your border are left alone."));
             var kinds = new[] { ImageKind.Icon, ImageKind.Cover, ImageKind.Background };
-            var kindBoxes = kinds.Select(k => tick(KindName(k), k == ImageKind.Icon)).ToList();
+            var kindBoxes = kinds.Select(k => tick(KindName(k), true)).ToList();
             var copiesBox = tick("Also give them to other copies with the same name", true);
             var againBox = tick("Include games I skipped in an earlier review", false);
             panel.Children.Add(Line("Pictures come from Steam, then SteamGridDB. Up to " + PerRun +
@@ -170,9 +170,15 @@ namespace PlayniteToolkit
                         {
                             try
                             {
-                                if (!Fetch(item, ImageSite.Steam, temp) && useSgdb)
+                                // the exact name on both sites first, then without "Definitive Edition" and the like
+                                var sites = useSgdb ? new[] { ImageSite.Steam, ImageSite.SteamGridDb } : new[] { ImageSite.Steam };
+                                if (!sites.Any(site => Fetch(item, site, game.Name, temp)))
                                 {
-                                    Fetch(item, ImageSite.SteamGridDb, temp);
+                                    var shorter = ImageParsing.BaseName(game.Name);
+                                    if (shorter != ImageParsing.CleanName(game.Name))
+                                    {
+                                        sites.Any(site => Fetch(item, site, shorter, temp));
+                                    }
                                 }
 
                                 errors = 0;
@@ -224,15 +230,22 @@ namespace PlayniteToolkit
             }
         }
 
-        /// <summary>The site's top picture for the game of exactly this name; false if it has none.</summary>
-        private bool Fetch(Proposal item, ImageSite site, string temp)
+        /// <summary>The site's top picture for the game called "wanted"; false if it has none.</summary>
+        private bool Fetch(Proposal item, ImageSite site, string wanted, string temp)
         {
             var game = item.Game;
-            var matches = Task.Run(() => sources.Search(site, game, game.Name, item.Kind)).GetAwaiter().GetResult();
-            var name = SeriesDates.Key(game.Name);
-            var match = matches.Count > 0 && ImageSources.SteamId(game) != null
+            var matches = Task.Run(() => sources.Search(site, game, wanted, item.Kind)).GetAwaiter().GetResult();
+            var name = SeriesDates.Key(wanted);
+            var shortened = wanted != game.Name;
+            var match = !shortened && matches.Count > 0 && ImageSources.SteamId(game) != null
                 ? matches[0]
                 : matches.FirstOrDefault(m => SeriesDates.Key(Regex.Replace(m.Name ?? string.Empty, @" \(\d{4}\)$", string.Empty)) == name);
+            if (match == null && shortened)
+            {
+                // the site may only have another edition of it
+                match = matches.FirstOrDefault(m => SeriesDates.Key(ImageParsing.BaseName(m.Name)) == name);
+            }
+
             if (match == null)
             {
                 return false;
@@ -254,7 +267,8 @@ namespace PlayniteToolkit
 
                 var raw = System.IO.Path.Combine(temp, "download");
                 File.WriteAllBytes(raw, bytes);
-                FromFile(item, raw, site == ImageSite.Steam ? "Steam" : "SteamGridDB", temp);
+                var origin = site == ImageSite.Steam ? "Steam" : "SteamGridDB";
+                FromFile(item, raw, shortened ? origin + ", matched as " + match.Name : origin, temp);
                 return true;
             }
 
@@ -397,6 +411,16 @@ namespace PlayniteToolkit
             }
 
             content.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+
+            // Cancel, Esc and the X all come through here: don't lose a long review to one click
+            window.Closing += (s, e) =>
+            {
+                if (window.DialogResult != true && api.Dialogs.ShowMessage("Close without saving? Your choices in this review will be lost.",
+                    Title, MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+                {
+                    e.Cancel = true;
+                }
+            };
 
             window.Title = "Review " + found.Count + " image(s)";
             window.Content = content;
