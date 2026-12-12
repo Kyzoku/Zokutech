@@ -2,7 +2,7 @@
 
 Kryzalin's add-ons and theme for [Playnite](https://playnite.link/).
 
-**Latest release:** [playnite-toolkit-v3.9](https://github.com/Kyzoku/Zokutech/releases/tag/playnite-toolkit-v3.9) (Playnite Toolkit 3.9). Screenshot Gallery 1.3.1 and the Helium Tweaked themes 1.71.5.30 are in [playnite-2026.11.29](https://github.com/Kyzoku/Zokutech/releases/tag/playnite-2026.11.29). All releases: [Releases page](https://github.com/Kyzoku/Zokutech/releases).
+**Latest release:** [playnite-toolkit-v4.0](https://github.com/Kyzoku/Zokutech/releases/tag/playnite-toolkit-v4.0) (Playnite Toolkit 4.0). Screenshot Gallery 1.3.1 and the Helium Tweaked themes 1.71.5.30 are in [playnite-2026.11.29](https://github.com/Kyzoku/Zokutech/releases/tag/playnite-2026.11.29). All releases: [Releases page](https://github.com/Kyzoku/Zokutech/releases).
 
 ## Installing
 

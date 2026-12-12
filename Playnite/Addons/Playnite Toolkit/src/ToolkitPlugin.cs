@@ -80,31 +80,36 @@ namespace PlayniteToolkit
             owned.SyncOnExit();
         }
 
+        /// <summary>The "Open Toolkit" button in Playnite's top bar.</summary>
+        public override IEnumerable<TopPanelItem> GetTopPanelItems()
+        {
+            // a toolbox drawn here, so it needs no picture file or icon font
+            var icon = new System.Windows.Shapes.Path
+            {
+                Data = System.Windows.Media.Geometry.Parse("F0 M6,2 H14 V6 H19 V10 H1 V6 H6 Z M8,4 V6 H12 V4 Z M1,11.5 H19 V18 H1 Z"),
+                Stretch = System.Windows.Media.Stretch.Uniform,
+                Width = 20,
+                Height = 18,
+                Opacity = 0.65
+            };
+            icon.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "TextBrush");
+            yield return new TopPanelItem { Title = "Open Toolkit", Icon = icon, Activated = () => Run(OpenToolkit) };
+        }
+
         public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
         {
-            yield return new GameMenuItem
-            {
-                MenuSection = Title,
-                Description = "Export for another Playnite...",
-                Action = a => Run(() => games.Export(a.Games))
-            };
-            yield return new GameMenuItem
-            {
-                MenuSection = Title,
-                Description = "Export for Claude...",
-                Action = a => Run(() => claude.ExportSelected(a.Games))
-            };
+            var images = Title + "|Images"; // "|" makes a submenu
             if (args.Games.Count == 1)
             {
                 yield return new GameMenuItem
                 {
-                    MenuSection = Title,
+                    MenuSection = images,
                     Description = "Set image...",
                     Action = a => Run(() => borders.SetImage(a.Games[0]))
                 };
                 yield return new GameMenuItem
                 {
-                    MenuSection = Title,
+                    MenuSection = images,
                     Description = "Copy images to other copies...",
                     Action = a => Run(() => borders.CopyImages(a.Games[0]))
                 };
@@ -112,34 +117,56 @@ namespace PlayniteToolkit
 
             yield return new GameMenuItem
             {
-                MenuSection = Title,
+                MenuSection = images,
                 Description = "Add or fix image borders...",
                 Action = a => Run(() => borders.FixCurrent(a.Games))
+            };
+            yield return new GameMenuItem
+            {
+                MenuSection = Title,
+                Description = "Export for Claude...",
+                Action = a => Run(() => claude.ExportSelected(a.Games))
+            };
+            yield return new GameMenuItem
+            {
+                MenuSection = Title,
+                Description = "Export for another Playnite...",
+                Action = a => Run(() => games.Export(a.Games))
             };
         }
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
         {
             var section = "@" + Title; // a leading @ puts it under the Extensions menu
-            yield return new MainMenuItem { MenuSection = section, Description = "Import game(s)...", Action = a => Run(games.Import) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Pack theme & settings...", Action = a => Run(pack.Pack) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Unpack theme & settings...", Action = a => Run(pack.Unpack) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Clean up leftover extension data...", Action = a => Run(pack.CleanUpExtensionData) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Restore extension data from a backup...", Action = a => Run(pack.RestoreExtensionData) };
-            yield return new MainMenuItem { MenuSection = section, Description = "-" };
-            yield return new MainMenuItem { MenuSection = section, Description = "Check release dates and series...", Action = a => Run(check.Show) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Export unfinished games for Claude...", Action = a => Run(claude.ExportUnfinished) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Apply edits from Claude...", Action = a => Run(claude.Apply) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Undo last Claude edits", Action = a => Run(claude.Undo) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Choose Claude exchange folder...", Action = a => Run(claude.ChooseFolder) };
-            yield return new MainMenuItem { MenuSection = section, Description = "-" };
-            yield return new MainMenuItem { MenuSection = section, Description = "Window icon & name...", Action = a => Run(identity.Choose) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Image sources setup...", Action = a => Run(sources.Setup) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Reset window icon & name", Action = a => Run(identity.Reset) };
-            yield return new MainMenuItem { MenuSection = section, Description = "-" };
-            yield return new MainMenuItem { MenuSection = section, Description = "Update owned games list now", Action = a => Run(owned.UpdateNow) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Owned games upload setup...", Action = a => Run(owned.Setup) };
-            yield return new MainMenuItem { MenuSection = section, Description = "Games with no Steam match...", Action = a => Run(owned.ShowUnmatched) };
+            yield return new MainMenuItem { MenuSection = section, Description = "Open Toolkit...", Action = a => Run(OpenToolkit) };
+        }
+
+        private void OpenToolkit()
+        {
+            const string transfer = "Transfer & cleanup";
+            const string edits = "Claude edits";
+            const string list = "Owned games";
+            const string library = "Library check";
+            const string setup = "Setup";
+            ToolkitWindow.Show(PlayniteApi, new[]
+            {
+                new ToolEntry(transfer, "Import game(s)...", "Adds games exported from another Playnite.", games.Import),
+                new ToolEntry(transfer, "Pack theme & settings...", "Saves your theme, layout and settings, plus any add-ons and add-on data you tick, to one file for another Playnite.", pack.Pack),
+                new ToolEntry(transfer, "Unpack theme & settings...", "Installs a packed file here. Matching items are replaced; the current ones are backed up first.", pack.Unpack),
+                new ToolEntry(transfer, "Clean up leftover extension data...", "Finds data folders that no installed add-on uses. The ones you tick go to the Recycle Bin.", pack.CleanUpExtensionData),
+                new ToolEntry(transfer, "Restore extension data...", "Puts folders back from a backup made by the cleanup.", pack.RestoreExtensionData),
+                new ToolEntry(edits, "Export unfinished games...", "Saves the next games that aren't finished to a file for Claude to work on. Changes nothing.", claude.ExportUnfinished),
+                new ToolEntry(edits, "Apply edits from Claude...", "Shows old and new values from Claude's file, then changes only what you leave ticked.", claude.Apply),
+                new ToolEntry(edits, "Undo last Claude edits", "Puts back the values from before the last Apply.", claude.Undo),
+                new ToolEntry(list, "Update owned games list now", "Uploads your owned games list to GitHub for the SteamGifts script.", owned.UpdateNow),
+                new ToolEntry(list, "Games with no Steam match...", "Lists owned games that couldn't be matched to a Steam entry.", owned.ShowUnmatched),
+                new ToolEntry(library, "Check release dates and series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show),
+                new ToolEntry(setup, "Image sources...", "Keys for SteamGridDB and IGDB, used when getting images. Steam needs none.", sources.Setup),
+                new ToolEntry(setup, "Owned games upload...", "The GitHub token and which stores go on the owned games list.", owned.Setup),
+                new ToolEntry(setup, "Change export folder for Claude...", "Where game exports for Claude are saved. Pick a folder your Playnite Edits project can reach, outside your GitHub folder.", claude.ChooseFolder),
+                new ToolEntry(setup, "Window icon & name...", "Gives this Playnite's window its own icon and name, to tell it apart from another one.", identity.Choose),
+                new ToolEntry(setup, "Reset window icon & name", "Goes back to Playnite's own icon and name after a restart.", identity.Reset)
+            });
         }
 
         private void Run(Action action)

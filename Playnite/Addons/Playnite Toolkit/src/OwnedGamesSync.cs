@@ -182,10 +182,47 @@ namespace PlayniteToolkit
                 return;
             }
 
-            api.Dialogs.ShowSelectableString(
-                "Games with no exact Steam match (their Playnite name is still in the list).\n" +
-                "To fix one, add its Steam store page to the game's Links, then update again.",
-                ToolkitPlugin.Title, Util.ReadText(UnmatchedFile));
+            // our own window: Playnite's message box grows off the screen with a long list
+            var panel = new System.Windows.Controls.DockPanel { Margin = new System.Windows.Thickness(16) };
+            var note = new System.Windows.Controls.TextBlock
+            {
+                Text = "Games with no exact Steam match (their Playnite name is still in the list).\n" +
+                    "To fix one, add its Steam store page to the game's Links, then update again.",
+                TextWrapping = System.Windows.TextWrapping.Wrap,
+                Margin = new System.Windows.Thickness(0, 0, 0, 10)
+            };
+            note.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextBrush");
+            System.Windows.Controls.DockPanel.SetDock(note, System.Windows.Controls.Dock.Top);
+            panel.Children.Add(note);
+
+            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            var close = new System.Windows.Controls.Button
+            {
+                Content = "Close",
+                IsCancel = true,
+                Padding = new System.Windows.Thickness(15, 5, 15, 5),
+                Margin = new System.Windows.Thickness(0, 12, 0, 0),
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Right
+            };
+            close.Click += delegate { window.Close(); };
+            System.Windows.Controls.DockPanel.SetDock(close, System.Windows.Controls.Dock.Bottom);
+            panel.Children.Add(close);
+
+            // fills the middle and scrolls; the text can be selected and copied
+            panel.Children.Add(new System.Windows.Controls.TextBox
+            {
+                Text = Util.ReadText(UnmatchedFile),
+                IsReadOnly = true,
+                VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto
+            });
+
+            window.Title = ToolkitPlugin.Title;
+            window.Content = panel;
+            window.Width = 600;
+            window.Height = 600;
+            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.WindowStartupLocation = System.Windows.WindowStartupLocation.CenterOwner;
+            window.ShowDialog();
         }
 
         // ================================================================ automatic runs
