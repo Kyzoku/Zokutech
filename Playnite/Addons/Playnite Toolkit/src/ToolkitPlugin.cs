@@ -12,6 +12,7 @@ namespace PlayniteToolkit
     ///  - move games, theme and settings to another Playnite (formerly Playnite Transfer)
     ///  - give this Playnite's window its own icon and name (formerly Window Identity)
     ///  - bulk metadata edits with Claude: export games, apply an edits file with preview + backup, undo
+    ///  - black borders for icons, covers and backgrounds, from a file or on what a game already has
     ///  - upload the owned games list to GitHub for the SteamGifts userscript
     ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
     /// </summary>
@@ -26,6 +27,7 @@ namespace PlayniteToolkit
         private readonly WindowIdentity identity;
         private readonly ClaudeEdits claude;
         private readonly OwnedGamesSync owned;
+        private readonly MediaBorders borders;
 
         public ToolkitPlugin(IPlayniteAPI api) : base(api)
         {
@@ -35,6 +37,7 @@ namespace PlayniteToolkit
             identity = new WindowIdentity(api, GetPluginUserDataPath());
             claude = new ClaudeEdits(api, GetPluginUserDataPath());
             owned = new OwnedGamesSync(api, GetPluginUserDataPath());
+            borders = new MediaBorders(api, GetPluginUserDataPath());
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -86,6 +89,22 @@ namespace PlayniteToolkit
                 MenuSection = Title,
                 Description = "Export for Claude...",
                 Action = a => Run(() => claude.ExportSelected(a.Games))
+            };
+            if (args.Games.Count == 1)
+            {
+                yield return new GameMenuItem
+                {
+                    MenuSection = Title,
+                    Description = "Set image from file...",
+                    Action = a => Run(() => borders.SetFromFile(a.Games[0]))
+                };
+            }
+
+            yield return new GameMenuItem
+            {
+                MenuSection = Title,
+                Description = "Add or fix image borders...",
+                Action = a => Run(() => borders.FixCurrent(a.Games))
             };
         }
 

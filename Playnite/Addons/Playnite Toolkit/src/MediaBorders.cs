@@ -1,0 +1,614 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using Playnite.SDK;
+using Playnite.SDK.Models;
+
+namespace PlayniteToolkit
+{
+    /// <summary>
+    /// Borders for icons (header images), covers and backgrounds:
+    /// set one from a picture file with crop and preview, or add / fix the border on what games already have.
+    /// </summary>
+    internal class MediaBorders
+    {
+        private const string Title = "Playnite Toolkit - Image borders";
+
+        private enum Kind
+        {
+            Icon,
+            Cover,
+            Background
+        }
+
+        private class Change
+        {
+            public Game Game;
+            public Kind Kind;
+            public BitmapSource Before;
+            public BitmapSource After;
+            public CheckBox Box;
+        }
+
+        private readonly IPlayniteAPI api;
+        private readonly string backupDir;
+
+        public MediaBorders(IPlayniteAPI api, string dataPath)
+        {
+            this.api = api;
+            backupDir = System.IO.Path.Combine(dataPath, "image-backups");
+        }
+
+        // ------------------------------------------------------------ one image from a file
+
+        private const string FileXaml = @"
+<Grid xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+      xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"" Width=""680"">
+    <StackPanel>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtGame"" FontSize=""16"" FontWeight=""Bold"" TextWrapping=""Wrap""/>
+        <StackPanel Orientation=""Horizontal"" Margin=""0,8,0,0"">
+            <RadioButton x:Name=""rdoIcon"" Content=""Icon (header)"" IsChecked=""True"" Margin=""0,0,14,0"" VerticalAlignment=""Center""/>
+            <RadioButton x:Name=""rdoCover"" Content=""Cover"" Margin=""0,0,14,0"" VerticalAlignment=""Center""/>
+            <RadioButton x:Name=""rdoBackground"" Content=""Background"" Margin=""0,0,20,0"" VerticalAlignment=""Center""/>
+            <Button x:Name=""btnFile"" Content=""Choose picture..."" Padding=""10,3""/>
+        </StackPanel>
+        <CheckBox x:Name=""chkBorder"" Content=""Add the border (untick for a picture that is already finished)"" IsChecked=""True"" Margin=""0,8,0,0""/>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFile"" Margin=""0,8,0,4"" TextWrapping=""Wrap"" Text=""No picture chosen yet.""/>
+        <Canvas x:Name=""cnvCrop"" Width=""680"" Height=""280"" Background=""#40000000"" ClipToBounds=""True""/>
+        <DockPanel Margin=""0,6,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Crop size"" VerticalAlignment=""Center"" Margin=""0,0,8,0""/>
+            <Slider x:Name=""sldSize"" Minimum=""0.1"" Maximum=""1"" Value=""1""/>
+        </DockPanel>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the box to move it. Preview:"" Margin=""0,8,0,4""/>
+        <Border Background=""#808080"" Height=""220"" Padding=""8"">
+            <Image x:Name=""imgPreview"" Stretch=""Uniform"" StretchDirection=""DownOnly""/>
+        </Border>
+        <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
+            <Button x:Name=""btnOk"" Content=""Save to game"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
+            <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
+        </StackPanel>
+    </StackPanel>
+</Grid>";
+
+        public void SetFromFile(Game game)
+        {
+            var kind = Kind.Icon;
+            string file = null;
+            BitmapSource source = null;
+            Pixels result = null;
+            var crop = new Rect();
+            var scale = 1.0;
+            var offset = new Point();
+            var dragging = false;
+            var last = new Point();
+            var box = new Rectangle
+            {
+                Stroke = Brushes.Yellow,
+                StrokeThickness = 2,
+                Fill = new SolidColorBrush(Color.FromArgb(30, 255, 255, 0)),
+                Cursor = Cursors.SizeAll
+            };
+
+            var content = Util.ShowXamlDialog(api, Title, FileXaml, root =>
+            {
+                var canvas = (Canvas)root.FindName("cnvCrop");
+                var slider = (Slider)root.FindName("sldSize");
+                var border = (CheckBox)root.FindName("chkBorder");
+                var preview = (Image)root.FindName("imgPreview");
+                var ok = (Button)root.FindName("btnOk");
+                var label = (TextBlock)root.FindName("txtFile");
+                ((TextBlock)root.FindName("txtGame")).Text = game.Name;
+
+                Action place = () =>
+                {
+                    box.Width = crop.Width * scale;
+                    box.Height = crop.Height * scale;
+                    Canvas.SetLeft(box, offset.X + crop.X * scale);
+                    Canvas.SetTop(box, offset.Y + crop.Y * scale);
+                };
+
+                Action render = () =>
+                {
+                    result = null;
+                    preview.Source = null;
+                    if (source != null && border.IsChecked == true)
+                    {
+                        var size = TargetSize(kind, (int)crop.Width);
+                        result = BorderPixels.Frame(Scale(source, crop, size.Item1, size.Item2), Radius(kind));
+                        preview.Source = ToBitmap(result);
+                    }
+                    else if (source != null)
+                    {
+                        preview.Source = source;
+                    }
+
+                    ok.IsEnabled = source != null;
+                };
+
+                // largest box of the right shape, then shrunk by the slider around the same center
+                Action<bool> resize = recenter =>
+                {
+                    if (source == null)
+                    {
+                        return;
+                    }
+
+                    var size = TargetSize(kind, 0);
+                    var aspect = size.Item1 / (double)size.Item2;
+                    var width = Math.Min(source.PixelWidth, source.PixelHeight * aspect) * slider.Value;
+                    var height = width / aspect;
+                    var centerX = recenter ? source.PixelWidth / 2.0 : crop.X + crop.Width / 2;
+                    var centerY = recenter ? source.PixelHeight / 2.0 : crop.Y + crop.Height / 2;
+                    crop = new Rect(
+                        Math.Max(0, Math.Min(source.PixelWidth - width, centerX - width / 2)),
+                        Math.Max(0, Math.Min(source.PixelHeight - height, centerY - height / 2)),
+                        width, height);
+                    place();
+                };
+
+                Action show = () =>
+                {
+                    canvas.Children.Clear();
+                    box.Visibility = border.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+                    slider.IsEnabled = border.IsChecked == true;
+                    if (source != null)
+                    {
+                        scale = Math.Min(canvas.Width / source.PixelWidth, canvas.Height / source.PixelHeight);
+                        offset = new Point((canvas.Width - source.PixelWidth * scale) / 2, (canvas.Height - source.PixelHeight * scale) / 2);
+                        var image = new Image
+                        {
+                            Source = source,
+                            Width = source.PixelWidth * scale,
+                            Height = source.PixelHeight * scale,
+                            Stretch = Stretch.Fill
+                        };
+                        Canvas.SetLeft(image, offset.X);
+                        Canvas.SetTop(image, offset.Y);
+                        canvas.Children.Add(image);
+                        canvas.Children.Add(box);
+                        slider.Value = 1;
+                        resize(true);
+                    }
+
+                    render();
+                };
+
+                ((Button)root.FindName("btnFile")).Click += delegate
+                {
+                    var chosen = api.Dialogs.SelectFile("Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.ico");
+                    if (string.IsNullOrEmpty(chosen))
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        source = Load(chosen);
+                        file = chosen;
+                        label.Text = System.IO.Path.GetFileName(chosen) + "  (" + source.PixelWidth + " x " + source.PixelHeight + ")";
+                        show();
+                    }
+                    catch (Exception ex)
+                    {
+                        api.Dialogs.ShowErrorMessage("Windows couldn't read that picture. Save it as PNG or JPG and try again.\n\n" + ex.Message, Title);
+                    }
+                };
+
+                Action<string, Kind> pick = (name, value) => ((RadioButton)root.FindName(name)).Checked += delegate
+                {
+                    kind = value;
+                    show();
+                };
+                pick("rdoIcon", Kind.Icon);
+                pick("rdoCover", Kind.Cover);
+                pick("rdoBackground", Kind.Background);
+                border.Click += delegate { show(); };
+
+                slider.ValueChanged += delegate
+                {
+                    resize(false);
+                    if (!dragging)
+                    {
+                        render();
+                    }
+                };
+
+                box.MouseLeftButtonDown += (s, e) =>
+                {
+                    dragging = true;
+                    last = e.GetPosition(canvas);
+                    box.CaptureMouse();
+                };
+                box.MouseMove += (s, e) =>
+                {
+                    if (!dragging || source == null)
+                    {
+                        return;
+                    }
+
+                    var now = e.GetPosition(canvas);
+                    crop.X = Math.Max(0, Math.Min(source.PixelWidth - crop.Width, crop.X + (now.X - last.X) / scale));
+                    crop.Y = Math.Max(0, Math.Min(source.PixelHeight - crop.Height, crop.Y + (now.Y - last.Y) / scale));
+                    last = now;
+                    place();
+                };
+                box.MouseLeftButtonUp += delegate
+                {
+                    dragging = false;
+                    box.ReleaseMouseCapture();
+                    render();
+                };
+            });
+
+            if (content == null || source == null)
+            {
+                return;
+            }
+
+            var finished = ((CheckBox)content.FindName("chkBorder")).IsChecked != true;
+            if (!finished && result == null)
+            {
+                return;
+            }
+
+            var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss");
+            Save(game, kind, finished ? null : result, finished ? file : null, stamp);
+            api.Dialogs.ShowMessage(kind + " saved for " + game.Name + ".", Title);
+        }
+
+        // ------------------------------------------------------------ what games already have
+
+        private const string BatchXaml = @"
+<DockPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+           xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"">
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" DockPanel.Dock=""Top"" Text=""Left: now. Right: after. Untick anything you don't want changed."" Margin=""0,0,0,8""/>
+    <StackPanel DockPanel.Dock=""Bottom"" Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
+        <Button x:Name=""btnOk"" Content=""Apply"" Padding=""15,5"" Margin=""0,0,10,0""/>
+        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
+    </StackPanel>
+    <ScrollViewer VerticalScrollBarVisibility=""Auto"" Background=""#40000000"">
+        <StackPanel x:Name=""pnlRows"" Margin=""8""/>
+    </ScrollViewer>
+</DockPanel>";
+
+        public void FixCurrent(List<Game> games)
+        {
+            var changes = new List<Change>();
+            
+            var done = 0;
+            var skipped = new List<string>();
+
+            api.Dialogs.ActivateGlobalProgress(progress =>
+            {
+                progress.ProgressMaxValue = games.Count;
+                foreach (var game in games)
+                {
+                    if (progress.CancelToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
+                    progress.Text = "Checking " + game.Name;
+                    foreach (Kind kind in Enum.GetValues(typeof(Kind)))
+                    {
+                        var path = FilePath(Current(game, kind));
+                        if (path == null)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            string problem;
+                            var result = Build(path, kind, out problem);
+                            if (result != null)
+                            {
+                                changes.Add(new Change { Game = game, Kind = kind, Before = Small(Load(path)), After = Small(ToBitmap(result)) });
+                            }
+                            else if (problem == null)
+                            {
+                                done++;
+                            }
+                            else
+                            {
+                                skipped.Add(game.Name + " - " + kind + " " + problem);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            skipped.Add(game.Name + " - " + kind + ": " + ex.Message);
+                        }
+                    }
+
+                    progress.CurrentProgressValue++;
+                }
+            }, new GlobalProgressOptions("Checking images...", true) { IsIndeterminate = false });
+
+            var summary = done + " already correct.";
+            if (skipped.Count > 0)
+            {
+                summary += "\n\nSkipped (use Set image from file):\n" + string.Join("\n", skipped.Take(15).ToArray());
+                if (skipped.Count > 15)
+                {
+                    summary += "\n...and " + (skipped.Count - 15) + " more.";
+                }
+            }
+
+            if (changes.Count == 0)
+            {
+                api.Dialogs.ShowMessage("Nothing to change. " + summary, Title);
+                return;
+            }
+
+            if (!ShowBatch(changes))
+            {
+                return;
+            }
+
+            var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss");
+            var count = 0;
+            using (api.Database.BufferedUpdate())
+            {
+                foreach (var change in changes.Where(c => c.Box.IsChecked == true))
+                {
+                    var path = FilePath(Current(change.Game, change.Kind));
+                    string problem;
+                    var result = path == null ? null : Build(path, change.Kind, out problem);
+                    if (result != null)
+                    {
+                        Save(change.Game, change.Kind, result, null, stamp);
+                        count++;
+                    }
+                }
+            }
+
+            api.Dialogs.ShowMessage(count + " image(s) changed, " + summary + "\n\nThe old pictures are in:\n" + backupDir, Title);
+        }
+
+        /// <summary>
+        /// The bordered or repaired version of a game's picture. null with no problem = already correct;
+        /// null with a problem = can't be done without cropping.
+        /// </summary>
+        private static Pixels Build(string path, Kind kind, out string problem)
+        {
+            problem = null;
+            var source = Load(path);
+            var size = TargetSize(kind, source.PixelWidth);
+            var exact = source.PixelWidth == size.Item1 && source.PixelHeight == size.Item2;
+            var state = exact ? BorderPixels.Inspect(ToPixels(source), kind == Kind.Icon) : BorderState.Plain;
+            if (state == BorderState.Done)
+            {
+                return null;
+            }
+
+            if (state == BorderState.OldCorners)
+            {
+                return BorderPixels.RepairCorners(ToPixels(source));
+            }
+
+            var shape = (source.PixelWidth / (double)source.PixelHeight) / (size.Item1 / (double)size.Item2);
+            if (Math.Abs(shape - 1) > 0.03)
+            {
+                problem = "is " + source.PixelWidth + " x " + source.PixelHeight + " (needs cropping)";
+                return null;
+            }
+
+            var whole = new Rect(0, 0, source.PixelWidth, source.PixelHeight);
+            return BorderPixels.Frame(Scale(source, whole, size.Item1, size.Item2), Radius(kind));
+        }
+
+        private static BitmapSource Small(BitmapSource source)
+        {
+            var factor = Math.Min(1.0, Math.Min(320.0 / source.PixelWidth, 160.0 / source.PixelHeight));
+            var small = new CachedBitmap(new TransformedBitmap(source, new ScaleTransform(factor, factor)),
+                BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            small.Freeze();
+            return small;
+        }
+
+        private bool ShowBatch(List<Change> changes)
+        {
+            var content = (FrameworkElement)XamlReader.Parse(BatchXaml);
+            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            window.Title = Title;
+            window.Content = content;
+            window.Width = 760;
+            window.Height = 700;
+            window.ResizeMode = ResizeMode.CanResize;
+            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+            var rows = (StackPanel)content.FindName("pnlRows");
+            foreach (var change in changes)
+            {
+                change.Box = new CheckBox
+                {
+                    IsChecked = true,
+                    Content = change.Game.Name + " - " + change.Kind,
+                    Margin = new Thickness(0, 8, 0, 4)
+                };
+                change.Box.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+                rows.Children.Add(change.Box);
+
+                var pair = new StackPanel { Orientation = Orientation.Horizontal };
+                pair.Children.Add(Thumb(change.Before));
+                pair.Children.Add(Thumb(change.After));
+                rows.Children.Add(pair);
+            }
+
+            ((Button)content.FindName("btnOk")).Click += delegate { window.DialogResult = true; };
+            return window.ShowDialog() == true;
+        }
+
+        private static Image Thumb(BitmapSource source)
+        {
+            return new Image { Source = source, Width = 320, Height = 160, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 16, 0) };
+        }
+
+        // ------------------------------------------------------------ helpers
+
+        private static double Radius(Kind kind)
+        {
+            return kind == Kind.Icon ? BorderPixels.IconRadius : 0;
+        }
+
+        private static Tuple<int, int> TargetSize(Kind kind, int sourceWidth)
+        {
+            if (kind == Kind.Cover)
+            {
+                return Tuple.Create(600, 900);
+            }
+
+            if (kind == Kind.Background)
+            {
+                return Tuple.Create(1920, 620);
+            }
+
+            // headers stay big when there is enough picture for it
+            return sourceWidth >= 920 ? Tuple.Create(920, 430) : Tuple.Create(460, 215);
+        }
+
+        private static string Current(Game game, Kind kind)
+        {
+            return kind == Kind.Icon ? game.Icon : (kind == Kind.Cover ? game.CoverImage : game.BackgroundImage);
+        }
+
+        /// <summary>The file behind a game's image, or null for none or a web address.</summary>
+        private string FilePath(string value)
+        {
+            if (string.IsNullOrEmpty(value) || Util.IsUrl(value))
+            {
+                return null;
+            }
+
+            var path = System.IO.Path.IsPathRooted(value) ? value : api.Database.GetFullFilePath(value);
+            return File.Exists(path) ? path : null;
+        }
+
+        private static BitmapSource Load(string path)
+        {
+            using (var stream = File.OpenRead(path))
+            {
+                var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                // .ico files hold several sizes; take the biggest
+                BitmapSource frame = decoder.Frames.OrderByDescending(f => f.PixelWidth).First();
+                var converted = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+                converted.Freeze();
+                return converted;
+            }
+        }
+
+        private static Pixels ToPixels(BitmapSource source)
+        {
+            var bgra = source.Format == PixelFormats.Bgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+            var pixels = new Pixels(bgra.PixelWidth, bgra.PixelHeight);
+            bgra.CopyPixels(pixels.Data, pixels.Width * 4, 0);
+            return pixels;
+        }
+
+        private static BitmapSource ToBitmap(Pixels p)
+        {
+            var bitmap = BitmapSource.Create(p.Width, p.Height, 96, 96, PixelFormats.Bgra32, null, p.Data, p.Width * 4);
+            bitmap.Freeze();
+            return bitmap;
+        }
+
+        /// <summary>Cuts "crop" out of the picture and resizes it to width x height.</summary>
+        private static Pixels Scale(BitmapSource source, Rect crop, int width, int height)
+        {
+            var x = Math.Max(0, (int)Math.Round(crop.X));
+            var y = Math.Max(0, (int)Math.Round(crop.Y));
+            var w = Math.Max(1, Math.Min(source.PixelWidth - x, (int)Math.Round(crop.Width)));
+            var h = Math.Max(1, Math.Min(source.PixelHeight - y, (int)Math.Round(crop.Height)));
+            var part = new CroppedBitmap(source, new Int32Rect(x, y, w, h));
+
+            // The art fills the space inside the border, so nothing is covered by it.
+            var inside = new Rect(BorderPixels.Border, BorderPixels.Border, width - 2 * BorderPixels.Border, height - 2 * BorderPixels.Border);
+            var group = new DrawingGroup();
+            RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.HighQuality);
+            group.Children.Add(new ImageDrawing(part, inside));
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.DrawDrawing(group);
+            }
+
+            var target = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            target.Render(visual);
+            return ToPixels(target);
+        }
+
+        /// <summary>Puts a new picture on a game, keeping a copy of the old one.</summary>
+        private void Save(Game game, Kind kind, Pixels picture, string readyFile, string stamp)
+        {
+            var current = api.Database.Games.Get(game.Id);
+            if (current == null)
+            {
+                return;
+            }
+
+            var old = Current(current, kind);
+            var oldPath = FilePath(old);
+            if (oldPath != null)
+            {
+                var folder = System.IO.Path.Combine(backupDir, stamp);
+                Directory.CreateDirectory(folder);
+                File.Copy(oldPath, Util.FreePath(folder, Util.SafeFileName(current.Name) + " - " + kind, System.IO.Path.GetExtension(oldPath)));
+            }
+
+            var temp = Util.NewTempDir();
+            try
+            {
+                var path = readyFile;
+                if (path == null)
+                {
+                    // icons need see-through corners (PNG); covers and backgrounds are much smaller as JPG
+                    BitmapEncoder encoder = kind == Kind.Icon
+                        ? (BitmapEncoder)new PngBitmapEncoder()
+                        : new JpegBitmapEncoder { QualityLevel = 95 };
+                    path = System.IO.Path.Combine(temp, kind.ToString().ToLowerInvariant() + (kind == Kind.Icon ? ".png" : ".jpg"));
+                    encoder.Frames.Add(BitmapFrame.Create(ToBitmap(picture)));
+                    using (var stream = File.Create(path))
+                    {
+                        encoder.Save(stream);
+                    }
+                }
+
+                var id = api.Database.AddFile(path, current.Id);
+                if (kind == Kind.Icon)
+                {
+                    current.Icon = id;
+                }
+                else if (kind == Kind.Cover)
+                {
+                    current.CoverImage = id;
+                }
+                else
+                {
+                    current.BackgroundImage = id;
+                }
+
+                current.Modified = DateTime.Now;
+                api.Database.Games.Update(current);
+
+                if (oldPath != null && !System.IO.Path.IsPathRooted(old) &&
+                    old != current.Icon && old != current.CoverImage && old != current.BackgroundImage)
+                {
+                    api.Database.RemoveFile(old);
+                }
+            }
+            finally
+            {
+                Util.DeleteDir(temp);
+            }
+        }
+    }
+}
