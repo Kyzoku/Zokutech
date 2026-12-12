@@ -18,8 +18,9 @@ namespace PlayniteToolkit
     /// Borders for icons (header images), covers and backgrounds:
     /// set one from Steam, SteamGridDB, IGDB or a file with crop and preview, or add / fix the border on what games already have.
     /// </summary>
-    internal class MediaBorders
+    internal partial class MediaBorders
     {
+        private readonly string dataPath;
         private const string Title = "Playnite Toolkit - Image borders";
 
         /// <summary>What has been chosen for one image type while the window is open.</summary>
@@ -51,6 +52,7 @@ namespace PlayniteToolkit
             this.sources = sources;
             this.api = api;
             backupDir = System.IO.Path.Combine(dataPath, "image-backups");
+            this.dataPath = dataPath;
         }
 
         // ------------------------------------------------------------ one image from a site or a file

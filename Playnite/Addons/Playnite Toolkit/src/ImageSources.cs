@@ -222,7 +222,7 @@ namespace PlayniteToolkit
             }
         }
 
-        private static string SteamId(Game game)
+        internal static string SteamId(Game game)
         {
             if (game.PluginId == SteamLibrary)
             {

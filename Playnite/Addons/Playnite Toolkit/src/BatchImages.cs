@@ -1,0 +1,449 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using Playnite.SDK;
+using Playnite.SDK.Models;
+
+namespace PlayniteToolkit
+{
+    /// <summary>"Get images for selected games": picks pictures for many games, then one review before saving.</summary>
+    internal partial class MediaBorders
+    {
+        private const int PerRun = 100; // games shown in one review
+
+        private class Proposal
+        {
+            public Game Game;
+            public ImageKind Kind;
+            public BitmapSource Before;
+            public BitmapSource After;
+            public string File;   // the finished picture, null if nothing was found
+            public string Origin; // "Steam", "border added", ...
+            public CheckBox Box;
+        }
+
+        private static string KindName(ImageKind kind)
+        {
+            return kind == ImageKind.Icon ? "Header" : kind.ToString();
+        }
+
+        private static TextBlock Line(string text)
+        {
+            var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            return label;
+        }
+
+        public void GetImages(List<Game> games)
+        {
+            var panel = new StackPanel { Margin = new Thickness(16), Width = 440 };
+            Func<string, bool, CheckBox> tick = (text, on) =>
+            {
+                var box = new CheckBox { Content = Line(text), IsChecked = on, Margin = new Thickness(0, 3, 0, 3) };
+                panel.Children.Add(box);
+                return box;
+            };
+            panel.Children.Add(Line(games.Count + " game(s) selected. Images that already have your border are left alone."));
+            var kinds = new[] { ImageKind.Icon, ImageKind.Cover, ImageKind.Background };
+            var kindBoxes = kinds.Select(k => tick(KindName(k), k == ImageKind.Icon)).ToList();
+            var copiesBox = tick("Also give them to other copies with the same name", true);
+            var againBox = tick("Include games I skipped in an earlier review", false);
+            panel.Children.Add(Line("Pictures come from Steam, then SteamGridDB. Up to " + PerRun +
+                " games are reviewed at a time; run it again for the next ones."));
+            if (!Confirm("Get images", "Start", panel))
+            {
+                return;
+            }
+
+            var wanted = kinds.Where((k, i) => kindBoxes[i].IsChecked == true).ToList();
+            if (wanted.Count == 0)
+            {
+                return;
+            }
+
+            if (!sources.IsReady(ImageSite.SteamGridDb))
+            {
+                sources.Setup(); // cancel = Steam only
+            }
+
+            var giveCopies = copiesBox.IsChecked == true;
+            var skipFile = System.IO.Path.Combine(dataPath, "batch-skipped.txt");
+            var skipped = new HashSet<string>(File.Exists(skipFile) ? File.ReadAllLines(skipFile) : new string[0]);
+            var library = api.Database.Games.ToList().ToLookup(g => SeriesDates.Key(g.Name));
+            var temp = Util.NewTempDir();
+            try
+            {
+                var found = Collect(games, wanted, giveCopies, againBox.IsChecked == true, skipped, library, temp);
+                if (found.Count == 0)
+                {
+                    api.Dialogs.ShowMessage("Nothing to do: the selected images are finished, or were skipped before.", Title);
+                    return;
+                }
+
+                if (!Review(found, temp))
+                {
+                    return;
+                }
+
+                SaveReviewed(found, giveCopies, library, skipped);
+                File.WriteAllLines(skipFile, skipped.ToArray());
+            }
+            finally
+            {
+                Util.DeleteDir(temp);
+            }
+        }
+
+        // ------------------------------------------------------------ finding
+
+        private List<Proposal> Collect(List<Game> games, List<ImageKind> wanted, bool giveCopies, bool again,
+            HashSet<string> skipped, ILookup<string, Game> library, string temp)
+        {
+            var found = new List<Proposal>();
+            var seen = new HashSet<string>();
+            var useSgdb = sources.IsReady(ImageSite.SteamGridDb);
+            var errors = 0;
+            string lastError = null;
+
+            api.Dialogs.ActivateGlobalProgress(progress =>
+            {
+                progress.ProgressMaxValue = games.Count;
+                var shown = 0;
+                foreach (var game in games.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (progress.CancelToken.IsCancellationRequested || shown >= PerRun || errors >= 5)
+                    {
+                        break;
+                    }
+
+                    progress.CurrentProgressValue++;
+                    progress.Text = game.Name + "  (" + shown + " to review)";
+                    var before = found.Count;
+                    foreach (var kind in wanted)
+                    {
+                        // one row per name when the result is shared with the copies
+                        var name = SeriesDates.Key(game.Name);
+                        if ((!again && skipped.Contains(game.Id + " " + kind)) || Finished(game, kind)
+                            || (giveCopies && !seen.Add(name + "|" + kind)))
+                        {
+                            continue;
+                        }
+
+                        var item = new Proposal { Game = game, Kind = kind };
+                        var path = FilePath(Current(game, kind));
+                        try
+                        {
+                            if (path != null)
+                            {
+                                item.Before = Small(Load(path));
+                                string problem;
+                                var framed = Build(path, kind, out problem);
+                                if (framed != null)
+                                {
+                                    Keep(item, framed, "border added", temp);
+                                }
+                            }
+                        }
+                        catch (Exception)
+                        {
+                            // unreadable picture: get a new one
+                        }
+
+                        if (item.File == null && giveCopies)
+                        {
+                            var copy = library[name].FirstOrDefault(g => g.Id != game.Id && Finished(g, kind));
+                            if (copy != null)
+                            {
+                                item.File = FilePath(Current(copy, kind));
+                                item.After = Small(Load(item.File));
+                                item.Origin = "from your " + SourceName(copy) + " copy";
+                            }
+                        }
+
+                        if (item.File == null)
+                        {
+                            try
+                            {
+                                if (!Fetch(item, ImageSite.Steam, temp) && useSgdb)
+                                {
+                                    Fetch(item, ImageSite.SteamGridDb, temp);
+                                }
+
+                                errors = 0;
+                            }
+                            catch (Exception ex)
+                            {
+                                // a site problem, not a missing picture: leave it for the next run
+                                errors++;
+                                lastError = ex.Message;
+                                continue;
+                            }
+                        }
+
+                        found.Add(item);
+                    }
+
+                    if (found.Count > before)
+                    {
+                        shown++;
+                    }
+                }
+            }, new GlobalProgressOptions("Getting images...", true) { IsIndeterminate = false });
+
+            if (lastError != null)
+            {
+                api.Dialogs.ShowMessage("Some games couldn't be looked up and are left for next time.\n\n" + lastError, Title);
+            }
+
+            return found;
+        }
+
+        /// <summary>True if the game's picture already has the right size and border.</summary>
+        private bool Finished(Game game, ImageKind kind)
+        {
+            var path = FilePath(Current(game, kind));
+            if (path == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                string problem;
+                return Build(path, kind, out problem) == null && problem == null;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>The site's top picture for the game of exactly this name; false if it has none.</summary>
+        private bool Fetch(Proposal item, ImageSite site, string temp)
+        {
+            var game = item.Game;
+            var matches = Task.Run(() => sources.Search(site, game, game.Name, item.Kind)).GetAwaiter().GetResult();
+            var name = SeriesDates.Key(game.Name);
+            var match = matches.Count > 0 && ImageSources.SteamId(game) != null
+                ? matches[0]
+                : matches.FirstOrDefault(m => SeriesDates.Key(Regex.Replace(m.Name ?? string.Empty, @" \(\d{4}\)$", string.Empty)) == name);
+            if (match == null)
+            {
+                return false;
+            }
+
+            var images = Task.Run(() => sources.Images(site, match, item.Kind)).GetAwaiter().GetResult();
+            foreach (var image in images.Take(3))
+            {
+                var bytes = Task.Run(() => ImageSources.Download(image.Full)).GetAwaiter().GetResult();
+                if (bytes == null && image.Fallback != null)
+                {
+                    bytes = Task.Run(() => ImageSources.Download(image.Fallback)).GetAwaiter().GetResult();
+                }
+
+                if (bytes == null)
+                {
+                    continue;
+                }
+
+                var raw = System.IO.Path.Combine(temp, "download");
+                File.WriteAllBytes(raw, bytes);
+                FromFile(item, raw, site == ImageSite.Steam ? "Steam" : "SteamGridDB", temp);
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Crops the middle of a picture to shape and adds the border.</summary>
+        private void FromFile(Proposal item, string path, string origin, string temp)
+        {
+            var source = Load(path);
+            var size = TargetSize(item.Kind);
+            var aspect = size.Item1 / (double)size.Item2;
+            var width = Math.Min(source.PixelWidth, source.PixelHeight * aspect);
+            var height = width / aspect;
+            var crop = new Rect((source.PixelWidth - width) / 2, (source.PixelHeight - height) / 2, width, height);
+            Keep(item, BorderPixels.Frame(Scale(source, crop, size.Item1, size.Item2), Radius(item.Kind)), origin, temp);
+        }
+
+        private static void Keep(Proposal item, Pixels picture, string origin, string temp)
+        {
+            var icon = item.Kind == ImageKind.Icon;
+            var path = System.IO.Path.Combine(temp, Guid.NewGuid().ToString("N") + (icon ? ".png" : ".jpg"));
+            BitmapEncoder encoder = icon ? (BitmapEncoder)new PngBitmapEncoder() : new JpegBitmapEncoder { QualityLevel = 95 };
+            var bitmap = ToBitmap(picture);
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var stream = File.Create(path))
+            {
+                encoder.Save(stream);
+            }
+
+            item.File = path;
+            item.After = Small(bitmap);
+            item.Origin = origin;
+        }
+
+        // ------------------------------------------------------------ review
+
+        private bool Confirm(string title, string okText, StackPanel panel)
+        {
+            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+            var ok = new Button { Content = okText, Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 10, 0) };
+            ok.Click += delegate { window.DialogResult = true; };
+            buttons.Children.Add(ok);
+            buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(15, 5, 15, 5) });
+            panel.Children.Add(buttons);
+            window.Title = title;
+            window.Content = panel;
+            window.SizeToContent = SizeToContent.WidthAndHeight;
+            window.ResizeMode = ResizeMode.NoResize;
+            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            return window.ShowDialog() == true;
+        }
+
+        private bool Review(List<Proposal> found, string temp)
+        {
+            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            var content = new DockPanel { Margin = new Thickness(16) };
+
+            var top = Line("Untick what you don't want, or choose a different picture. Left: now. Right: new. " +
+                "Games with nothing found are listed unticked.");
+            top.Margin = new Thickness(0, 0, 0, 8);
+            DockPanel.SetDock(top, Dock.Top);
+            content.Children.Add(top);
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+            var ok = new Button { Content = "Save ticked", Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 10, 0) };
+            var cancel = new Button { Content = "Cancel", Padding = new Thickness(15, 5, 15, 5) };
+            ok.Click += delegate { window.DialogResult = true; };
+            cancel.Click += delegate { window.Close(); };
+            buttons.Children.Add(ok);
+            buttons.Children.Add(cancel);
+            DockPanel.SetDock(buttons, Dock.Bottom);
+            content.Children.Add(buttons);
+
+            var rows = new StackPanel();
+            foreach (var one in found)
+            {
+                var item = one;
+                var title = Line(string.Empty);
+                Action describe = () => title.Text = item.Game.Name + " - " + KindName(item.Kind) + "  (" + (item.Origin ?? "nothing found") + ")";
+                describe();
+                item.Box = new CheckBox { Content = title, IsChecked = item.File != null, IsEnabled = item.File != null, Margin = new Thickness(0, 10, 0, 4) };
+                rows.Children.Add(item.Box);
+
+                var pictures = new StackPanel { Orientation = Orientation.Horizontal };
+                pictures.Children.Add(Thumb(item.Before));
+                var after = Thumb(item.After);
+                pictures.Children.Add(after);
+                rows.Children.Add(pictures);
+
+                var choose = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+                Action<string, Func<string>> add = (text, pick) =>
+                {
+                    var button = new Button { Content = text, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 0) };
+                    button.Click += delegate
+                    {
+                        try
+                        {
+                            var path = pick();
+                            if (string.IsNullOrEmpty(path))
+                            {
+                                return;
+                            }
+
+                            FromFile(item, path, text, temp);
+                            after.Source = item.After;
+                            item.Box.IsEnabled = true;
+                            item.Box.IsChecked = true;
+                            describe();
+                        }
+                        catch (Exception ex)
+                        {
+                            api.Dialogs.ShowErrorMessage("Couldn't use that picture.\n\n" + ex.Message, Title);
+                        }
+                    };
+                    choose.Children.Add(button);
+                };
+                Func<ImageSite, string> fromSite = site =>
+                {
+                    if (!sources.IsReady(site))
+                    {
+                        sources.Setup();
+                        if (!sources.IsReady(site))
+                        {
+                            return null;
+                        }
+                    }
+
+                    var folder = System.IO.Path.Combine(temp, "picked");
+                    Directory.CreateDirectory(folder);
+                    return ImagePicker.Pick(api, sources, site, item.Game, item.Kind, folder);
+                };
+                add("Steam", () => fromSite(ImageSite.Steam));
+                add("SteamGridDB", () => fromSite(ImageSite.SteamGridDb));
+                add("IGDB", () => fromSite(ImageSite.Igdb));
+                add("A file", () => api.Dialogs.SelectFile("Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif"));
+                rows.Children.Add(choose);
+            }
+
+            content.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+
+            window.Title = "Review " + found.Count + " image(s)";
+            window.Content = content;
+            window.Width = 760;
+            window.Height = 700;
+            window.ResizeMode = ResizeMode.CanResize;
+            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            return window.ShowDialog() == true;
+        }
+
+        private void SaveReviewed(List<Proposal> found, bool giveCopies, ILookup<string, Game> library, HashSet<string> skipped)
+        {
+            var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss");
+            var count = 0;
+            var listed = new HashSet<string>(found.Select(p => p.Game.Id + " " + p.Kind));
+            using (api.Database.BufferedUpdate())
+            {
+                foreach (var item in found)
+                {
+                    var key = item.Game.Id + " " + item.Kind;
+                    if (item.Box.IsChecked != true)
+                    {
+                        skipped.Add(key);
+                        continue;
+                    }
+
+                    skipped.Remove(key);
+                    Save(item.Game, item.Kind, null, item.File, stamp);
+                    count++;
+                    if (!giveCopies)
+                    {
+                        continue;
+                    }
+
+                    foreach (var copy in library[SeriesDates.Key(item.Game.Name)])
+                    {
+                        if (copy.Id != item.Game.Id && !listed.Contains(copy.Id + " " + item.Kind) && !Finished(copy, item.Kind))
+                        {
+                            Save(copy, item.Kind, null, item.File, stamp);
+                            count++;
+                        }
+                    }
+                }
+            }
+
+            api.Dialogs.ShowMessage(count + " image(s) saved." + (count > 0 ? "\n\nReplaced pictures are in:\n" + backupDir : ""), Title);
+        }
+    }
+}

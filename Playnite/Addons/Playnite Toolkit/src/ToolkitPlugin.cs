@@ -118,6 +118,12 @@ namespace PlayniteToolkit
             yield return new GameMenuItem
             {
                 MenuSection = images,
+                Description = "Get images for selected games...",
+                Action = a => Run(() => borders.GetImages(a.Games))
+            };
+            yield return new GameMenuItem
+            {
+                MenuSection = images,
                 Description = "Add or fix image borders...",
                 Action = a => Run(() => borders.FixCurrent(a.Games))
             };
