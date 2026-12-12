@@ -102,6 +102,12 @@ namespace PlayniteToolkit
                     Description = "Set image...",
                     Action = a => Run(() => borders.SetImage(a.Games[0]))
                 };
+                yield return new GameMenuItem
+                {
+                    MenuSection = Title,
+                    Description = "Copy images to other copies...",
+                    Action = a => Run(() => borders.CopyImages(a.Games[0]))
+                };
             }
 
             yield return new GameMenuItem

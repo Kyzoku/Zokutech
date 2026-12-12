@@ -30,7 +30,7 @@ namespace PlayniteToolkit
             return Regex.Split(text, @"[^\p{L}\p{Nd}]+").Where(w => w.Length > 0).ToList();
         }
 
-        private static string Key(string name)
+        internal static string Key(string name)
         {
             return string.Join(" ", Words(name).ToArray());
         }

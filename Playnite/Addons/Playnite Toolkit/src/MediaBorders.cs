@@ -447,6 +447,89 @@ namespace PlayniteToolkit
     </ScrollViewer>
 </DockPanel>";
 
+        /// <summary>Gives the other copies of a game (same name, e.g. from another store) its images.</summary>
+        public void CopyImages(Game source)
+        {
+            var name = SeriesDates.Key(source.Name);
+            var copies = api.Database.Games.Where(g => g.Id != source.Id && SeriesDates.Key(g.Name) == name).ToList();
+            if (copies.Count == 0)
+            {
+                api.Dialogs.ShowMessage("No other game has the same name as " + source.Name + ".", Title);
+                return;
+            }
+
+            var panel = new StackPanel { Margin = new Thickness(16), MinWidth = 360 };
+            Func<string, bool, CheckBox> tick = (text, enabled) =>
+            {
+                var label = new TextBlock { Text = text };
+                label.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                var box = new CheckBox { Content = label, IsChecked = enabled, IsEnabled = enabled, Margin = new Thickness(0, 3, 0, 3) };
+                panel.Children.Add(box);
+                return box;
+            };
+            Action<string> heading = text =>
+            {
+                var label = new TextBlock { Text = text, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) };
+                label.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                panel.Children.Add(label);
+            };
+
+            heading("Copy from " + source.Name + " (" + SourceName(source) + "):");
+            var kinds = new[] { ImageKind.Icon, ImageKind.Cover, ImageKind.Background };
+            var kindBoxes = kinds.Select(k => tick(k.ToString(), FilePath(Current(source, k)) != null)).ToList();
+            heading("To:");
+            var gameBoxes = copies.Select(g => tick(g.Name + " (" + SourceName(g) + ")", true)).ToList();
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
+            var ok = new Button { Content = "Copy", Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 10, 0) };
+            buttons.Children.Add(ok);
+            buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(15, 5, 15, 5) });
+            panel.Children.Add(buttons);
+
+            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
+            window.Title = "Copy images to other copies";
+            window.Content = panel;
+            window.SizeToContent = SizeToContent.WidthAndHeight;
+            window.ResizeMode = ResizeMode.NoResize;
+            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            ok.Click += delegate { window.DialogResult = true; };
+            if (window.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss");
+            var count = 0;
+            using (api.Database.BufferedUpdate())
+            {
+                for (var i = 0; i < copies.Count; i++)
+                {
+                    if (gameBoxes[i].IsChecked != true)
+                    {
+                        continue;
+                    }
+
+                    for (var k = 0; k < kinds.Length; k++)
+                    {
+                        var path = FilePath(Current(source, kinds[k]));
+                        if (kindBoxes[k].IsChecked == true && path != null)
+                        {
+                            Save(copies[i], kinds[k], null, path, stamp);
+                            count++;
+                        }
+                    }
+                }
+            }
+
+            api.Dialogs.ShowMessage(count + " image(s) copied." + (count > 0 ? "\n\nReplaced pictures are in:\n" + backupDir : ""), Title);
+        }
+
+        private static string SourceName(Game game)
+        {
+            return game.Source != null ? game.Source.Name : "no source";
+        }
+
         public void FixCurrent(List<Game> games)
         {
             var changes = new List<Change>();

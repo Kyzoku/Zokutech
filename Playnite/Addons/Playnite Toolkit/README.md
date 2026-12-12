@@ -21,6 +21,7 @@ Double-click `build.bat`. It uses the C# compiler that comes with Windows and lo
 - **Image borders** (black 2px inside the picture; icons/headers also get round corners):
   - *Set image…* (right-click one game): pick icon, cover or background, then get a picture from Steam, SteamGridDB, IGDB or a file. Move/size the crop box and check the preview. Each type keeps its own picture (marked ✓), and *Save all chosen* saves them together. Untick the border for a picture that is already finished.
   - *Build a header…* (in *Set image*, icon only): put a logo on a background for games with no header. Get each from a site or a file, drag to move, and size the logo and background with the sliders.
+  - *Copy images to other copies…* (right-click one game): gives its icon, cover and background to other games with the same name, such as the same game from another store.
   - *Image sources setup…* (Extensions menu): SteamGridDB API key, and optionally a Twitch client ID and secret for IGDB (if empty, the pair saved in Screenshot Gallery is used). Steam needs no key. Keys are encrypted for this Windows account.
   - *Add or fix image borders…* (right-click game(s)): adds the border to current images and redraws the corners of older bordered icons, with a before/after preview. Images of another shape are listed as skipped. A picture whose edges are already black counts as done.
   - Sizes: icon 460×215 (*Add or fix image borders* also shrinks older 920×430 ones), cover 600×900, background 1920×620. Replaced pictures are copied to the data folder's `image-backups\`.
