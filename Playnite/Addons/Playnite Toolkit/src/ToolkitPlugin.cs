@@ -13,6 +13,7 @@ namespace PlayniteToolkit
     ///  - give this Playnite's window its own icon and name (formerly Window Identity)
     ///  - bulk metadata edits with Claude: export games, apply an edits file with preview + backup, undo
     ///  - black borders for icons, covers and backgrounds, from Steam, SteamGridDB, IGDB or a file, or on what a game already has
+    ///  - mark Steam Guides links that lead to no guides, and recheck them each quarter
     ///  - upload the owned games list to GitHub for the SteamGifts userscript
     ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
     /// </summary>
@@ -30,6 +31,7 @@ namespace PlayniteToolkit
         private readonly MediaBorders borders;
         private readonly ImageSources sources;
         private readonly ConsistencyCheck check;
+        private readonly SteamGuides guides;
 
         public ToolkitPlugin(IPlayniteAPI api) : base(api)
         {
@@ -42,6 +44,7 @@ namespace PlayniteToolkit
             sources = new ImageSources(api, GetPluginUserDataPath());
             borders = new MediaBorders(api, GetPluginUserDataPath(), sources);
             check = new ConsistencyCheck(api, claude);
+            guides = new SteamGuides(api, GetPluginUserDataPath());
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -68,16 +71,31 @@ namespace PlayniteToolkit
 
             identity.Apply();
             owned.SyncInBackground();
+            CheckGuidesIfDue();
         }
 
         public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args)
         {
             owned.SyncInBackground();
+            CheckGuidesIfDue();
         }
 
         public override void OnApplicationStopped(OnApplicationStoppedEventArgs args)
         {
+            guides.Stop();
             owned.SyncOnExit();
+        }
+
+        private void CheckGuidesIfDue()
+        {
+            try
+            {
+                guides.RunIfDue();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Playnite Toolkit: couldn't start the Steam Guides check");
+            }
         }
 
         /// <summary>The "Open Toolkit" button in Playnite's top bar.</summary>
@@ -127,17 +145,34 @@ namespace PlayniteToolkit
                 Description = "Add or fix image borders...",
                 Action = a => Run(() => borders.FixCurrent(a.Games))
             };
+            var export = Title + "|Export";
+            var links = Title + "|Check Links";
             yield return new GameMenuItem
             {
-                MenuSection = Title,
+                MenuSection = export,
                 Description = "Export for Claude...",
                 Action = a => Run(() => claude.ExportSelected(a.Games))
             };
+
             yield return new GameMenuItem
             {
-                MenuSection = Title,
+                MenuSection = export,
                 Description = "Export for another Playnite...",
                 Action = a => Run(() => games.Export(a.Games))
+            };
+
+            yield return new GameMenuItem
+            {
+                MenuSection = links,
+                Description = "Check Steam Guides links",
+                Action = a => Run(() => guides.CheckSelected(a.Games))
+            };
+
+            yield return new GameMenuItem
+            {
+                MenuSection = links,
+                Description = "Add missing Steam Guides links...",
+                Action = a => Run(() => guides.AddToSelected(a.Games))
             };
         }
 
@@ -154,6 +189,7 @@ namespace PlayniteToolkit
             const string list = "Owned games";
             const string library = "Library check";
             const string setup = "Setup";
+            const string steam = "Steam Guides";
             ToolkitWindow.Show(PlayniteApi, new[]
             {
                 new ToolEntry(transfer, "Import game(s)...", "Adds games exported from another Playnite.", games.Import),
@@ -167,6 +203,10 @@ namespace PlayniteToolkit
                 new ToolEntry(list, "Update owned games list now", "Uploads your owned games list to GitHub for the SteamGifts script.", owned.UpdateNow),
                 new ToolEntry(list, "Games with no Steam match...", "Lists owned games that couldn't be matched to a Steam entry.", owned.ShowUnmatched),
                 new ToolEntry(library, "Check release dates and series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show),
+                new ToolEntry(steam, "Recheck missing guides", "Looks again at links marked (None) or (No English). This also runs by itself once a quarter.", guides.Recheck),
+                new ToolEntry(steam, "Check all guide links", "Names every Steam Guides link by what Steam has. Slow the first time; you can cancel and run it again to carry on.", guides.CheckAll),
+                new ToolEntry(steam, "Add missing guide links...", "Finds games with no Steam Guides link and shows what it would add. Nothing changes until you confirm.", guides.AddMissing),
+                new ToolEntry(steam, "Show last report", "What the last check changed and what it couldn't reach.", guides.ShowReport),
                 new ToolEntry(setup, "Image sources...", "Keys for SteamGridDB and IGDB, used when getting images. Steam needs none.", sources.Setup),
                 new ToolEntry(setup, "Owned games upload...", "The GitHub token and which stores go on the owned games list.", owned.Setup),
                 new ToolEntry(setup, "Change export folder for Claude...", "Where game exports for Claude are saved. Pick a folder your Playnite Edits project can reach, outside your GitHub folder.", claude.ChooseFolder),
