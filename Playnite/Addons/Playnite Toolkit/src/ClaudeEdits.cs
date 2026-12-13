@@ -921,6 +921,8 @@ namespace PlayniteToolkit
             Util.WriteText(LastBackupFile, backupPath);
 
             var errors = new List<string>();
+            var updated = new List<Guid>();
+
             api.Dialogs.ActivateGlobalProgress(progress =>
             {
                 using (api.Database.BufferedUpdate())
@@ -941,20 +943,9 @@ namespace PlayniteToolkit
                                 SetField(g, f.Field, f.NewValue);
                             }
 
-                            if (addReview)
-                            {
-                                var ids = g.CategoryIds == null ? new List<Guid>() : new List<Guid>(g.CategoryIds);
-                                var reviewId = Resolve(api.Database.Categories, new List<string> { ReviewCategory });
-                                if (reviewId != null && !ids.Contains(reviewId[0]))
-                                {
-                                    ids.Add(reviewId[0]);
-                                }
-
-                                g.CategoryIds = ids;
-                            }
-
                             g.Modified = DateTime.Now;
                             api.Database.Games.Update(g);
+                            updated.Add(g.Id);
                         }
                         catch (Exception ex)
                         {
@@ -965,7 +956,15 @@ namespace PlayniteToolkit
                 }
             }, new GlobalProgressOptions("Applying edits…", false));
 
-            var done = chosen.Count - errors.Count;
+            // The review category is added here, on the main window's thread and outside the
+            // bulk update, so Playnite notices an emptied category is in use again and shows it.
+            var missed = addReview ? AddReviewCategory(updated) : new List<string>();
+            foreach (var name in missed)
+            {
+                errors.Add(name + ": edited, but couldn't be added to the review category");
+            }
+
+            var done = chosen.Count - (errors.Count - missed.Count);
             var summary = "Updated " + done + (done == 1 ? " game." : " games.");
             if (addReview)
             {
@@ -979,6 +978,37 @@ namespace PlayniteToolkit
             }
 
             api.Dialogs.ShowMessage(summary, Title);
+        }
+
+        // Puts the edited games in the review category, one normal update per game.
+        // Returns the names of games that couldn't be added.
+        private List<string> AddReviewCategory(List<Guid> gameIds)
+        {
+            var failed = new List<string>();
+            var reviewId = Resolve(api.Database.Categories, new List<string> { ReviewCategory })[0];
+            foreach (var gameId in gameIds)
+            {
+                var g = api.Database.Games.Get(gameId);
+                if (g == null || (g.CategoryIds != null && g.CategoryIds.Contains(reviewId)))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var ids = g.CategoryIds == null ? new List<Guid>() : new List<Guid>(g.CategoryIds);
+                    ids.Add(reviewId);
+                    g.CategoryIds = ids;
+                    api.Database.Games.Update(g);
+                }
+                catch (Exception ex)
+                {
+                    logger.Error(ex, "Playnite Toolkit: couldn't add the review category to " + g.Name);
+                    failed.Add(g.Name);
+                }
+            }
+
+            return failed;
         }
 
         private void SetField(Game g, string field, JToken v)
