@@ -1,0 +1,260 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Windows.Controls;
+using Playnite.SDK;
+using Playnite.SDK.Models;
+
+namespace PlayniteToolkit
+{
+    /// <summary>
+    /// Keeps the age of software entries (categories containing "Apps (") up to date from the release date:
+    /// the numbered region ("00. Current" ... "24. Discontinued") and the ending of the platform name
+    /// ("PC Apps (Current)" ... "PC Apps (Discontinued)").
+    /// </summary>
+    internal class AppAges
+    {
+        private static readonly ILogger logger = LogManager.GetLogger();
+        private static readonly Regex PlatformName = new Regex(@"^(.*) \((Current|Possibly Discontinued|Probably Discontinued|Discontinued)\)$");
+        private static readonly Regex AgeRegion = new Regex(@"^\d\d\. ");
+
+        private class Change
+        {
+            public Game Game;
+            public string Line;
+            public List<Guid> Platforms; // null = leave as it is
+            public int? RegionMonths;    // null = leave as it is
+        }
+
+        private readonly IPlayniteAPI api;
+        private readonly string onFile; // exists once you've accepted the first preview
+
+        public AppAges(IPlayniteAPI api, string dataPath)
+        {
+            this.api = api;
+            onFile = Path.Combine(dataPath, "app-ages-on.txt");
+        }
+
+        /// <summary>Run at startup and after library updates. Does nothing until the first preview is accepted.</summary>
+        public void RunIfOn()
+        {
+            if (!File.Exists(onFile))
+            {
+                return;
+            }
+
+            var problems = new List<string>();
+            var changes = Find(problems);
+            if (changes.Count == 0)
+            {
+                return;
+            }
+
+            Apply(changes);
+            api.Notifications.Add(new NotificationMessage("toolkit-app-ages",
+                "Playnite Toolkit: updated the age of " + changes.Count + " app(s).", NotificationType.Info));
+        }
+
+        /// <summary>The button in the Toolkit window: shows what would change, then turns on the automatic run.</summary>
+        public void UpdateNow()
+        {
+            var problems = new List<string>();
+            var changes = Find(problems);
+            var lines = changes.Select(c => c.Line).ToList();
+            if (problems.Count > 0)
+            {
+                lines.Add(string.Empty);
+                lines.Add("Not changed:");
+                lines.AddRange(problems);
+            }
+
+            if (lines.Count == 0)
+            {
+                lines.Add("Every app is already up to date.");
+            }
+
+            const string xaml =
+                "<DockPanel xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+                "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Width='720' Height='480' Margin='12'>" +
+                "<StackPanel DockPanel.Dock='Bottom' Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,10,0,0'>" +
+                "<Button x:Name='btnOk' Content='Apply and keep up to date' Padding='14,5' Margin='0,0,8,0'/>" +
+                "<Button Content='Cancel' IsCancel='True' Padding='14,5'/></StackPanel>" +
+                "<TextBox x:Name='txt' IsReadOnly='True' VerticalScrollBarVisibility='Auto' TextWrapping='Wrap'/>" +
+                "</DockPanel>";
+
+            var result = Util.ShowXamlDialog(api, "App ages - " + changes.Count + " to update", xaml,
+                c => ((TextBox)c.FindName("txt")).Text = string.Join(Environment.NewLine, lines.ToArray()));
+            if (result == null)
+            {
+                return;
+            }
+
+            Apply(changes);
+            File.WriteAllText(onFile, "App ages update by themselves. Delete this file to stop that.");
+        }
+
+        private List<Change> Find(List<string> problems)
+        {
+            var changes = new List<Change>();
+            var today = DateTime.Today;
+            foreach (var game in api.Database.Games.ToList().OrderBy(g => g.Name))
+            {
+                if (game.Categories == null || !game.Categories.Any(c => c.Name != null && c.Name.Contains("Apps (")))
+                {
+                    continue;
+                }
+
+                if (!game.ReleaseDate.HasValue || !game.ReleaseDate.Value.Month.HasValue)
+                {
+                    problems.Add(game.Name + ": no release date with at least a month");
+                    continue;
+                }
+
+                var date = game.ReleaseDate.Value;
+                var months = Months(new DateTime(date.Year, date.Month.Value, date.Day ?? 1), today);
+                var change = new Change { Game = game };
+                var parts = new List<string>();
+
+                // platform: same beginning, new ending
+                var status = months < 6 ? "Current"
+                    : months < 12 ? "Possibly Discontinued"
+                    : months < 24 ? "Probably Discontinued" : "Discontinued";
+                var platforms = game.Platforms ?? new List<Platform>();
+                var ids = new List<Guid>();
+                var platformChanged = false;
+                foreach (var p in platforms)
+                {
+                    var id = p.Id;
+                    var m = PlatformName.Match(p.Name ?? string.Empty);
+                    if (m.Success && m.Groups[2].Value != status)
+                    {
+                        var wanted = m.Groups[1].Value + " (" + status + ")";
+                        var target = api.Database.Platforms.FirstOrDefault(x => x.Name == wanted);
+                        if (target == null)
+                        {
+                            problems.Add(game.Name + ": there is no platform called \"" + wanted + "\"");
+                        }
+                        else
+                        {
+                            id = target.Id;
+                            platformChanged = true;
+                            parts.Add(p.Name + " -> " + wanted);
+                        }
+                    }
+
+                    ids.Add(id);
+                }
+
+                if (platformChanged)
+                {
+                    change.Platforms = ids.Distinct().ToList();
+                }
+
+                // region: the number is what counts, so your own wording of a region name is kept
+                var step = Math.Min(months, 24);
+                var current = game.Regions == null ? new List<Region>() : game.Regions.Where(r => IsAge(r.Name)).ToList();
+                if (current.Count != 1 || !current[0].Name.StartsWith(Prefix(step), StringComparison.Ordinal))
+                {
+                    change.RegionMonths = step;
+                    var old = current.Count == 0 ? "(no age)" : string.Join(", ", current.Select(r => r.Name).ToArray());
+                    var existing = FindRegion(step);
+                    parts.Add(old + " -> " + (existing != null ? existing.Name : RegionName(step)));
+                }
+
+                if (parts.Count > 0)
+                {
+                    change.Line = game.Name + ":  " + string.Join(";  ", parts.ToArray());
+                    changes.Add(change);
+                }
+            }
+
+            return changes;
+        }
+
+        private void Apply(List<Change> changes)
+        {
+            using (api.Database.BufferedUpdate())
+            {
+                foreach (var change in changes)
+                {
+                    var game = api.Database.Games.Get(change.Game.Id);
+                    if (game == null)
+                    {
+                        continue;
+                    }
+
+                    if (change.Platforms != null)
+                    {
+                        game.PlatformIds = change.Platforms;
+                    }
+
+                    if (change.RegionMonths.HasValue)
+                    {
+                        var region = FindRegion(change.RegionMonths.Value)
+                            ?? api.Database.Regions.Add(RegionName(change.RegionMonths.Value));
+                        var keep = game.Regions == null
+                            ? new List<Guid>()
+                            : game.Regions.Where(r => !IsAge(r.Name)).Select(r => r.Id).ToList();
+                        keep.Add(region.Id);
+                        game.RegionIds = keep;
+                    }
+
+                    api.Database.Games.Update(game);
+                    logger.Info("Playnite Toolkit app age: " + change.Line);
+                }
+            }
+        }
+
+        private static bool IsAge(string name)
+        {
+            return name != null && AgeRegion.IsMatch(name);
+        }
+
+        private Region FindRegion(int months)
+        {
+            return api.Database.Regions.FirstOrDefault(r => r.Name != null && r.Name.StartsWith(Prefix(months), StringComparison.Ordinal));
+        }
+
+        private static string Prefix(int months)
+        {
+            return months.ToString("00", CultureInfo.InvariantCulture) + ". ";
+        }
+
+        private static string RegionName(int months)
+        {
+            if (months == 0)
+            {
+                return "00. Current";
+            }
+
+            if (months >= 24)
+            {
+                return "24. Discontinued";
+            }
+
+            var rest = months % 12;
+            var tail = rest == 0 ? string.Empty : rest + (rest == 1 ? " Month" : " Months");
+            if (months < 12)
+            {
+                return Prefix(months) + tail;
+            }
+
+            return Prefix(months) + "1 Year" + (rest == 0 ? string.Empty : ", " + tail);
+        }
+
+        /// <summary>Whole months between two dates; the last day of a short month completes a month.</summary>
+        private static int Months(DateTime from, DateTime to)
+        {
+            var months = (to.Year - from.Year) * 12 + to.Month - from.Month;
+            if (to.Day < from.Day && to.Day != DateTime.DaysInMonth(to.Year, to.Month))
+            {
+                months--;
+            }
+
+            return Math.Max(0, months);
+        }
+    }
+}
