@@ -27,6 +27,7 @@ namespace PlayniteToolkit
         private const string HasEnglish = "Steam Guides";
         private const string NoEnglish = "Steam Guides (No English)";
         private const string NoGuides = "Steam Guides (None)";
+        private const string SignInNeeded = "sign in needed"; // Steam hides some adult games' pages from visitors
         private const int PauseMs = 1500;       // between requests, so Steam doesn't block us
         private const int SkipDays = 7;         // "check all" skips these, so a cancelled run carries on
         private const int FailuresToStop = 5;   // in a row: offline or blocked
@@ -68,6 +69,7 @@ namespace PlayniteToolkit
             public int AppId;       // 0 = search Steam by name
             public bool ByName;
             public string SteamName;  // set when matched by name
+            public bool SignIn;       // guides couldn't be read without a Steam account
             public string CloseTitle; // Steam's title, when it differs enough to ask
             public string Edition;    // Steam's title, when only the edition name differs
             public bool MayMatchName;
@@ -91,6 +93,7 @@ namespace PlayniteToolkit
             public List<string> Changed = new List<string>();
             public List<string> Failed = new List<string>();
             public List<string> NoMatch = new List<string>();
+            public List<string> SignIn = new List<string>();
         }
 
         public SteamGuides(IPlayniteAPI api, string dataDir)
@@ -392,6 +395,13 @@ namespace PlayniteToolkit
                 }
 
                 failures = 0;
+                if (newName == SignInNeeded)
+                {
+                    result.SignIn.Add(name + "  (app " + group.Key + ")"); // the link stays as it is
+                    state.Checked[group.Key] = DateTime.Now;
+                    continue;
+                }
+
                 result.Looked++;
                 foreach (var target in group.GroupBy(t => t.Id).Select(g => g.First()))
                 {
@@ -444,9 +454,9 @@ namespace PlayniteToolkit
             // "Top Rated" obeys the language filter; the default guides page ignores it
             var url = "https://steamcommunity.com/app/" + appId + "/guides/?browsefilter=toprated&l=english";
             var english = Fetch(url + "&requiredtags%5B%5D=english", appId, cancel);
-            if (english == null)
+            if (english == null || english == SignInNeeded)
             {
-                return null;
+                return english;
             }
 
             if (HasEntries(english))
@@ -455,9 +465,9 @@ namespace PlayniteToolkit
             }
 
             var any = Fetch(url, appId, cancel);
-            if (any == null)
+            if (any == null || any == SignInNeeded)
             {
-                return null;
+                return any;
             }
 
             return HasEntries(any) ? NoEnglish : NoGuides;
@@ -487,6 +497,11 @@ namespace PlayniteToolkit
             using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
             {
                 var html = reader.ReadToEnd();
+                if (html.Contains("You must be logged in to view this Community Hub"))
+                {
+                    return SignInNeeded;
+                }
+
                 var samePage = response.ResponseUri.AbsolutePath.StartsWith("/app/" + appId + "/", StringComparison.Ordinal);
                 return samePage && html.Contains("apphub_Guides") ? html : null;
             }
@@ -703,6 +718,13 @@ namespace PlayniteToolkit
                     }
                     else
                     {
+                        if (linkName == SignInNeeded)
+                        {
+                            game.SignIn = true;
+                            linkName = HasEnglish;
+                            result.SignIn.Add(game.Name + "  (app " + game.AppId + ")");
+                        }
+
                         game.LinkName = linkName;
                         found.Add(game);
                     }
@@ -744,7 +766,7 @@ namespace PlayniteToolkit
             foreach (var game in found)
             {
                 // the box has no text of its own: theme checkboxes don't wrap it
-                var box = new CheckBox { IsChecked = game.CloseTitle == null, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 10, 0) };
+                var box = new CheckBox { IsChecked = game.CloseTitle == null && !game.SignIn, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 10, 0) };
                 boxes.Add(box);
 
                 var lines = new StackPanel();
@@ -768,6 +790,11 @@ namespace PlayniteToolkit
                 else if (game.ByName)
                 {
                     line("Matched by name" + (game.Edition != null ? ", Steam calls it: " + game.Edition : ""), false);
+                }
+
+                if (game.SignIn)
+                {
+                    line("NOT CHECKED: Steam only shows this game's guides when signed in. Tick to add a plain Steam Guides link.", false);
                 }
 
                 // clicking the text ticks the box too
@@ -952,6 +979,15 @@ namespace PlayniteToolkit
             {
                 text.AppendLine().AppendLine("Couldn't check (left as they were):");
                 foreach (var line in r.Failed)
+                {
+                    text.AppendLine("    " + line);
+                }
+            }
+
+            if (r.SignIn.Count > 0)
+            {
+                text.AppendLine().AppendLine("Not checked, Steam only shows these when signed in (look in your browser):");
+                foreach (var line in r.SignIn)
                 {
                     text.AppendLine("    " + line);
                 }
