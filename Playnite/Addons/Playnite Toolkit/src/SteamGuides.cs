@@ -47,8 +47,17 @@ namespace PlayniteToolkit
         {
             public string LastQuarter;
             public Dictionary<string, DateTime> Checked = new Dictionary<string, DateTime>();
-            public List<Guid> Skipped = new List<Guid>();
+            public List<Rejected> Rejected = new List<Rejected>();
             public Dictionary<string, DateTime> Unmatched = new Dictionary<string, DateTime>(); // by game Id
+        }
+
+        /// <summary>"This game is not that Steam game": never offered again, for any copy.</summary>
+        private class Rejected
+        {
+            public string Key;
+            public int AppId;
+            public string Name;
+            public string SteamName;
         }
 
         private class Candidate
@@ -58,6 +67,7 @@ namespace PlayniteToolkit
             public string Source;
             public int AppId;       // 0 = search Steam by name
             public bool ByName;
+            public string SteamName;  // set when matched by name
             public string CloseTitle; // Steam's title, when it differs enough to ask
             public string Edition;    // Steam's title, when only the edition name differs
             public bool MayMatchName;
@@ -110,15 +120,14 @@ namespace PlayniteToolkit
             RunWithProgress(Find(games, n => true), null);
         }
 
-        /// <summary>Every game with no guides link, leaving out ones you unticked or that had no match.</summary>
+        /// <summary>Every game with no guides link, leaving out ones that had no match lately.</summary>
         public void AddMissing()
         {
             var state = Load();
             var games = api.Database.Games.ToList().Where(g =>
             {
                 DateTime last;
-                return !state.Skipped.Contains(g.Id) &&
-                    !(state.Unmatched.TryGetValue(g.Id.ToString(), out last) && (DateTime.Now - last).TotalDays < RetryNoMatchDays);
+                return !(state.Unmatched.TryGetValue(g.Id.ToString(), out last) && (DateTime.Now - last).TotalDays < RetryNoMatchDays);
             });
             RunAdd(Candidates(games));
         }
@@ -575,7 +584,7 @@ namespace PlayniteToolkit
         {
             if (candidates.Count == 0)
             {
-                api.Dialogs.ShowMessage("Nothing to add: these games already have a Steam Guides link, or were set aside earlier.\n\n" +
+                api.Dialogs.ShowMessage("Nothing to add: these games already have a Steam Guides link, or had no Steam match lately.\n\n" +
                     "Right-click a game to try it again.", ToolkitPlugin.Title);
                 return;
             }
@@ -660,7 +669,9 @@ namespace PlayniteToolkit
                         TitleResult match = null;
                         if (game.MayMatchName && !names.TryGetValue(game.Name, out match))
                         {
-                            match = TitleMatch.Find(game.Name, query => SearchStore(query, cancel));
+                            var key = TitleMatch.Key(game.Name);
+                            match = TitleMatch.Find(game.Name, query => SearchStore(query, cancel),
+                                appId => state.Rejected.Any(r => r.Key == key && r.AppId == appId));
                             names[game.Name] = match;
                         }
 
@@ -672,6 +683,7 @@ namespace PlayniteToolkit
                         }
 
                         game.AppId = match.AppId;
+                        game.SteamName = match.Name;
                         game.CloseTitle = match.Sure ? null : match.Name;
                         game.Edition = match.Sure && !match.Exact ? match.Name : null;
                         game.ByName = true;
@@ -766,11 +778,35 @@ namespace PlayniteToolkit
                 var view = new Button { Content = "View", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Top };
                 view.Click += delegate { System.Diagnostics.Process.Start(url); };
 
+                var buttonsHere = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+                buttonsHere.Children.Add(view);
+                if (game.ByName)
+                {
+                    var current = game;
+                    var not = new Button { Content = "Not this game", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 8, 0) };
+                    var rejected = false;
+                    not.Click += delegate
+                    {
+                        rejected = !rejected;
+                        SetRejected(current, rejected); // saved at once, even if the window is then cancelled
+                        if (rejected)
+                        {
+                            box.IsChecked = false;
+                        }
+
+                        box.IsEnabled = !rejected;
+                        lines.IsEnabled = !rejected;
+                        lines.Opacity = rejected ? 0.45 : 1;
+                        not.Content = rejected ? "Undo" : "Not this game";
+                    };
+                    buttonsHere.Children.Add(not);
+                }
+
                 var row = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
                 DockPanel.SetDock(box, Dock.Left);
-                DockPanel.SetDock(view, Dock.Right);
+                DockPanel.SetDock(buttonsHere, Dock.Right);
                 row.Children.Add(box);
-                row.Children.Add(view);
+                row.Children.Add(buttonsHere);
                 row.Children.Add(lines); // last: takes the width that is left, so it wraps
                 list.Children.Add(row);
             }
@@ -782,7 +818,7 @@ namespace PlayniteToolkit
                 buttons.Children.Add(b);
                 return b;
             };
-            button("Tick all").Click += delegate { boxes.ForEach(b => b.IsChecked = true); };
+            button("Tick all").Click += delegate { boxes.ForEach(b => b.IsChecked = b.IsEnabled); };
             button("Untick all").Click += delegate { boxes.ForEach(b => b.IsChecked = false); };
             button("Add ticked").Click += delegate { window.DialogResult = true; };
             button("Cancel").IsCancel = true;
@@ -794,7 +830,7 @@ namespace PlayniteToolkit
 
             window.Title = ToolkitPlugin.Title;
             window.Content = panel;
-            window.Width = 750;
+            window.Width = 800;
             window.Height = 600;
             window.Owner = api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -803,29 +839,87 @@ namespace PlayniteToolkit
                 return;
             }
 
-            var state = Load();
+            var rejections = Load().Rejected;
             for (var i = 0; i < found.Count; i++)
             {
                 if (boxes[i].IsChecked != true)
                 {
-                    state.Skipped.Add(found[i].Id);
-                    continue;
+                    continue; // not now: it is offered again next time
                 }
 
-                var game = api.Database.Games.Get(found[i].Id);
+                var pick = found[i];
+                if (pick.ByName && rejections.Any(r => r.Key == TitleMatch.Key(pick.Name) && r.AppId == pick.AppId))
+                {
+                    continue; // said "not this game" on another copy
+                }
+
+                var game = api.Database.Games.Get(pick.Id);
                 if (game == null || HasGuidesLink(game))
                 {
                     continue;
                 }
 
-                var link = new Link(found[i].LinkName, "https://steamcommunity.com/app/" + found[i].AppId + "/guides");
+                var link = new Link(pick.LinkName, "https://steamcommunity.com/app/" + pick.AppId + "/guides");
                 game.Links = new ObservableCollection<Link>(LinkOrder.Insert(game.Links, link));
                 api.Database.Games.Update(game);
                 result.Changed.Add(game.Name + ":  added " + link.Name);
             }
+        }
 
-            state.Skipped = state.Skipped.Distinct().ToList();
+        private void SetRejected(Candidate game, bool rejected)
+        {
+            var state = Load();
+            var key = TitleMatch.Key(game.Name);
+            state.Rejected.RemoveAll(r => r.Key == key && r.AppId == game.AppId);
+            if (rejected)
+            {
+                state.Rejected.Add(new Rejected { Key = key, AppId = game.AppId, Name = game.Name, SteamName = game.SteamName });
+            }
+
             Save(state);
+        }
+
+        /// <summary>The "not this game" list, so a mistake can be taken back.</summary>
+        public void ShowRejected()
+        {
+            var entries = Load().Rejected.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            if (entries.Count == 0)
+            {
+                api.Dialogs.ShowMessage("No matches have been turned down.", ToolkitPlugin.Title);
+                return;
+            }
+
+            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            var list = new StackPanel { Margin = new Thickness(16) };
+            foreach (var entry in entries)
+            {
+                var current = entry;
+                var text = new TextBlock { Text = current.Name + "\nis not: " + current.SteamName, TextWrapping = TextWrapping.Wrap };
+                text.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                var allow = new Button { Content = "Allow again", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+                var row = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
+                allow.Click += delegate
+                {
+                    var state = Load();
+                    state.Rejected.RemoveAll(r => r.Key == current.Key && r.AppId == current.AppId);
+                    // also forget "no match" notes, so the library-wide run looks again
+                    state.Unmatched.Clear();
+                    Save(state);
+                    row.Visibility = Visibility.Collapsed;
+                };
+                DockPanel.SetDock(allow, Dock.Right);
+                row.Children.Add(allow);
+                row.Children.Add(text);
+                list.Children.Add(row);
+            }
+
+            window.Title = ToolkitPlugin.Title;
+            window.Content = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            window.Width = 600;
+            window.Height = 500;
+            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            window.ShowDialog();
         }
 
         // ================================================================ report and state
@@ -903,9 +997,9 @@ namespace PlayniteToolkit
                     var state = JsonConvert.DeserializeObject<State>(Util.ReadText(StateFile));
                     if (state != null)
                     {
-                        if (state.Skipped == null)
+                        if (state.Rejected == null)
                         {
-                            state.Skipped = new List<Guid>();
+                            state.Rejected = new List<Rejected>();
                         }
 
                         if (state.Unmatched == null)
@@ -939,7 +1033,9 @@ namespace PlayniteToolkit
         /// <summary>Saves the check dates without changing which quarter is done.</summary>
         private void SaveChecked(State state)
         {
-            state.LastQuarter = Load().LastQuarter;
+            var saved = Load(); // keep what may have changed since this run read the file
+            state.LastQuarter = saved.LastQuarter;
+            state.Rejected = saved.Rejected;
             Save(state);
         }
     }

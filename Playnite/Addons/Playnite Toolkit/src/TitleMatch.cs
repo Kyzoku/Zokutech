@@ -164,11 +164,17 @@ namespace PlayniteToolkit
                 .Where(q => q.Length >= 3).Distinct(StringComparer.OrdinalIgnoreCase);
         }
 
-        public static TitleResult Find(string name, Func<string, List<SteamTitle>> search)
+        /// <summary>A title reduced to its words, so copies of a game compare as the same.</summary>
+        public static string Key(string name)
+        {
+            return string.Join(" ", Words(name).ToArray());
+        }
+
+        public static TitleResult Find(string name, Func<string, List<SteamTitle>> search, Func<int, bool> rejected)
         {
             foreach (var query in Queries(name))
             {
-                var best = search(query).Select(t => new { Title = t, Score = Score(name, t.Name) })
+                var best = search(query).Where(t => !rejected(t.AppId)).Select(t => new { Title = t, Score = Score(name, t.Name) })
                     .Where(t => t.Score > 0).OrderByDescending(t => t.Score).FirstOrDefault();
                 if (best != null)
                 {

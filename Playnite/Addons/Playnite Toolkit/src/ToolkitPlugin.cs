@@ -206,6 +206,7 @@ namespace PlayniteToolkit
                 new ToolEntry(steam, "Recheck missing guides", "Looks again at links marked (None) or (No English). This also runs by itself once a quarter.", guides.Recheck),
                 new ToolEntry(steam, "Check all guide links", "Names every Steam Guides link by what Steam has. Slow the first time; you can cancel and run it again to carry on.", guides.CheckAll),
                 new ToolEntry(steam, "Add missing guide links...", "Finds games with no Steam Guides link and shows what it would add. Nothing changes until you confirm.", guides.AddMissing),
+                new ToolEntry(steam, "Turned-down matches...", "Steam titles you marked \"Not this game\". Allow one again if it was a mistake.", guides.ShowRejected),
                 new ToolEntry(steam, "Show last report", "What the last check changed and what it couldn't reach.", guides.ShowReport),
                 new ToolEntry(setup, "Image sources...", "Keys for SteamGridDB and IGDB, used when getting images. Steam needs none.", sources.Setup),
                 new ToolEntry(setup, "Owned games upload...", "The GitHub token and which stores go on the owned games list.", owned.Setup),
