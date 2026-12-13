@@ -28,7 +28,7 @@ namespace PlayniteToolkit
     /// </summary>
     internal class OwnedGamesSync
     {
-        private const string ListUrl = "https://api.github.com/repos/Kyzoku/Zokutech/contents/SteamGifts/Owned%20Games.csv";
+        private const string ListUrl = "https://api.github.com/repos/Kyzoku/Zokutech/contents/Userscripts/SteamGifts/Owned%20Games.csv";
         private const string Branch = "main";
         private const string NoSource = "(no source)";
         private const int RetryUnmatchedDays = 30;

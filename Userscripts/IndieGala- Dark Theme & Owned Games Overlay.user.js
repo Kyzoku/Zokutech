@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         IndieGala: Dark Theme & Owned Games Overlay
-// @version      2026.12.05.5
+// @version      2026.12.13
 // @license      none
 // @description  Dark Theme:
 //               Full dark theme for the main IndieGala site (home, store, giveaways, menus).
@@ -493,7 +493,7 @@
 
     const HIDE_OWNED   = GM_getValue('hideOwnedGiveaways', true);
     // Same Playnite list the SteamGifts script uses (header: Name,Source,GameId)
-    const LIST_URL     = 'https://raw.githubusercontent.com/Kyzoku/Zokutech/main/SteamGifts/Owned%20Games.csv';
+    const LIST_URL     = 'https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/SteamGifts/Owned%20Games.csv';
     const LIST_MAX_AGE = 4 * 3600 * 1000;
 
     // Main giveaways list: owned cards are hidden.
