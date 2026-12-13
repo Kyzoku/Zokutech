@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         SteamGifts: Cleanup & Owned Games
-// @version      2026.12.08
+// @version      2026.12.13
 // @license      none
 // @description  Removes ads, Deals, Discussions, New Bundles and most of the footer, adds a dark mode and hides giveaways for games you own.
 // @author       Kryzalin
@@ -26,7 +26,7 @@
     const DARK = GM_getValue('dark', true);
     const HIDE_OWNED = GM_getValue('hideOwned', true);
     // Owned-games list, uploaded from Playnite (header: Name,Source,GameId).
-    const LIST_URL = 'https://raw.githubusercontent.com/Kyzoku/Zokutech/main/SteamGifts/Owned%20Games.csv';
+    const LIST_URL = 'https://raw.githubusercontent.com/Kyzoku/Zokutech/main/Userscripts/SteamGifts/Owned%20Games.csv';
     const LIST_MAX_AGE = 4 * 3600 * 1000;
 
     const root = document.documentElement;
