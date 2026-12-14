@@ -1,0 +1,983 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Playnite.SDK;
+using Playnite.SDK.Models;
+
+namespace PlayniteToolkit
+{
+    /// <summary>
+    /// Looks for newer versions of software entries, in Winget or a GitHub repository's latest release.
+    /// Each entry's source is "winget:Id" (several: "winget:Id; Id2"), "github:owner/repo" or "manual".
+    /// Nothing in the library changes without the review window.
+    /// </summary>
+    internal class AppUpdates
+    {
+        private static readonly ILogger logger = LogManager.GetLogger();
+        private const int CheckEveryDays = 30;
+
+        private class State
+        {
+            public DateTime? LastCheck;
+            public Dictionary<Guid, string> Sources = new Dictionary<Guid, string>();
+            public List<Found> Pending = new List<Found>();
+            public Dictionary<Guid, DateTime> Checked = new Dictionary<Guid, DateTime>(); // manual apps
+            public string NoticeMonth;
+        }
+
+        private class Found
+        {
+            public Guid Id;
+            public string Name;
+            public string OldVersion;
+            public string NewVersion;
+            public DateTime Date;
+            public bool DateGuessed;
+            public bool Sure;
+            public string Page;
+        }
+
+        private class App
+        {
+            public Guid Id;
+            public string Name;
+            public string Version;
+            public DateTime? Date;
+            public string Category;
+            public List<string> Urls;
+            public string Source;
+            public string Page;
+        }
+
+        private class Release
+        {
+            public string Version;
+            public DateTime? Date;
+            public string Page;
+        }
+
+        private readonly IPlayniteAPI api;
+        private readonly AppAges ages;
+        private readonly string stateFile;
+        private int busy;
+
+        public AppUpdates(IPlayniteAPI api, string dataPath, AppAges ages)
+        {
+            this.api = api;
+            this.ages = ages;
+            stateFile = Path.Combine(dataPath, "app-updates.json");
+        }
+
+        // ------------------------------------------------------------ sources
+
+        /// <summary>The list where each app is told where to look.</summary>
+        public void EditSources()
+        {
+            var state = Load();
+            var apps = Apps(state);
+            if (apps.Count == 0)
+            {
+                api.Dialogs.ShowMessage("There are no games in a category containing \"Apps (\".", ToolkitPlugin.Title);
+                return;
+            }
+
+            var boxes = new Dictionary<Guid, TextBox>();
+            var list = new StackPanel();
+            foreach (var app in apps.OrderBy(a => a.Source == null ? 0 : 1).ThenBy(a => a.Name))
+            {
+                var box = new TextBox { Text = app.Source ?? string.Empty, Width = 360 };
+                boxes[app.Id] = box;
+                list.Children.Add(Row(app.Name + "  (" + app.Category + ")", box));
+            }
+
+            var suggest = false;
+            var save = Window("App update sources - " + apps.Count + " apps",
+                "Where to look for each app: winget:Publisher.Name, github:owner/repo, or manual. " +
+                "Blank ones can be filled in for you; check them before saving.",
+                list, "Save", "Fill in blanks", () => suggest = true);
+
+            if (!save && !suggest)
+            {
+                return;
+            }
+
+            foreach (var app in apps)
+            {
+                var text = boxes[app.Id].Text.Trim();
+                if (text.Length == 0)
+                {
+                    state.Sources.Remove(app.Id);
+                }
+                else
+                {
+                    state.Sources[app.Id] = text;
+                }
+            }
+
+            Save(state);
+            if (suggest)
+            {
+                Suggest(state);
+                EditSources();
+            }
+        }
+
+        private void Suggest(State state)
+        {
+            var blank = Apps(state).Where(a => a.Source == null).ToList();
+            string error = null;
+            var found = new Dictionary<Guid, string>();
+            api.Dialogs.ActivateGlobalProgress(progress =>
+            {
+                progress.ProgressMaxValue = blank.Count;
+                foreach (var app in blank)
+                {
+                    if (progress.CancelToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
+                    progress.Text = "Looking for " + app.Name + "...";
+                    try
+                    {
+                        var source = SuggestOne(app);
+                        if (source != null)
+                        {
+                            found[app.Id] = source;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.Warn(ex, "Playnite Toolkit: no source suggestion for " + app.Name);
+                        error = ex.Message;
+                    }
+
+                    progress.CurrentProgressValue++;
+                }
+            }, new GlobalProgressOptions("Looking for app sources...", true) { IsIndeterminate = false });
+
+            foreach (var pair in found)
+            {
+                state.Sources[pair.Key] = pair.Value;
+            }
+
+            Save(state);
+            api.Dialogs.ShowMessage("Filled in " + found.Count + " of " + blank.Count + ". Please check them; the rest are blank." +
+                (error == null ? string.Empty : "\n\nLast problem: " + error), ToolkitPlugin.Title);
+        }
+
+        private static string SuggestOne(App app)
+        {
+            if (app.Category == "Drivers" || app.Category == "Operating Systems")
+            {
+                return "manual";
+            }
+
+            var repo = app.Urls
+                .Select(u => Regex.Match(u, @"^https?://github\.com/([^/?#]+)/([^/?#]+)", RegexOptions.IgnoreCase))
+                .FirstOrDefault(m => m.Success);
+            if (app.Category == "Android")
+            {
+                // Winget only lists Windows programs
+                return repo == null ? "manual" : "github:" + repo.Groups[1].Value + "/" + repo.Groups[2].Value;
+            }
+
+            if (app.Category != "Winget" && repo != null)
+            {
+                return "github:" + repo.Groups[1].Value + "/" + repo.Groups[2].Value;
+            }
+
+            var output = Winget("search --name \"" + app.Name.Replace("\"", string.Empty) + "\" --source winget");
+            var rows = SearchRows(output);
+            var exact = rows.FirstOrDefault(r => Plain(r.Key) == Plain(app.Name));
+            if (exact.Value != null)
+            {
+                return "winget:" + exact.Value;
+            }
+
+            // for apps you already get through Winget, offer the closest one to check
+            return app.Category == "Winget" && rows.Count > 0 ? "winget:" + rows[0].Value : null;
+        }
+
+        private static List<KeyValuePair<string, string>> SearchRows(string output)
+        {
+            var rows = new List<KeyValuePair<string, string>>();
+            int id = -1, version = -1;
+            foreach (var raw in output.Split('\n'))
+            {
+                var line = raw.TrimEnd('\r');
+                line = line.Substring(line.LastIndexOf('\r') + 1); // drop the progress spinner
+                if (id < 0)
+                {
+                    if (line.StartsWith("Name", StringComparison.Ordinal))
+                    {
+                        id = line.IndexOf("Id", StringComparison.Ordinal);
+                        version = line.IndexOf("Version", StringComparison.Ordinal);
+                    }
+
+                    continue;
+                }
+
+                if (version <= id || line.Length <= id || line.StartsWith("-", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var name = line.Substring(0, id).Trim();
+                var value = line.Substring(id).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                if (value != null && value.IndexOf('…') < 0)
+                {
+                    rows.Add(new KeyValuePair<string, string>(name, value));
+                }
+            }
+
+            return rows;
+        }
+
+        // ------------------------------------------------------------ checking
+
+        /// <summary>The button: check everything that has a source, then review.</summary>
+        public void CheckNow()
+        {
+            var state = Load();
+            var apps = Apps(state).Where(Checkable).ToList();
+            if (apps.Count == 0)
+            {
+                api.Dialogs.ShowMessage("No app has a source yet. Use \"App update sources...\" first.", ToolkitPlugin.Title);
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref busy, 1, 0) != 0)
+            {
+                api.Dialogs.ShowMessage("A check is already running. Try again in a while.", ToolkitPlugin.Title);
+                return;
+            }
+
+            var found = new List<Found>();
+            var problems = new List<string>();
+            var finished = false;
+            try
+            {
+                api.Dialogs.ActivateGlobalProgress(progress =>
+                {
+                    progress.ProgressMaxValue = apps.Count;
+                    finished = Check(apps, found, problems, progress.CancelToken, name =>
+                    {
+                        progress.Text = "Checking " + name + "...";
+                        progress.CurrentProgressValue++;
+                    });
+                }, new GlobalProgressOptions("Checking for app updates...", true) { IsIndeterminate = false });
+            }
+            finally
+            {
+                Interlocked.Exchange(ref busy, 0);
+            }
+
+            state = Load();
+            if (finished)
+            {
+                state.LastCheck = DateTime.Now;
+                state.Pending = found;
+            }
+            else
+            {
+                state.Pending = found.Concat(state.Pending.Where(p => found.All(f => f.Id != p.Id))).ToList();
+            }
+
+            Save(state);
+            Review(problems);
+        }
+
+        /// <summary>Once a month, quietly; a notification says if there is something to review.</summary>
+        public void RunIfDue()
+        {
+            var state = Load();
+            if (state.Sources.Count == 0 ||
+                (state.LastCheck.HasValue && (DateTime.Now - state.LastCheck.Value).TotalDays < CheckEveryDays))
+            {
+                return;
+            }
+
+            var apps = Apps(state).Where(Checkable).ToList();
+            if (apps.Count == 0 || Interlocked.CompareExchange(ref busy, 1, 0) != 0)
+            {
+                return;
+            }
+
+            Task.Run(() =>
+            {
+                try
+                {
+                    var found = new List<Found>();
+                    var problems = new List<string>();
+                    Check(apps, found, problems, CancellationToken.None, null);
+                    var latest = Load();
+                    latest.LastCheck = DateTime.Now;
+                    latest.Pending = found;
+                    Save(latest);
+                    if (found.Count > 0)
+                    {
+                        api.Notifications.Add(new NotificationMessage("toolkit-app-updates",
+                            "Playnite Toolkit: " + found.Count + " app update(s) found. Click to review.",
+                            NotificationType.Info, () => Review(problems)));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Error(ex, "Playnite Toolkit: monthly app update check failed");
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref busy, 0);
+                }
+            });
+        }
+
+        private static bool Checkable(App app)
+        {
+            return app.Source != null && !app.Source.Equals("manual", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private bool Check(List<App> apps, List<Found> found, List<string> problems, CancellationToken cancel, Action<string> step)
+        {
+            var githubStopped = false;
+            foreach (var app in apps)
+            {
+                if (cancel.IsCancellationRequested)
+                {
+                    return false;
+                }
+
+                if (step != null)
+                {
+                    step(app.Name);
+                }
+
+                try
+                {
+                    Release release;
+                    var colon = app.Source.IndexOf(':');
+                    var kind = colon < 0 ? string.Empty : app.Source.Substring(0, colon).Trim().ToLowerInvariant();
+                    var value = app.Source.Substring(colon + 1).Trim();
+                    if (kind == "winget")
+                    {
+                        release = FromWinget(value, app.Version);
+                    }
+                    else if (kind == "github")
+                    {
+                        if (githubStopped)
+                        {
+                            problems.Add(app.Name + ": skipped, GitHub's hourly limit was reached");
+                            continue;
+                        }
+
+                        release = FromGitHub(value);
+                    }
+                    else
+                    {
+                        problems.Add(app.Name + ": the source must start with winget: or github:, or be manual");
+                        continue;
+                    }
+
+                    var update = Compare(app, release);
+                    if (update != null)
+                    {
+                        found.Add(update);
+                    }
+                }
+                catch (WebException ex)
+                {
+                    var response = ex.Response as HttpWebResponse;
+                    var code = response == null ? 0 : (int)response.StatusCode;
+                    githubStopped |= code == 403 || code == 429;
+                    problems.Add(app.Name + ": " + (code == 404 ? "no release found on GitHub"
+                        : code == 403 || code == 429 ? "GitHub's hourly limit was reached; check again in an hour"
+                        : ex.Message));
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, "Playnite Toolkit: couldn't check " + app.Name);
+                    problems.Add(app.Name + ": " + ex.Message);
+                }
+            }
+
+            return true;
+        }
+
+        private static Release FromWinget(string ids, string current)
+        {
+            var versions = new List<string>();
+            var result = new Release();
+            foreach (var id in ids.Split(';').Select(i => i.Trim()).Where(i => i.Length > 0))
+            {
+                var output = Winget("show --id \"" + id.Replace("\"", string.Empty) + "\" --exact --source winget");
+                var version = Regex.Match(output, @"(?m)^Version:\s*(.+?)\s*$");
+                if (!version.Success)
+                {
+                    throw new InvalidOperationException("Winget has no package " + id);
+                }
+
+                versions.Add(version.Groups[1].Value);
+                var date = Regex.Match(output, @"(?m)^\s*Release Date:\s*(\d{4}-\d{2}-\d{2})");
+                DateTime parsed;
+                if (date.Success && (current == null || !current.Contains(version.Groups[1].Value)) && DateTime.TryParseExact(date.Groups[1].Value, "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out parsed))
+                {
+                    if (!result.Date.HasValue || parsed > result.Date.Value)
+                    {
+                        result.Date = parsed;
+                    }
+                }
+            }
+
+            var separator = current != null && current.Contains("|") ? "  |  " : " • ";
+            result.Version = string.Join(separator, versions.ToArray());
+            return result;
+        }
+
+        private static Release FromGitHub(string repo)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            using (var web = new WebClient { Encoding = Encoding.UTF8 })
+            {
+                web.Headers[HttpRequestHeader.UserAgent] = "PlayniteToolkit";
+                web.Headers[HttpRequestHeader.Accept] = "application/vnd.github+json";
+                var json = JObject.Parse(web.DownloadString("https://api.github.com/repos/" + repo.Trim('/') + "/releases/latest"));
+                var tag = (string)json["tag_name"] ?? string.Empty;
+                var digit = Regex.Match(tag, @"\d.*$");
+                if (!digit.Success)
+                {
+                    // rolling releases such as Vita3K's "continuous" name the build in the notes;
+                    // the date is that of the newest file, since the release itself may be old
+                    var build = Regex.Match((string)json["body"] ?? string.Empty, @"Build:\s*(\d+)");
+                    if (build.Success)
+                    {
+                        var files = json["assets"] as JArray;
+                        var newest = files == null || files.Count == 0
+                            ? (DateTime?)null
+                            : files.Max(f => f["updated_at"].Value<DateTime>()).ToLocalTime().Date;
+                        return new Release { Version = build.Groups[1].Value, Date = newest, Page = (string)json["html_url"] };
+                    }
+
+                    throw new InvalidOperationException("the latest release is called \"" + tag + "\", which has no version number");
+                }
+
+                return new Release
+                {
+                    Version = digit.Value,
+                    Date = json["published_at"] == null ? (DateTime?)null : json["published_at"].Value<DateTime>().ToLocalTime().Date,
+                    Page = (string)json["html_url"]
+                };
+            }
+        }
+
+        /// <summary>Null when the entry is already current.</summary>
+        private static Found Compare(App app, Release release)
+        {
+            var old = app.Version ?? string.Empty;
+            var bare = Regex.Replace(old, @"\s*\[[^\]]*\]", string.Empty).Trim();
+            var version = Fit(bare, release.Version);
+            if (Regex.Replace(bare, @"\D", string.Empty) == Regex.Replace(version, @"\D", string.Empty))
+            {
+                return null;
+            }
+
+            var order = CompareNumbers(version, bare);
+            var later = release.Date.HasValue && app.Date.HasValue && release.Date.Value > app.Date.Value;
+            if (order == 0 || (order < 0 && !later))
+            {
+                return null;
+            }
+
+            var suffix = Regex.Match(old, @"\s*\[[^\]]*\]\s*$");
+            if (suffix.Success && !version.Contains("["))
+            {
+                version += " " + suffix.Value.Trim();
+            }
+
+            return new Found
+            {
+                Id = app.Id,
+                Name = app.Name,
+                OldVersion = old,
+                NewVersion = version,
+                Date = release.Date ?? DateTime.Today,
+                DateGuessed = !release.Date.HasValue,
+                Sure = order > 0 && bare.Length > 0 && (!release.Date.HasValue || !app.Date.HasValue || release.Date >= app.Date),
+                Page = release.Page
+            };
+        }
+
+        /// <summary>Writes a found version the way the entry already writes it.</summary>
+        private static string Fit(string old, string found)
+        {
+            // MAME tags 0.289 as "mame0289"
+            if (Regex.IsMatch(old, @"^0\.\d+$") && Regex.IsMatch(found, @"^0\d+$"))
+            {
+                return "0." + found.Substring(1);
+            }
+
+            // a bare build number replaces the last part: 0.2.1.3935 and 4601 make 0.2.1.4601
+            var dotted = Regex.Match(old, @"^(\d+\.\d+\.\d+\.)\d+$");
+            if (dotted.Success && Regex.IsMatch(found, @"^\d{3,}$"))
+            {
+                return dotted.Groups[1].Value + found;
+            }
+
+            // several versions in one field: swap the numbers, keep separators, labels and year ranges
+            var parts = found.Split('|', '\u2022').Select(p => p.Trim()).ToArray();
+            var segments = Regex.Split(old, @"(\s*[|\u2022][\s\u200E]*)"); // separators land on odd positions
+            if (parts.Length == 1 && segments.Length > 1)
+            {
+                // one version found, several in the field ("Installer 3519 - Archive 21.12"): only the first changes
+                var first = new Regex(@"\d[\w.\-+]*");
+                segments[0] = first.Replace(segments[0], x => parts[0], 1);
+                return string.Concat(segments);
+            }
+
+            if (parts.Length < 2 || segments.Length != parts.Length * 2 - 1)
+            {
+                return found;
+            }
+
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var m = Regex.Match(segments[i * 2], @"^(\s*(?:\d{4}-\d{4}\.)?)(\d[\w.\-+]*)(.*)$");
+                segments[i * 2] = m.Success ? m.Groups[1].Value + parts[i] + m.Groups[3].Value : parts[i];
+            }
+
+            return string.Concat(segments);
+        }
+
+        private static int CompareNumbers(string a, string b)
+        {
+            var x = Regex.Matches(a, @"\d+").Cast<Match>().Select(m => m.Value.TrimStart('0')).ToList();
+            var y = Regex.Matches(b, @"\d+").Cast<Match>().Select(m => m.Value.TrimStart('0')).ToList();
+            for (var i = 0; i < Math.Max(x.Count, y.Count); i++)
+            {
+                var p = i < x.Count ? x[i] : string.Empty;
+                var q = i < y.Count ? y[i] : string.Empty;
+                var order = p.Length != q.Length ? p.Length.CompareTo(q.Length) : string.CompareOrdinal(p, q);
+                if (order != 0)
+                {
+                    return Math.Sign(order);
+                }
+            }
+
+            return 0;
+        }
+
+        private static string Winget(string arguments)
+        {
+            var start = new ProcessStartInfo("winget", arguments + " --accept-source-agreements --disable-interactivity")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                StandardOutputEncoding = Encoding.UTF8
+            };
+            using (var process = Process.Start(start))
+            {
+                var output = process.StandardOutput.ReadToEndAsync();
+                if (!process.WaitForExit(60000))
+                {
+                    process.Kill();
+                    throw new TimeoutException("Winget took too long");
+                }
+
+                return output.Result;
+            }
+        }
+
+        // ------------------------------------------------------------ review
+
+        public void ReviewPending()
+        {
+            Review(new List<string>());
+        }
+
+        private void Review(List<string> problems)
+        {
+            var state = Load();
+            var rows = new List<Tuple<Found, CheckBox, TextBox>>();
+            var list = new StackPanel();
+            foreach (var found in state.Pending.OrderBy(f => f.Name))
+            {
+                var date = new TextBox { Text = found.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Width = 90 };
+                var tick = new CheckBox
+                {
+                    IsChecked = found.Sure,
+                    Content = found.Name + ":  " + (string.IsNullOrEmpty(found.OldVersion) ? "(none)" : found.OldVersion) +
+                        "  ->  " + found.NewVersion + (found.DateGuessed ? "   (no release date given; today)" : string.Empty)
+                };
+                tick.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+
+                var right = new StackPanel { Orientation = Orientation.Horizontal };
+                right.Children.Add(date);
+                if (found.Page != null && Util.IsUrl(found.Page))
+                {
+                    var page = new Button { Content = "Page", Margin = new Thickness(6, 0, 0, 0) };
+                    var url = found.Page;
+                    page.Click += delegate { Process.Start(url); };
+                    right.Children.Add(page);
+                }
+
+                var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+                DockPanel.SetDock(right, Dock.Right);
+                row.Children.Add(right);
+                row.Children.Add(tick);
+                list.Children.Add(row);
+                rows.Add(Tuple.Create(found, tick, date));
+            }
+
+            if (problems.Count > 0)
+            {
+                list.Children.Add(Note("\nNot checked:\n" + string.Join("\n", problems.ToArray())));
+            }
+
+            if (rows.Count == 0 && problems.Count == 0)
+            {
+                api.Dialogs.ShowMessage("No app updates waiting.", ToolkitPlugin.Title);
+                return;
+            }
+
+            if (!Window("App updates - " + rows.Count + " found",
+                "Tick the ones to write to the library. The date can be corrected first. Unticked ones are offered again next check.",
+                list, "Apply ticked", null, null))
+            {
+                return;
+            }
+
+            var applied = new List<Guid>();
+            var badDates = new List<string>();
+            using (api.Database.BufferedUpdate())
+            {
+                foreach (var row in rows.Where(r => r.Item2.IsChecked == true))
+                {
+                    DateTime date;
+                    if (!DateTime.TryParseExact(row.Item3.Text.Trim(), "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+                    {
+                        badDates.Add(row.Item1.Name);
+                        continue;
+                    }
+
+                    var game = api.Database.Games.Get(row.Item1.Id);
+                    if (game == null)
+                    {
+                        continue;
+                    }
+
+                    logger.Info("Playnite Toolkit app update: " + game.Name + " " + game.Version + " -> " + row.Item1.NewVersion);
+                    game.Version = row.Item1.NewVersion;
+                    game.ReleaseDate = new ReleaseDate(date);
+                    api.Database.Games.Update(game);
+                    applied.Add(row.Item1.Id);
+                }
+            }
+
+            state = Load();
+            state.Pending.RemoveAll(p => applied.Contains(p.Id));
+            Save(state);
+            ages.RunIfOn();
+            if (badDates.Count > 0)
+            {
+                api.Dialogs.ShowMessage("Not applied, the date must look like 2026-12-31:\n" +
+                    string.Join("\n", badDates.ToArray()), ToolkitPlugin.Title);
+            }
+        }
+
+        // ------------------------------------------------------------ manual checks
+
+        /// <summary>
+        /// Manual apps (and ones with no source yet) not checked this month; those two years
+        /// without a release only once each calendar year.
+        /// </summary>
+        private List<App> Due(State state)
+        {
+            var now = DateTime.Today;
+            return Apps(state).Where(app =>
+            {
+                if (Checkable(app))
+                {
+                    return false;
+                }
+
+                DateTime last;
+                if (!state.Checked.TryGetValue(app.Id, out last))
+                {
+                    return true;
+                }
+
+                var discontinued = app.Date.HasValue && app.Date.Value <= now.AddMonths(-24);
+                return discontinued ? last.Year < now.Year : last.Year < now.Year || last.Month < now.Month;
+            }).OrderBy(a => a.Category).ThenBy(a => a.Name).ToList();
+        }
+
+        public void ShowManual()
+        {
+            var state = Load();
+            var due = Due(state);
+            if (due.Count == 0)
+            {
+                api.Dialogs.ShowMessage("No manual checks are due.", ToolkitPlugin.Title);
+                return;
+            }
+
+            var rows = new List<Tuple<App, CheckBox, TextBox, TextBox>>();
+            var list = new StackPanel();
+            foreach (var app in due)
+            {
+                var tick = new CheckBox { Content = app.Name + "  (" + app.Category + (app.Source == null ? ", no source yet" : string.Empty) + ")" };
+                tick.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+                var version = new TextBox { Text = app.Version ?? string.Empty, Width = 220 };
+                var date = new TextBox { Text = Day(app.Date), Width = 90, Margin = new Thickness(6, 0, 0, 0) };
+
+                var right = new StackPanel { Orientation = Orientation.Horizontal };
+                right.Children.Add(version);
+                right.Children.Add(date);
+                var url = app.Page;
+                var page = new Button { Content = "Page", Margin = new Thickness(6, 0, 0, 0), IsEnabled = url != null };
+                page.Click += delegate { Process.Start(url); };
+                right.Children.Add(page);
+
+                var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+                DockPanel.SetDock(right, Dock.Right);
+                row.Children.Add(right);
+                row.Children.Add(tick);
+                list.Children.Add(row);
+                rows.Add(Tuple.Create(app, tick, version, date));
+            }
+
+            if (!Window("Manual checks due - " + due.Count,
+                "Open each page. If there is a newer version, type it and its date (2026-12-31) over the old ones. " +
+                "If not, just tick the box. Then click Save; the rest stay on this list.",
+                list, "Save", null, null))
+            {
+                return;
+            }
+
+            var badDates = new List<string>();
+            using (api.Database.BufferedUpdate())
+            {
+                foreach (var row in rows)
+                {
+                    var app = row.Item1;
+                    var version = row.Item3.Text.Trim();
+                    var text = row.Item4.Text.Trim();
+                    var newVersion = version != (app.Version ?? string.Empty).Trim();
+                    var newDate = text != Day(app.Date);
+                    if (row.Item2.IsChecked != true && !newVersion && !newDate)
+                    {
+                        continue;
+                    }
+
+                    var date = DateTime.MinValue;
+                    if (newDate && !DateTime.TryParseExact(text, "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+                    {
+                        badDates.Add(app.Name);
+                        continue;
+                    }
+
+                    var game = api.Database.Games.Get(app.Id);
+                    if (game == null)
+                    {
+                        continue;
+                    }
+
+                    if (newVersion || newDate)
+                    {
+                        if (newVersion)
+                        {
+                            game.Version = version;
+                        }
+
+                        if (newDate)
+                        {
+                            game.ReleaseDate = new ReleaseDate(date);
+                        }
+
+                        api.Database.Games.Update(game);
+                    }
+
+                    state.Checked[app.Id] = DateTime.Today;
+                }
+            }
+
+            Save(state);
+            ages.RunIfOn();
+            if (badDates.Count > 0)
+            {
+                api.Dialogs.ShowMessage("Not saved, the date must look like 2026-12-31:\n" +
+                    string.Join("\n", badDates.ToArray()), ToolkitPlugin.Title);
+            }
+        }
+
+        /// <summary>A reminder, at most once a month.</summary>
+        public void RemindIfDue()
+        {
+            var state = Load();
+            var month = DateTime.Today.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            if (state.Sources.Count == 0 || state.NoticeMonth == month)
+            {
+                return;
+            }
+
+            var count = Due(state).Count;
+            if (count == 0)
+            {
+                return;
+            }
+
+            state.NoticeMonth = month;
+            Save(state);
+            api.Notifications.Add(new NotificationMessage("toolkit-app-manual",
+                "Playnite Toolkit: " + count + " app(s) to check by hand. Click for the list.",
+                NotificationType.Info, ShowManual));
+        }
+
+        private static string Day(DateTime? date)
+        {
+            return date.HasValue ? date.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : string.Empty;
+        }
+
+        // ------------------------------------------------------------ helpers
+
+        private List<App> Apps(State state)
+        {
+            var apps = new List<App>();
+            foreach (var game in api.Database.Games.ToList())
+            {
+                var category = game.Categories == null ? null
+                    : game.Categories.Select(c => Regex.Match(c.Name ?? string.Empty, @"Apps \((.+)\)")).FirstOrDefault(m => m.Success);
+                if (category == null)
+                {
+                    continue;
+                }
+
+                string source;
+                state.Sources.TryGetValue(game.Id, out source);
+                var date = game.ReleaseDate;
+                apps.Add(new App
+                {
+                    Id = game.Id,
+                    Name = game.Name,
+                    Version = game.Version,
+                    Date = date.HasValue && date.Value.Month.HasValue
+                        ? new DateTime(date.Value.Year, date.Value.Month.Value, date.Value.Day ?? 1)
+                        : (DateTime?)null,
+                    Category = category.Groups[1].Value,
+                    Urls = game.Links == null ? new List<string>() : game.Links.Select(l => l.Url ?? string.Empty).ToList(),
+                    Source = source,
+                    Page = game.Links == null ? null : game.Links
+                        .OrderBy(l => (l.Name ?? string.Empty).StartsWith("Official Website", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                        .Select(l => l.Url).FirstOrDefault(Util.IsUrl)
+                });
+            }
+
+            return apps;
+        }
+
+        private static string Plain(string name)
+        {
+            return Regex.Replace(name ?? string.Empty, @"[^\p{L}\p{Nd}+]", string.Empty).ToLowerInvariant();
+        }
+
+        private static TextBlock Note(string text)
+        {
+            var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+            block.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            return block;
+        }
+
+        private static FrameworkElement Row(string label, FrameworkElement right)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+            DockPanel.SetDock(right, Dock.Right);
+            row.Children.Add(right);
+            var text = Note(label);
+            text.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(text);
+            return row;
+        }
+
+        /// <summary>A scrolling list with OK, Cancel and an optional extra button. True if OK was clicked.</summary>
+        private bool Window(string title, string help, UIElement list, string okText, string extraText, Action extra)
+        {
+            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false });
+            var ok = false;
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 10, 0, 0)
+            };
+            if (extraText != null)
+            {
+                var more = new Button { Content = extraText, Margin = new Thickness(0, 0, 8, 0) };
+                more.Click += delegate { extra(); window.Close(); };
+                buttons.Children.Add(more);
+            }
+
+            var yes = new Button { Content = okText, Margin = new Thickness(0, 0, 8, 0) };
+            yes.Click += delegate { ok = true; window.Close(); };
+            buttons.Children.Add(yes);
+            buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true });
+
+            var top = Note(help);
+            top.Margin = new Thickness(0, 0, 0, 8);
+            var panel = new DockPanel { Margin = new Thickness(12) };
+            DockPanel.SetDock(top, Dock.Top);
+            DockPanel.SetDock(buttons, Dock.Bottom);
+            panel.Children.Add(top);
+            panel.Children.Add(buttons);
+            panel.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+
+            window.Title = title;
+            window.Content = panel;
+            window.Width = 820;
+            window.Height = 600;
+            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            window.ShowDialog();
+            return ok;
+        }
+
+        private State Load()
+        {
+            try
+            {
+                if (File.Exists(stateFile))
+                {
+                    return JsonConvert.DeserializeObject<State>(Util.ReadText(stateFile)) ?? new State();
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't read app-updates.json");
+                File.Copy(stateFile, stateFile + ".bad", true);
+            }
+
+            return new State();
+        }
+
+        private void Save(State state)
+        {
+            Util.WriteText(stateFile, JsonConvert.SerializeObject(state, Formatting.Indented));
+        }
+    }
+}

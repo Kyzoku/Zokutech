@@ -15,6 +15,7 @@ namespace PlayniteToolkit
     ///  - black borders for icons, covers and backgrounds, from Steam, SteamGridDB, IGDB or a file, or on what a game already has
     ///  - mark Steam Guides links that lead to no guides, and recheck them each quarter
     ///  - keep the age region and platform status of software entries up to date from their release dates
+    ///  - check Winget and GitHub for newer versions of software entries
     ///  - upload the owned games list to GitHub for the SteamGifts userscript
     ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
     /// </summary>
@@ -34,6 +35,7 @@ namespace PlayniteToolkit
         private readonly ConsistencyCheck check;
         private readonly SteamGuides guides;
         private readonly AppAges ages;
+        private readonly AppUpdates updates;
 
         public ToolkitPlugin(IPlayniteAPI api) : base(api)
         {
@@ -48,6 +50,7 @@ namespace PlayniteToolkit
             check = new ConsistencyCheck(api, claude);
             guides = new SteamGuides(api, GetPluginUserDataPath());
             ages = new AppAges(api, GetPluginUserDataPath());
+            updates = new AppUpdates(api, GetPluginUserDataPath(), ages);
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -76,6 +79,7 @@ namespace PlayniteToolkit
             owned.SyncInBackground();
             CheckGuidesIfDue();
             UpdateAppAges();
+            CheckAppUpdatesIfDue();
         }
 
         public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args)
@@ -89,6 +93,19 @@ namespace PlayniteToolkit
         {
             guides.Stop();
             owned.SyncOnExit();
+        }
+
+        private void CheckAppUpdatesIfDue()
+        {
+            try
+            {
+                updates.RunIfDue();
+                updates.RemindIfDue();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Playnite Toolkit: couldn't start the app update check");
+            }
         }
 
         private void UpdateAppAges()
@@ -207,6 +224,7 @@ namespace PlayniteToolkit
             const string library = "Library check";
             const string setup = "Setup";
             const string steam = "Steam Guides";
+            const string apps = "Apps";
             ToolkitWindow.Show(PlayniteApi, new[]
             {
                 new ToolEntry(transfer, "Import game(s)...", "Adds games exported from another Playnite.", games.Import),
@@ -220,7 +238,11 @@ namespace PlayniteToolkit
                 new ToolEntry(list, "Update owned games list now", "Uploads your owned games list to GitHub for the SteamGifts script.", owned.UpdateNow),
                 new ToolEntry(list, "Games with no Steam match...", "Lists owned games that couldn't be matched to a Steam entry.", owned.ShowUnmatched),
                 new ToolEntry(library, "Check release dates and series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show),
-                new ToolEntry(library, "Update app ages...", "Sets each app's age region and platform status from its release date. After the first time it also does this by itself.", ages.UpdateNow),
+                new ToolEntry(apps, "Check for app updates", "Asks Winget and GitHub for newer versions, then you choose what to apply. Also runs by itself once a month.", updates.CheckNow),
+                new ToolEntry(apps, "Review found updates...", "Opens the updates still waiting from the last check.", updates.ReviewPending),
+                new ToolEntry(apps, "Manual checks due...", "Lists the apps you check yourself that are due, with their pages and room to type a new version.", updates.ShowManual),
+                new ToolEntry(apps, "App update sources...", "Tells the check where to look for each app.", updates.EditSources),
+                new ToolEntry(apps, "Update app ages...", "Sets each app's age region and platform status from its release date. After the first time it also does this by itself.", ages.UpdateNow),
                 new ToolEntry(steam, "Recheck missing guides", "Looks again at links marked (None) or (No English). This also runs by itself once a quarter.", guides.Recheck),
                 new ToolEntry(steam, "Check all guide links", "Names every Steam Guides link by what Steam has. Slow the first time; you can cancel and run it again to carry on.", guides.CheckAll),
                 new ToolEntry(steam, "Add missing guide links...", "Finds games with no Steam Guides link and shows what it would add. Nothing changes until you confirm.", guides.AddMissing),
