@@ -273,12 +273,21 @@ def no_hover_bounce(t):
            + ind + '</Canvas>')
     return t[:i] + new + t[j:]
 
+def capped_fields_left(t):
+    """Developer, Publisher and Series have a MaxWidth. When a longer value elsewhere (e.g. a long platform name) widens
+    the value column, WPF centres a width-capped control in the extra space, so pin these to the left."""
+    for name in ('Developers', 'Publishers', 'Series'):
+        old = '<ItemsControl Name="PART_Items%s" MaxWidth=' % name
+        assert t.count(old) == 1, name
+        t = t.replace(old, '<ItemsControl Name="PART_Items%s" HorizontalAlignment="Left" MaxWidth=' % name, 1)
+    return t
+
 def build(out, version, border, band=False):
     with zipfile.ZipFile(BASE) as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zout:
         for it in zin.infolist():
             data = zin.read(it.filename)
             if it.filename in ('Views/DetailsViewGameOverview.xaml', 'Views/GridViewGameOverview.xaml'):
-                t = gallery(nomirror(data.decode('utf-8-sig'), band))
+                t = capped_fields_left(gallery(nomirror(data.decode('utf-8-sig'), band)))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'Constants.xaml':
@@ -310,7 +319,7 @@ def build(out, version, border, band=False):
 MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
 MY_NAME = 'Helium Tweaked'
 
-variants = [('title in play bar', '1.71.5.31', True, True)]
+variants = [('title in play bar', '1.71.5.32', True, True)]
 for label, ver, border, band in variants:
     mine = OUTDIR + f'{MY_NAME}.pthm'
     build(mine, ver, border, band)
