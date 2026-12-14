@@ -16,6 +16,7 @@ namespace PlayniteToolkit
     ///  - mark Steam Guides links that lead to no guides, and recheck them each quarter
     ///  - keep the age region and platform status of software entries up to date from their release dates
     ///  - check Winget and GitHub for newer versions of software entries
+    ///  - draw headers, covers and backgrounds for software entries
     ///  - upload the owned games list to GitHub for the SteamGifts userscript
     ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
     /// </summary>
@@ -51,6 +52,7 @@ namespace PlayniteToolkit
             guides = new SteamGuides(api, GetPluginUserDataPath());
             ages = new AppAges(api, GetPluginUserDataPath());
             updates = new AppUpdates(api, GetPluginUserDataPath(), ages);
+            ages.Changed = updates.SyncHeaders;
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -189,6 +191,18 @@ namespace PlayniteToolkit
             };
             yield return new GameMenuItem
             {
+                MenuSection = Title + "|Apps",
+                Description = "Create artwork...",
+                Action = a => Run(() => updates.CreateArt(a.Games))
+            };
+            yield return new GameMenuItem
+            {
+                MenuSection = Title + "|Apps",
+                Description = "Restore previous artwork",
+                Action = a => Run(() => updates.RestoreArt(a.Games))
+            };
+            yield return new GameMenuItem
+            {
                 MenuSection = export,
                 Description = "Export for Claude...",
                 Action = a => Run(() => claude.ExportSelected(a.Games))
@@ -246,7 +260,9 @@ namespace PlayniteToolkit
                 new ToolEntry(library, "Check release dates and series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show),
                 new ToolEntry(apps, "Check for app updates", "Asks Winget and GitHub for newer versions, then you choose what to apply. Also runs by itself once a month.", updates.CheckNow),
                 new ToolEntry(apps, "Review found updates...", "Opens the updates still waiting from the last check.", updates.ReviewPending),
-                new ToolEntry(apps, "Download installers...", "Downloads installers for the Winget updates you applied, keeping one old copy.", updates.DownloadQueued),
+                new ToolEntry(apps, "Download installers...", "Downloads installers for applied or out-of-date Winget apps, keeping one old copy.", updates.DownloadQueued),
+                new ToolEntry(apps, "Create app artwork...", "Draws headers, covers and backgrounds from each app's logo. You preview them before anything changes.", updates.CreateArtForApps),
+                new ToolEntry(apps, "Open logos folder", "Put a logo here, named after the app, to use it in the artwork.", updates.OpenLogos),
                 new ToolEntry(apps, "Manual checks due...", "Lists the apps you check yourself that are due, with their pages and room to type a new version.", updates.ShowManual),
                 new ToolEntry(apps, "App update sources...", "Tells the check where to look for each app.", updates.EditSources),
                 new ToolEntry(apps, "Update app ages...", "Sets each app's age region and platform status from its release date. After the first time it also does this by itself.", ages.UpdateNow),

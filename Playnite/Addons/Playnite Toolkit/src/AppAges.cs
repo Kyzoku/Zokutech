@@ -32,6 +32,8 @@ namespace PlayniteToolkit
         private readonly IPlayniteAPI api;
         private readonly string onFile; // exists once you've accepted the first preview
 
+        public Action Changed; // runs after ages were written
+
         public AppAges(IPlayniteAPI api, string dataPath)
         {
             this.api = api;
@@ -205,6 +207,11 @@ namespace PlayniteToolkit
                     api.Database.Games.Update(game);
                     logger.Info("Playnite Toolkit app age: " + change.Line);
                 }
+            }
+
+            if (Changed != null)
+            {
+                Changed();
             }
         }
 

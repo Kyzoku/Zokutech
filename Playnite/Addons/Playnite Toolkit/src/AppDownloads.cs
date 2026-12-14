@@ -34,15 +34,56 @@ namespace PlayniteToolkit
         public void DownloadQueued()
         {
             var state = Load();
-            var games = state.Queue.Select(id => api.Database.Games.Get(id)).Where(g => g != null).ToList();
+            var games = state.Queue.Union(OutOfDate(state)).Select(id => api.Database.Games.Get(id)).Where(g => g != null).ToList();
             if (games.Count == 0)
             {
-                api.Dialogs.ShowMessage("No installers are waiting. To fetch one anyway, right-click the game(s) > " +
+                api.Dialogs.ShowMessage("No installers are waiting or out of date. To fetch one anyway, right-click the game(s) > " +
                     "Playnite Toolkit > Apps > Download installer...", ToolkitPlugin.Title);
                 return;
             }
 
             DownloadFor(games);
+        }
+
+        /// <summary>Winget apps whose saved installer was written before the listed release came out.</summary>
+        private List<Guid> OutOfDate(State state)
+        {
+            var old = new List<Guid>();
+            foreach (var app in Apps(state))
+            {
+                DateTime had;
+                if (app.Category != "Winget" || app.Source == null || !app.Date.HasValue ||
+                    !app.Source.StartsWith("winget:", StringComparison.OrdinalIgnoreCase) ||
+                    (state.Have.TryGetValue(app.Id, out had) && had >= app.Date.Value))
+                {
+                    continue;
+                }
+
+                var game = api.Database.Games.Get(app.Id);
+                var link = game == null || game.Links == null ? null
+                    : game.Links.FirstOrDefault(l => string.Equals(l.Name, "Directory", StringComparison.OrdinalIgnoreCase));
+                if (link == null || string.IsNullOrEmpty(link.Url) || !Directory.Exists(link.Url))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var files = app.Source.Substring(7).Split(';').Where(p => p.Trim().Length > 0)
+                        .Select(p => p.Split('>'))
+                        .Select(p => Target(link.Url, p.Length > 1 ? p[1].Trim() : null));
+                    if (files.Any(f => f != null && File.GetLastWriteTime(f).Date < app.Date.Value))
+                    {
+                        old.Add(app.Id);
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // unclear which file is the installer; the right-click download says why
+                }
+            }
+
+            return old;
         }
 
         public void DownloadFor(List<Game> games)
@@ -161,6 +202,11 @@ namespace PlayniteToolkit
 
             state = Load();
             state.Queue.RemoveAll(done.Contains);
+            foreach (var app in Apps(state).Where(a => done.Contains(a.Id) && a.Date.HasValue))
+            {
+                state.Have[app.Id] = app.Date.Value;
+            }
+
             Save(state);
 
             var report = new List<string>();

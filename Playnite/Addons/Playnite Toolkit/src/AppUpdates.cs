@@ -20,7 +20,7 @@ namespace PlayniteToolkit
 {
     /// <summary>
     /// Looks for newer versions of software entries, in Winget or a GitHub repository's latest release.
-    /// Each entry's source is "winget:Id" (several: "winget:Id; Id2"), "github:owner/repo" or "manual".
+    /// Each entry's source is "winget:Id" (several: "winget:Id; Id2"), "github:owner/repo", "steam:appid" or "manual".
     /// Nothing in the library changes without the review window.
     /// </summary>
     internal partial class AppUpdates
@@ -35,6 +35,7 @@ namespace PlayniteToolkit
             public Dictionary<Guid, DateTime> Checked = new Dictionary<Guid, DateTime>(); // manual apps
             public string NoticeMonth;
             public List<Guid> Queue = new List<Guid>(); // applied updates whose installer isn't downloaded yet
+            public Dictionary<Guid, DateTime> Have = new Dictionary<Guid, DateTime>(); // release date already downloaded
         }
 
         private class Found
@@ -104,7 +105,7 @@ namespace PlayniteToolkit
 
             var suggest = false;
             var save = Window("App update sources - " + apps.Count + " apps",
-                "Where to look for each app: winget:Publisher.Name, github:owner/repo, or manual. " +
+                "Where to look for each app: winget:Publisher.Name, github:owner/repo, steam:appid, or manual. " +
                 "Blank ones can be filled in for you; check them before saving.",
                 list, "Save", "Fill in blanks", () => suggest = true);
 
@@ -188,6 +189,14 @@ namespace PlayniteToolkit
             var repo = app.Urls
                 .Select(u => Regex.Match(u, @"^https?://github\.com/([^/?#]+)/([^/?#]+)", RegexOptions.IgnoreCase))
                 .FirstOrDefault(m => m.Success);
+            var store = app.Urls
+                .Select(u => Regex.Match(u, @"^https?://store\.steampowered\.com/app/(\d+)", RegexOptions.IgnoreCase))
+                .FirstOrDefault(m => m.Success);
+            if (app.Category != "Winget" && app.Category != "Android" && store != null)
+            {
+                return "steam:" + store.Groups[1].Value;
+            }
+
             if (app.Category == "Android")
             {
                 // Winget only lists Windows programs
@@ -386,9 +395,13 @@ namespace PlayniteToolkit
 
                         release = FromGitHub(value);
                     }
+                    else if (kind == "steam")
+                    {
+                        release = FromSteam(value);
+                    }
                     else
                     {
-                        problems.Add(app.Name + ": the source must start with winget: or github:, or be manual");
+                        problems.Add(app.Name + ": the source must start with winget:, github: or steam:, or be manual");
                         continue;
                     }
 
@@ -482,6 +495,75 @@ namespace PlayniteToolkit
                     Page = (string)json["html_url"]
                 };
             }
+        }
+
+        /// <summary>
+        /// The newest Steam announcement with a version number in its title. If Steam's files changed well after it
+        /// (or no announcement names one), the build number and its date instead.
+        /// </summary>
+        private static Release FromSteam(string value)
+        {
+            int appId;
+            if (!int.TryParse(value.Trim(), out appId))
+            {
+                throw new InvalidOperationException("a Steam source looks like steam:388080");
+            }
+
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            var page = "https://store.steampowered.com/news/app/" + appId;
+            Release named = null;
+            string build = null;
+            DateTime? updated = null;
+            using (var web = new WebClient { Encoding = Encoding.UTF8 })
+            {
+                web.Headers[HttpRequestHeader.UserAgent] = "PlayniteToolkit";
+                var news = JObject.Parse(web.DownloadString("https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/?appid=" +
+                    appId + "&count=40&maxlength=1&feeds=steam_community_announcements"));
+                var items = news["appnews"] == null ? null : news["appnews"]["newsitems"] as JArray;
+                foreach (var item in (items ?? new JArray()).OrderByDescending(i => (long)i["date"]))
+                {
+                    var version = Regex.Match((string)item["title"] ?? string.Empty, @"(?<![\d.])\d+(\.\d+)+");
+                    if (version.Success)
+                    {
+                        named = new Release { Version = version.Value, Date = SteamDate((long)item["date"]), Page = page };
+                        break;
+                    }
+                }
+
+                // Steam itself doesn't publish build dates; this free service reads them from SteamCMD
+                try
+                {
+                    web.Headers[HttpRequestHeader.UserAgent] = "PlayniteToolkit";
+                    var info = JObject.Parse(web.DownloadString("https://api.steamcmd.net/v1/info/" + appId));
+                    var branch = info.SelectToken("data." + appId + ".depots.branches.public");
+                    if (branch != null && branch["timeupdated"] != null)
+                    {
+                        build = (string)branch["buildid"];
+                        updated = SteamDate(long.Parse((string)branch["timeupdated"], CultureInfo.InvariantCulture));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, "Playnite Toolkit: no Steam build date for " + appId);
+                }
+            }
+
+            if (named != null && (!updated.HasValue || updated.Value <= named.Date.Value.AddDays(45)))
+            {
+                return named;
+            }
+
+            if (build != null)
+            {
+                return new Release { Version = build, Date = updated, Page = page };
+            }
+
+            throw new InvalidOperationException("Steam has no version or build date for app " + appId);
+        }
+
+        private static DateTime SteamDate(long seconds)
+        {
+            return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(seconds).ToLocalTime().Date;
         }
 
         /// <summary>Null when the entry is already current.</summary>
@@ -924,7 +1006,7 @@ namespace PlayniteToolkit
         }
 
         /// <summary>A scrolling list with OK, Cancel and an optional extra button. True if OK was clicked.</summary>
-        private bool Window(string title, string help, UIElement list, string okText, string extraText, Action extra)
+        private bool Window(string title, string help, UIElement list, string okText, string extraText, Action extra, bool large = false)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false });
             var ok = false;
@@ -958,8 +1040,8 @@ namespace PlayniteToolkit
 
             window.Title = title;
             window.Content = panel;
-            window.Width = 820;
-            window.Height = 600;
+            window.Width = large ? Math.Min(1100, SystemParameters.WorkArea.Width * 0.95) : 820;
+            window.Height = large ? SystemParameters.WorkArea.Height * 0.9 : 600;
             window.Owner = api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             window.ShowDialog();
