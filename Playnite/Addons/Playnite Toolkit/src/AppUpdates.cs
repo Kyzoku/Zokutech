@@ -26,7 +26,6 @@ namespace PlayniteToolkit
     internal class AppUpdates
     {
         private static readonly ILogger logger = LogManager.GetLogger();
-        private const int CheckEveryDays = 30;
 
         private class State
         {
@@ -300,12 +299,13 @@ namespace PlayniteToolkit
             Review(problems);
         }
 
-        /// <summary>Once a month, quietly; a notification says if there is something to review.</summary>
+        /// <summary>Once per calendar month, quietly; a notification says if there is something to review.</summary>
         public void RunIfDue()
         {
             var state = Load();
             if (state.Sources.Count == 0 ||
-                (state.LastCheck.HasValue && (DateTime.Now - state.LastCheck.Value).TotalDays < CheckEveryDays))
+                (state.LastCheck.HasValue && state.LastCheck.Value.Year == DateTime.Now.Year &&
+                    state.LastCheck.Value.Month == DateTime.Now.Month))
             {
                 return;
             }
