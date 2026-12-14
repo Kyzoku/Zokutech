@@ -1,0 +1,361 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using Playnite.SDK;
+using Playnite.SDK.Models;
+
+namespace PlayniteToolkit
+{
+    /// <summary>
+    /// Puts new installers into the backup folder of Winget apps (the entry's "Directory" link).
+    /// The file replaced is moved to "Extras\Old Version" there. Where a Data folder holds the installer,
+    /// the small Setup.exe beside it is a wrapper and is never touched.
+    /// </summary>
+    internal partial class AppUpdates
+    {
+        private static readonly string[] InstallerTypes = { ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".appxbundle", ".zip" };
+
+        private class Download
+        {
+            public Guid Id;
+            public string Name;
+            public string Folder;
+            public List<string[]> Packages = new List<string[]>(); // Winget id, file name or null
+        }
+
+        /// <summary>The entries waiting since their update was applied.</summary>
+        public void DownloadQueued()
+        {
+            var state = Load();
+            var games = state.Queue.Select(id => api.Database.Games.Get(id)).Where(g => g != null).ToList();
+            if (games.Count == 0)
+            {
+                api.Dialogs.ShowMessage("No installers are waiting. To fetch one anyway, right-click the game(s) > " +
+                    "Playnite Toolkit > Apps > Download installer...", ToolkitPlugin.Title);
+                return;
+            }
+
+            DownloadFor(games);
+        }
+
+        public void DownloadFor(List<Game> games)
+        {
+            var state = Load();
+            var apps = Apps(state).ToDictionary(a => a.Id);
+            var downloads = new List<Download>();
+            var skipped = new List<string>();
+            foreach (var game in games.OrderBy(g => g.Name))
+            {
+                App app;
+                if (!apps.TryGetValue(game.Id, out app) || app.Category != "Winget" || app.Source == null ||
+                    !app.Source.StartsWith("winget:", StringComparison.OrdinalIgnoreCase))
+                {
+                    skipped.Add(game.Name + ": not a Winget app with a winget: source");
+                    continue;
+                }
+
+                var link = game.Links == null ? null
+                    : game.Links.FirstOrDefault(l => string.Equals(l.Name, "Directory", StringComparison.OrdinalIgnoreCase));
+                if (link == null || string.IsNullOrEmpty(link.Url) || !Directory.Exists(link.Url))
+                {
+                    skipped.Add(game.Name + ": " + (link == null ? "no Directory link" : "folder not found: " + link.Url));
+                    continue;
+                }
+
+                var download = new Download { Id = game.Id, Name = game.Name, Folder = link.Url };
+                foreach (var part in app.Source.Substring(7).Split(';').Where(p => p.Trim().Length > 0))
+                {
+                    var pair = part.Split('>');
+                    download.Packages.Add(new[] { pair[0].Trim(), pair.Length > 1 ? pair[1].Trim() : null });
+                }
+
+                if (download.Packages.Count > 1 && download.Packages.Any(p => p[1] == null))
+                {
+                    skipped.Add(game.Name + ": several packages, so each needs a file name in its source (winget:Id>File.exe; ...)");
+                    continue;
+                }
+
+                downloads.Add(download);
+            }
+
+            var ticks = new List<CheckBox>();
+            var list = new StackPanel();
+            foreach (var download in downloads)
+            {
+                var tick = new CheckBox { IsChecked = true, Content = download.Name + "  ->  " + download.Folder, Margin = new Thickness(0, 3, 0, 3) };
+                tick.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+                ticks.Add(tick);
+                list.Children.Add(tick);
+            }
+
+            if (skipped.Count > 0)
+            {
+                list.Children.Add(Note("\nCan't download:\n" + string.Join("\n", skipped.ToArray())));
+            }
+
+            if (!Window("Download installers - " + downloads.Count,
+                "The installer being replaced moves to Extras\\Old Version, over the previous old one. Files that haven't changed are left alone.",
+                list, "Download ticked", null, null))
+            {
+                return;
+            }
+
+            var chosen = downloads.Where((d, i) => ticks[i].IsChecked == true).ToList();
+            var replaced = new List<string>();
+            var same = new List<string>();
+            var problems = new List<string>();
+            var done = new List<Guid>();
+            api.Dialogs.ActivateGlobalProgress(progress =>
+            {
+                progress.ProgressMaxValue = chosen.Sum(d => d.Packages.Count);
+                foreach (var download in chosen)
+                {
+                    var ok = true;
+                    foreach (var package in download.Packages)
+                    {
+                        if (progress.CancelToken.IsCancellationRequested)
+                        {
+                            return;
+                        }
+
+                        progress.Text = "Downloading " + download.Name + "...";
+                        try
+                        {
+                            var file = Fetch(download.Folder, package[0], package[1], progress.CancelToken);
+                            if (file == null)
+                            {
+                                same.Add(download.Name + " (" + package[0] + ")");
+                            }
+                            else
+                            {
+                                replaced.Add(download.Name + ": " + file);
+                            }
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            return;
+                        }
+                        catch (Exception ex)
+                        {
+                            ok = false;
+                            logger.Warn(ex, "Playnite Toolkit: couldn't download " + package[0]);
+                            problems.Add(download.Name + " (" + package[0] + "): " + ex.Message);
+                        }
+
+                        progress.CurrentProgressValue++;
+                    }
+
+                    if (ok)
+                    {
+                        done.Add(download.Id);
+                    }
+                }
+            }, new GlobalProgressOptions("Downloading installers...", true) { IsIndeterminate = false });
+
+            state = Load();
+            state.Queue.RemoveAll(done.Contains);
+            Save(state);
+
+            var report = new List<string>();
+            AddSection(report, "New installers", replaced);
+            AddSection(report, "Already the same file", same);
+            AddSection(report, "Problems (still waiting)", problems);
+            var text = new TextBox
+            {
+                Text = report.Count == 0 ? "Nothing was downloaded." : string.Join(Environment.NewLine, report.ToArray()),
+                IsReadOnly = true,
+                TextWrapping = TextWrapping.Wrap
+            };
+            Window("Installer downloads", string.Empty, text, "OK", null, null);
+        }
+
+        private static void AddSection(List<string> report, string title, List<string> lines)
+        {
+            if (lines.Count > 0)
+            {
+                report.Add(title + ":");
+                report.AddRange(lines);
+                report.Add(string.Empty);
+            }
+        }
+
+        /// <summary>The path written, or null if the file there is already this one.</summary>
+        private static string Fetch(string folder, string id, string fileName, CancellationToken cancel)
+        {
+            var temp = Util.NewTempDir();
+            try
+            {
+                var target = Target(folder, fileName);
+                var file = RunDownload(temp, id, null, cancel);
+                var extension = Path.GetExtension(file).ToLowerInvariant();
+                if (target != null && !string.Equals(Path.GetExtension(target), extension, StringComparison.OrdinalIgnoreCase))
+                {
+                    // ask for the kind you already keep
+                    var wanted = Path.GetExtension(target).ToLowerInvariant();
+                    // Winget names kinds by the tool that built them, so several can give the same extension
+                    var types = wanted == ".exe" ? new[] { "exe", "inno", "nullsoft", "burn" }
+                        : wanted == ".msi" ? new[] { "wix", "msi" }
+                        : wanted == ".msix" ? new[] { "msix" } : new string[0];
+                    foreach (var type in types)
+                    {
+                        var other = Path.Combine(temp, type);
+                        try
+                        {
+                            file = RunDownload(other, id, type, cancel);
+                            extension = Path.GetExtension(file).ToLowerInvariant();
+                            break;
+                        }
+                        catch (InvalidOperationException)
+                        {
+                        }
+                    }
+
+                    if (!string.Equals(wanted, extension, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException("Winget offers a " + extension + " file but you keep " +
+                            Path.GetFileName(target) + "; nothing was changed");
+                    }
+                }
+
+                if (target == null)
+                {
+                    var data = Path.Combine(folder, "Data");
+                    target = Path.Combine(Directory.Exists(data) ? data : folder,
+                        fileName ?? "Setup" + extension);
+                }
+
+                if (File.Exists(target))
+                {
+                    if (SameFile(file, target))
+                    {
+                        return null;
+                    }
+
+                    var old = Path.Combine(folder, "Extras", "Old Version");
+                    Directory.CreateDirectory(old);
+                    var backup = Path.Combine(old, Path.GetFileName(target));
+                    File.Delete(backup);
+                    File.Move(target, backup);
+                    try
+                    {
+                        File.Move(file, target);
+                    }
+                    catch
+                    {
+                        File.Delete(target);
+                        File.Copy(backup, target);
+                        throw;
+                    }
+                }
+                else
+                {
+                    File.Move(file, target);
+                }
+
+                return target;
+            }
+            finally
+            {
+                Util.DeleteDir(temp);
+            }
+        }
+
+        /// <summary>The installer to replace, or null if there is none yet.</summary>
+        private static string Target(string folder, string fileName)
+        {
+            var data = Path.Combine(folder, "Data");
+            if (fileName != null)
+            {
+                if (fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                {
+                    throw new InvalidOperationException("\"" + fileName + "\" is not a file name");
+                }
+
+                return new[] { Path.Combine(data, fileName), Path.Combine(folder, fileName) }.FirstOrDefault(File.Exists);
+            }
+
+            var inData = Setups(data);
+            var found = inData.Count > 0 ? inData : Setups(folder);
+            if (found.Count > 1)
+            {
+                throw new InvalidOperationException("more than one Setup file, so it isn't clear which to replace");
+            }
+
+            // a tiny Setup.exe next to a Data folder is a wrapper, not an installer
+            if (inData.Count == 0 && found.Count == 1 && Directory.Exists(data) && new FileInfo(found[0]).Length < 1024 * 1024)
+            {
+                throw new InvalidOperationException("Setup.exe looks like your wrapper and there is no installer in Data");
+            }
+
+            return found.FirstOrDefault();
+        }
+
+        private static List<string> Setups(string folder)
+        {
+            return !Directory.Exists(folder) ? new List<string>()
+                : Directory.GetFiles(folder, "Setup.*")
+                    .Where(f => InstallerTypes.Contains(Path.GetExtension(f).ToLowerInvariant()))
+                    .ToList();
+        }
+
+        private static string RunDownload(string folder, string id, string type, CancellationToken cancel)
+        {
+            Directory.CreateDirectory(folder);
+            var start = new ProcessStartInfo("winget", "download --id \"" + id.Replace("\"", string.Empty) +
+                "\" --exact --source winget --download-directory \"" + folder + "\"" +
+                (type == null ? string.Empty : " --installer-type " + type) +
+                " --accept-source-agreements --accept-package-agreements --disable-interactivity")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using (var process = Process.Start(start))
+            {
+                var minutes = Stopwatch.StartNew();
+                while (!process.WaitForExit(500))
+                {
+                    if (cancel.IsCancellationRequested || minutes.Elapsed.TotalMinutes > 30)
+                    {
+                        process.Kill();
+                        process.WaitForExit(5000);
+                        cancel.ThrowIfCancellationRequested();
+                        throw new TimeoutException("the download took more than 30 minutes");
+                    }
+                }
+
+                // dependencies go in a subfolder and the manifest is a .yaml, so this is the installer
+                var file = Directory.GetFiles(folder)
+                    .FirstOrDefault(f => InstallerTypes.Contains(Path.GetExtension(f).ToLowerInvariant()));
+                if (process.ExitCode != 0 || file == null)
+                {
+                    throw new InvalidOperationException("Winget couldn't download it (code 0x" + process.ExitCode.ToString("X8") + ")");
+                }
+
+                return file;
+            }
+        }
+
+        private static bool SameFile(string a, string b)
+        {
+            if (new FileInfo(a).Length != new FileInfo(b).Length)
+            {
+                return false;
+            }
+
+            using (var sha = SHA256.Create())
+            using (var x = File.OpenRead(a))
+            using (var y = File.OpenRead(b))
+            {
+                return sha.ComputeHash(x).SequenceEqual(sha.ComputeHash(y));
+            }
+        }
+    }
+}

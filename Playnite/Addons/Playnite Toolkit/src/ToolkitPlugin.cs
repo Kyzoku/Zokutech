@@ -183,6 +183,12 @@ namespace PlayniteToolkit
             var links = Title + "|Check Links";
             yield return new GameMenuItem
             {
+                MenuSection = Title + "|Apps",
+                Description = "Download installer...",
+                Action = a => Run(() => updates.DownloadFor(a.Games))
+            };
+            yield return new GameMenuItem
+            {
                 MenuSection = export,
                 Description = "Export for Claude...",
                 Action = a => Run(() => claude.ExportSelected(a.Games))
@@ -240,6 +246,7 @@ namespace PlayniteToolkit
                 new ToolEntry(library, "Check release dates and series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show),
                 new ToolEntry(apps, "Check for app updates", "Asks Winget and GitHub for newer versions, then you choose what to apply. Also runs by itself once a month.", updates.CheckNow),
                 new ToolEntry(apps, "Review found updates...", "Opens the updates still waiting from the last check.", updates.ReviewPending),
+                new ToolEntry(apps, "Download installers...", "Downloads installers for the Winget updates you applied, keeping one old copy.", updates.DownloadQueued),
                 new ToolEntry(apps, "Manual checks due...", "Lists the apps you check yourself that are due, with their pages and room to type a new version.", updates.ShowManual),
                 new ToolEntry(apps, "App update sources...", "Tells the check where to look for each app.", updates.EditSources),
                 new ToolEntry(apps, "Update app ages...", "Sets each app's age region and platform status from its release date. After the first time it also does this by itself.", ages.UpdateNow),

@@ -23,7 +23,7 @@ namespace PlayniteToolkit
     /// Each entry's source is "winget:Id" (several: "winget:Id; Id2"), "github:owner/repo" or "manual".
     /// Nothing in the library changes without the review window.
     /// </summary>
-    internal class AppUpdates
+    internal partial class AppUpdates
     {
         private static readonly ILogger logger = LogManager.GetLogger();
 
@@ -34,6 +34,7 @@ namespace PlayniteToolkit
             public List<Found> Pending = new List<Found>();
             public Dictionary<Guid, DateTime> Checked = new Dictionary<Guid, DateTime>(); // manual apps
             public string NoticeMonth;
+            public List<Guid> Queue = new List<Guid>(); // applied updates whose installer isn't downloaded yet
         }
 
         private class Found
@@ -420,7 +421,7 @@ namespace PlayniteToolkit
         {
             var versions = new List<string>();
             var result = new Release();
-            foreach (var id in ids.Split(';').Select(i => i.Trim()).Where(i => i.Length > 0))
+            foreach (var id in ids.Split(';').Select(i => i.Split('>')[0].Trim()).Where(i => i.Length > 0))
             {
                 var output = Winget("show --id \"" + id.Replace("\"", string.Empty) + "\" --exact --source winget");
                 var version = Regex.Match(output, @"(?m)^Version:\s*(.+?)\s*$");
@@ -690,12 +691,20 @@ namespace PlayniteToolkit
 
             state = Load();
             state.Pending.RemoveAll(p => applied.Contains(p.Id));
+            var winget = Apps(state).Where(a => applied.Contains(a.Id) && a.Category == "Winget" && a.Source != null &&
+                a.Source.StartsWith("winget:", StringComparison.OrdinalIgnoreCase)).Select(a => a.Id).ToList();
+            state.Queue = state.Queue.Union(winget).ToList();
             Save(state);
             ages.RunIfOn();
             if (badDates.Count > 0)
             {
                 api.Dialogs.ShowMessage("Not applied, the date must look like 2026-12-31:\n" +
                     string.Join("\n", badDates.ToArray()), ToolkitPlugin.Title);
+            }
+
+            if (winget.Count > 0)
+            {
+                DownloadQueued();
             }
         }
 
