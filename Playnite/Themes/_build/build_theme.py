@@ -282,6 +282,81 @@ def capped_fields_left(t):
         t = t.replace(old, '<ItemsControl Name="PART_Items%s" HorizontalAlignment="Left" MaxWidth=' % name, 1)
     return t
 
+def bold_list_names(t):
+    """Game names under the header images in the Details list: Nunito Black (same as the big title), a bit larger."""
+    old = '<TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" x:Name="DisplayName"'
+    assert t.count(old) == 1
+    return t.replace(old, old + ' FontFamily="Nunito Black, Segoe UI" FontWeight="Black" FontSize="17"', 1)
+
+def list_scroll_trench(t):
+    '''Game list (Details view): same recessed |o| scrollbar column as the details pane. The style is defined on the
+    list itself so it applies to that list's ScrollViewer only.'''
+    style = SCROLL[SCROLL.index('<Style x:Key="DetailsScrollViewer"'):SCROLL.index('<Style.Triggers>')] + '</Style>'
+    head = style[:style.index('>') + 1]
+    style = style.replace(head, '<Style TargetType="{x:Type ScrollViewer}">', 1)
+    style = style.replace('<ScrollContentPresenter ', '<ScrollContentPresenter x:Name="PART_ScrollContentPresenter" ', 1)
+    old = '<Border Grid.Column="1" Grid.Row="0"'
+    assert style.count(old) == 1
+    style = style.replace(old, '<Border x:Name="ListTrench" Grid.Column="1" Grid.Row="0"', 1)
+    # mirrored strip down the left edge (no scrollbar in it), so the list is framed on both sides
+    a, b = style.index('<Border x:Name="ListTrench"'), style.index('</Border.Background>')
+    left = style[a:b].replace('x:Name="ListTrench"', 'x:Name="ListTrenchLeft"').replace('Grid.Column="1"', 'Grid.Column="0"').replace(
+        'BorderThickness="3,0,0,0"', 'Width="20" BorderThickness="0,0,3,0"') + '</Border.Background>\r\n                        </Border>\r\n                        '
+    style = style.replace('<ColumnDefinition Width="*" />', '<ColumnDefinition Width="Auto" />\r\n                            <ColumnDefinition Width="*" />', 1)
+    style = style.replace('Grid.Column="1" Grid.Row="0"', 'Grid.Column="2" Grid.Row="0"', 1)
+    style = style.replace('x:Name="PART_ScrollContentPresenter" Grid.Column="0"', 'x:Name="PART_ScrollContentPresenter" Grid.Column="1"', 1)
+    a = style.index('<ScrollContentPresenter ')
+    style = style[:a] + left + style[a:]
+    anchor = '<ExtendedListBox.GroupStyle>'
+    assert t.count(anchor) == 1
+    ind = t[t.rindex('\n', 0, t.index(anchor)) + 1:t.index(anchor)]
+    # Set directly on the list's own ScrollViewer (via a copy of the ListBox template). A style in the list's
+    # Resources would also be picked up by the right-click menus of the games.
+    lines = ['<!-- CUSTOM: recessed scrollbar columns beside the game list -->',
+             '<ExtendedListBox.Template>',
+             '    <ControlTemplate TargetType="{x:Type ListBox}">',
+             '        <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"',
+             '                Background="{TemplateBinding Background}" CornerRadius="{DynamicResource ControlCornerRadius}">',
+             '            <ScrollViewer Focusable="False"',
+             '                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"',
+             '                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"',
+             '                          CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}">',
+             '                <ScrollViewer.Style>',
+             '                    ' + style,
+             '                </ScrollViewer.Style>',
+             '                <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" Margin="{TemplateBinding Padding}"/>',
+             '            </ScrollViewer>',
+             '        </Border>',
+             '    </ControlTemplate>',
+             '</ExtendedListBox.Template>']
+    block = ('\r\n' + ind).join(lines) + '\r\n' + ind
+    return t.replace(anchor, block + anchor, 1)
+
+def row_top_space(t):
+    """2 px more above the header, so the space above it matches the space below the name."""
+    old = '<Border Name="PART_PanelHost" Padding="15,6,15,6"'
+    assert t.count(old) == 1
+    return t.replace(old, '<Border Name="PART_PanelHost" Padding="15,8,15,6"', 1)
+
+def row_hover_lines(t):
+    """Lines along the top and bottom of the hovered game. Drawn over the row, so nothing moves."""
+    # the lines go beside the "Border" element in the Grid: a Border can only hold one child
+    m = re.search(r'<Border x:Name="Border"[^>]*>\s*<ContentPresenter />\s*</Border>', t)
+    assert m
+    old = m.group(0)
+    t = t.replace(old, old + '\r\n                        <!-- CUSTOM: top and bottom lines on hover -->'
+                  '\r\n                        <Border x:Name="HoverLines" BorderBrush="#000000" BorderThickness="0,2,0,2" Visibility="Hidden" IsHitTestVisible="False" SnapsToDevicePixels="True" />', 1)
+    # selected game: the same lines in light blue, listed after the black hover lines so they stay under the mouse
+    old = '<Border x:Name="HoverLines"'
+    k = t.index('/>', t.index(old)) + 2
+    t = t[:k] + '\r\n                        <Border x:Name="SelectedLines" BorderBrush="#A9C7EE" BorderThickness="0,2,0,2" Visibility="Hidden" IsHitTestVisible="False" SnapsToDevicePixels="True" />' + t[k:]
+    old = '<Setter Property="Background" Value="{DynamicResource DetailsViewItemIsSelectedBackgroundBrush}" TargetName="Border"/>'
+    assert t.count(old) == 1
+    t = t.replace(old, old + '\r\n                            <Setter Property="Visibility" Value="Visible" TargetName="SelectedLines"/>', 1)
+    old = '<Setter Property="Background" Value="{DynamicResource DetailsViewItemIsMouseOverBackgroundBrush}" TargetName="Border"/>'
+    assert t.count(old) == 1
+    return t.replace(old, old + '\r\n                            <Setter Property="Visibility" Value="Visible" TargetName="HoverLines"/>', 1)
+
 def build(out, version, border, band=False):
     with zipfile.ZipFile(BASE) as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zout:
         for it in zin.infolist():
@@ -290,12 +365,20 @@ def build(out, version, border, band=False):
                 t = capped_fields_left(gallery(nomirror(data.decode('utf-8-sig'), band)))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
+            elif it.filename == 'Views/LibraryDetailsView.xaml':
+                t = list_scroll_trench(data.decode('utf-8-sig'))
+                ET.fromstring(t)
+                data = b'\xef\xbb\xbf' + t.encode('utf-8')
+            elif it.filename == 'DerivedStyles/DetailsViewItemStyle.xaml':
+                t = row_hover_lines(data.decode('utf-8-sig'))
+                ET.fromstring(t)
+                data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'Constants.xaml':
                 t = files_by_address(data.decode('utf-8-sig'))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DerivedStyles/DetailsViewItemTemplate.xaml':
-                t = no_hover_bounce(data.decode('utf-8-sig'))
+                t = row_top_space(bold_list_names(no_hover_bounce(data.decode('utf-8-sig'))))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DerivedStyles/PropertyItemButton.xaml':
@@ -319,7 +402,7 @@ def build(out, version, border, band=False):
 MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
 MY_NAME = 'Helium Tweaked'
 
-variants = [('title in play bar', '1.71.5.32', True, True)]
+variants = [('title in play bar', '1.71.5.41', True, True)]
 for label, ver, border, band in variants:
     mine = OUTDIR + f'{MY_NAME}.pthm'
     build(mine, ver, border, band)
@@ -356,6 +439,13 @@ for p in [OUTDIR + f'{MY_NAME} (Pastel).pthm']:
             if it.filename == 'Views/TopPanel.xaml':
                 d, n = _re.subn(rb'(<Setter Property="Background" Value=")#E8AFD5(" />)', rb'\g<1>#9E6094\g<2>', d)
                 assert n == 1, 'filter-active colour not found'
+        elif it.filename == 'Views/LibraryDetailsView.xaml':
+            for name in (b'x:Name="ListTrenchLeft"', b'x:Name="ListTrench"'):
+                k = d.index(name); e = d.index(b'</LinearGradientBrush>', k)
+                stops = iter([b'#2C1A31', b'#47304E', b'#2C1A31'])
+                blk = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{6}', lambda m: m.group(1) + next(stops), d[k:e])
+                blk = _re.sub(rb'BorderBrush="#[0-9A-Fa-f]{6}"', b'BorderBrush="#1F1124"', blk, count=1)
+                d = d[:k] + blk + d[e:]
         elif it.filename == 'Constants.xaml':
             for old, new in ACCENT_MAP:
                 d = _re.sub(rb'(?i)' + old, new, d)

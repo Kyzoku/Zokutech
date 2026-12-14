@@ -44,10 +44,33 @@ namespace PlayniteToolkit
             }
 
             average = Math.Max(1, Math.Min(254, sum / (circuit.Length / 4)));
-            this.fontFile = fontFile;
+            this.fontFile = OwnCopy(fontFile);
         }
 
-        /// <summary>460 x 215, rounded, 2px border in the status color.</summary>
+        /// <summary>
+        /// A copy of the font in a folder of its own, new whenever the file changes: WPF can otherwise
+        /// pick up another font lying beside it, or one it cached under the same path.
+        /// </summary>
+        private static string OwnCopy(string file)
+        {
+            if (file == null)
+            {
+                return null;
+            }
+
+            var info = new FileInfo(file);
+            var folder = Path.Combine(Path.GetTempPath(), "PlayniteToolkit", "font-" + info.Length + "-" + info.LastWriteTimeUtc.Ticks);
+            var copy = Path.Combine(folder, info.Name);
+            if (!File.Exists(copy))
+            {
+                Directory.CreateDirectory(folder);
+                File.Copy(file, copy);
+            }
+
+            return copy;
+        }
+
+        /// <summary>460 x 215, rounded, 2px border: the status color around the title bar, black below it.</summary>
         public BitmapSource Header(BitmapSource logo, Color tint, int status)
         {
             const double w = 460, h = 215, border = 2, pad = 7;
@@ -58,7 +81,8 @@ namespace PlayniteToolkit
             return Render(460, 215, dc =>
             {
                 dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h), BorderPixels.IconRadius, BorderPixels.IconRadius));
-                Fill(dc, Bright[status], 0, 0, w, h);
+                Fill(dc, Colors.Black, 0, 0, w, h);
+                Fill(dc, Bright[status], 0, 0, w, line + 2);
                 var inner = BorderPixels.IconRadius - border;
                 dc.PushClip(new RectangleGeometry(new Rect(border, border, w - 2 * border, h - 2 * border), inner, inner));
                 Fill(dc, Dark[status], border, border, w - 2 * border, line - border);
