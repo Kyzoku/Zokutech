@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -898,6 +899,7 @@ namespace PlayniteToolkit
                 var right = new StackPanel { Orientation = Orientation.Horizontal };
                 right.Children.Add(version);
                 right.Children.Add(date);
+                AddCalendar(right, date);
                 var url = app.Page;
                 var page = new Button { Content = "Page", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0), IsEnabled = url != null };
                 page.Click += delegate { Process.Start(url); };
@@ -912,7 +914,7 @@ namespace PlayniteToolkit
             }
 
             if (!Window("Manual Checks Due - " + due.Count,
-                "Open each page. If there is a newer version, type it and its date (2026-12-31) over the old ones. " +
+                "Open each page. If there is a newer version, type it over the old one, then pick its date with the calendar button (or type it, like 2026-12-31). " +
                 "If not, just tick the box. Then click Save; the rest stay on this list.",
                 list, "Save", null, null, false, rows.Select(r => r.Item2).ToList(),
                 () => BadDates(rows.Where(r => r.Item4.Text.Trim() != Day(r.Item1.Date))
@@ -991,6 +993,141 @@ namespace PlayniteToolkit
             api.Notifications.Add(new NotificationMessage("toolkit-app-manual",
                 "Playnite Toolkit: " + count + " app(s) to check by hand. Click for the list.",
                 NotificationType.Info, ShowManual));
+        }
+
+        /// <summary>A button after a date box that opens a calendar in the theme's colors; picking a day writes it into the box.</summary>
+        private static void AddCalendar(Panel panel, TextBox box)
+        {
+            var glyph = new TextBlock { Text = "\uE787", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 16 };
+            var button = new Button
+            {
+                Content = glyph,
+                ToolTip = "Pick a Date",
+                Padding = new Thickness(9, 2, 9, 2),
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            var popup = new Popup { PlacementTarget = button, Placement = PlacementMode.Bottom, StaysOpen = false };
+            button.Click += delegate
+            {
+                // Built on each click, so it opens on the date now in the box.
+                DateTime picked;
+                var hasDate = ParseDay(box.Text, out picked);
+                var start = hasDate ? picked : DateTime.Today;
+                var frame = new Border { Padding = new Thickness(10), BorderThickness = new Thickness(1) };
+                frame.Background = ThemeBrush(panel, new SolidColorBrush(Color.FromRgb(32, 33, 36)), "PopupBackgroundBrush", "WindowBackgourndBrush");
+                frame.BorderBrush = ThemeBrush(panel, Brushes.Gray, "PopupBorderBrush", "GlyphBrush");
+                popup.Child = frame;
+                ShowMonth(frame, new DateTime(start.Year, start.Month, 1), hasDate ? picked : (DateTime?)null, day =>
+                {
+                    box.Text = Day(day);
+                    popup.IsOpen = false;
+                });
+                popup.IsOpen = true;
+            };
+            panel.Children.Add(button);
+            panel.Children.Add(popup);
+        }
+
+        /// <summary>Fills the calendar with one month: arrows for year and month, weekday names, then the days.</summary>
+        private static void ShowMonth(Border frame, DateTime month, DateTime? selected, Action<DateTime> pick)
+        {
+            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+            Func<string, string, int, Dock, Button> arrow = (text, tip, months, side) =>
+            {
+                var move = CalendarButton(text, 18);
+                move.ToolTip = tip;
+                move.Click += delegate
+                {
+                    if (month.Year > 1900 && month.Year < 2200)
+                    {
+                        ShowMonth(frame, month.AddMonths(months), selected, pick);
+                    }
+                };
+                DockPanel.SetDock(move, side);
+                return move;
+            };
+            header.Children.Add(arrow("\u00AB", "Previous Year", -12, Dock.Left));
+            header.Children.Add(arrow("\u2039", "Previous Month", -1, Dock.Left));
+            header.Children.Add(arrow("\u00BB", "Next Year", 12, Dock.Right));
+            header.Children.Add(arrow("\u203A", "Next Month", 1, Dock.Right));
+            var title = CalendarText(month.ToString("MMMM yyyy", CultureInfo.InvariantCulture), 17);
+            title.FontWeight = FontWeights.Bold;
+            header.Children.Add(title);
+
+            var grid = new UniformGrid { Columns = 7 };
+            var firstDay = (int)CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+            for (var i = 0; i < 7; i++)
+            {
+                var name = CalendarText(CultureInfo.InvariantCulture.DateTimeFormat.AbbreviatedDayNames[(firstDay + i) % 7].Substring(0, 2), 13);
+                name.Opacity = 0.7;
+                name.Margin = new Thickness(0, 0, 0, 4);
+                grid.Children.Add(name);
+            }
+
+            var blank = ((int)month.DayOfWeek - firstDay + 7) % 7;
+            for (var i = 0; i < blank; i++)
+            {
+                grid.Children.Add(new Border());
+            }
+
+            for (var number = 1; number <= DateTime.DaysInMonth(month.Year, month.Month); number++)
+            {
+                var day = new DateTime(month.Year, month.Month, number);
+                var choose = CalendarButton(number.ToString(CultureInfo.InvariantCulture), 15);
+                var label = (TextBlock)choose.Content;
+                if (selected.HasValue && selected.Value == day)
+                {
+                    label.SetResourceReference(TextBlock.ForegroundProperty, "GlyphBrush");
+                    label.FontSize = 19;
+                    label.FontWeight = FontWeights.Bold;
+                }
+
+                if (day == DateTime.Today)
+                {
+                    label.TextDecorations = TextDecorations.Underline;
+                }
+
+                choose.Click += delegate { pick(day); };
+                grid.Children.Add(choose);
+            }
+
+            var all = new StackPanel { Width = 300 };
+            all.Children.Add(header);
+            // Room for six weeks, so the arrows stay put from month to month.
+            all.Children.Add(new Border { Height = 252, Child = new Border { Child = grid, VerticalAlignment = VerticalAlignment.Top } });
+            frame.Child = all;
+        }
+
+        private static TextBlock CalendarText(string text, double size)
+        {
+            var block = new TextBlock
+            {
+                Text = text,
+                FontSize = size,
+                TextAlignment = TextAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            block.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            return block;
+        }
+
+        private static Button CalendarButton(string text, double size)
+        {
+            return new Button
+            {
+                Content = CalendarText(text, size),
+                Width = 38,
+                Height = 34,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(0),
+                Margin = new Thickness(2)
+            };
+        }
+
+        private static Brush ThemeBrush(FrameworkElement element, Brush fallback, params string[] keys)
+        {
+            return keys.Select(k => element.TryFindResource(k) as Brush).FirstOrDefault(b => b != null) ?? fallback;
         }
 
         private static string Day(DateTime? date)
