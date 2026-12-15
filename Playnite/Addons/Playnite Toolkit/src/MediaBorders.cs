@@ -59,35 +59,89 @@ namespace PlayniteToolkit
 
         private const string FileXaml = @"
 <Grid xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-      xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"" Width=""680"">
+      xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"" Width=""880"">
+    <Grid.Resources>
+        <Style x:Key=""Tile"" TargetType=""RadioButton"">
+            <Setter Property=""Margin"" Value=""0,0,12,0""/>
+            <Setter Property=""Cursor"" Value=""Hand""/>
+            <Setter Property=""Template"">
+                <Setter.Value>
+                    <ControlTemplate TargetType=""RadioButton"">
+                        <Border x:Name=""frame"" BorderThickness=""2"" CornerRadius=""8"" Padding=""8"" BorderBrush=""#55FFFFFF"" Background=""#18FFFFFF"">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property=""IsChecked"" Value=""True"">
+                                <Setter TargetName=""frame"" Property=""BorderBrush"" Value=""#7B93F5""/>
+                            </Trigger>
+                            <Trigger Property=""IsMouseOver"" Value=""True"">
+                                <Setter TargetName=""frame"" Property=""Background"" Value=""#30FFFFFF""/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Grid.Resources>
     <StackPanel>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtGame"" FontSize=""16"" FontWeight=""Bold"" TextWrapping=""Wrap""/>
-        <StackPanel Orientation=""Horizontal"" Margin=""0,8,0,0"">
-            <RadioButton x:Name=""rdoIcon"" Content=""Icon (header)"" IsChecked=""True"" Margin=""0,0,14,0"" VerticalAlignment=""Center""/>
-            <RadioButton x:Name=""rdoCover"" Content=""Cover"" Margin=""0,0,14,0"" VerticalAlignment=""Center""/>
-            <RadioButton x:Name=""rdoBackground"" Content=""Background"" VerticalAlignment=""Center""/>
-        </StackPanel>
-        <StackPanel Orientation=""Horizontal"" Margin=""0,8,0,0"">
+        <UniformGrid Columns=""3"" Margin=""0,10,-12,0"">
+            <RadioButton x:Name=""rdoIcon"" Style=""{StaticResource Tile}"" IsChecked=""True"">
+                <StackPanel>
+                    <Border Height=""64"" CornerRadius=""5"" Background=""#40000000"" ClipToBounds=""True"">
+                        <Image x:Name=""imgTileIcon"" Stretch=""Uniform""/>
+                    </Border>
+                    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Icon (Header)"" FontWeight=""Bold"" Margin=""0,6,0,0""/>
+                    <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtTileIcon"" FontSize=""12"" Opacity=""0.8""/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name=""rdoCover"" Style=""{StaticResource Tile}"">
+                <StackPanel>
+                    <Border Height=""64"" CornerRadius=""5"" Background=""#40000000"" ClipToBounds=""True"">
+                        <Image x:Name=""imgTileCover"" Stretch=""Uniform""/>
+                    </Border>
+                    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Cover"" FontWeight=""Bold"" Margin=""0,6,0,0""/>
+                    <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtTileCover"" FontSize=""12"" Opacity=""0.8""/>
+                </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name=""rdoBackground"" Style=""{StaticResource Tile}"">
+                <StackPanel>
+                    <Border Height=""64"" CornerRadius=""5"" Background=""#40000000"" ClipToBounds=""True"">
+                        <Image x:Name=""imgTileBackground"" Stretch=""Uniform""/>
+                    </Border>
+                    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Background"" FontWeight=""Bold"" Margin=""0,6,0,0""/>
+                    <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtTileBackground"" FontSize=""12"" Opacity=""0.8""/>
+                </StackPanel>
+            </RadioButton>
+        </UniformGrid>
+        <WrapPanel Margin=""0,12,0,0"">
             <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Get a picture from:"" VerticalAlignment=""Center"" Margin=""0,0,10,0""/>
-            <Button x:Name=""btnSteam"" Content=""Steam"" Padding=""10,3"" Margin=""0,0,8,0""/>
-            <Button x:Name=""btnSgdb"" Content=""SteamGridDB"" Padding=""10,3"" Margin=""0,0,8,0""/>
-            <Button x:Name=""btnIgdb"" Content=""IGDB"" Padding=""10,3"" Margin=""0,0,8,0""/>
-            <Button x:Name=""btnFile"" Content=""A file..."" Padding=""10,3"" Margin=""0,0,8,0""/>
-            <Button x:Name=""btnBuild"" Content=""Build a Header..."" Padding=""10,3""/>
-        </StackPanel>
-        <CheckBox x:Name=""chkBorder"" Content=""Add the border (untick for a picture that is already finished)"" IsChecked=""True"" Margin=""0,8,0,0""/>
+            <Button x:Name=""btnSteam"" Content=""Steam"" Padding=""12,4"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnSgdb"" Content=""SteamGridDB"" Padding=""12,4"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnIgdb"" Content=""IGDB"" Padding=""12,4"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnFile"" Content=""File..."" Padding=""12,4"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnBuild"" Content=""Build a Header..."" Padding=""12,4""/>
+        </WrapPanel>
+        <CheckBox x:Name=""chkBorder"" Content=""Add the border (untick for a picture that is already finished)"" IsChecked=""True"" Margin=""0,10,0,0""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFile"" Margin=""0,8,0,4"" TextWrapping=""Wrap"" Text=""No picture chosen yet.""/>
-        <Canvas x:Name=""cnvCrop"" Width=""680"" Height=""250"" Background=""#40000000"" ClipToBounds=""True""/>
-        <DockPanel Margin=""0,6,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Crop size"" VerticalAlignment=""Center"" Margin=""0,0,8,0""/>
-            <Slider x:Name=""sldSize"" Minimum=""0.1"" Maximum=""1"" Value=""1""/>
-        </DockPanel>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the box to move it. Preview:"" Margin=""0,8,0,4""/>
-        <Border Background=""#808080"" Height=""200"" Padding=""8"">
-            <Image x:Name=""imgPreview"" Stretch=""Uniform"" StretchDirection=""DownOnly""/>
-        </Border>
+        <StackPanel Orientation=""Horizontal"">
+            <StackPanel Width=""600"">
+                <Canvas x:Name=""cnvCrop"" Width=""600"" Height=""270"" Background=""#40000000"" ClipToBounds=""True""/>
+                <DockPanel Margin=""0,8,0,0"">
+                    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Crop size"" VerticalAlignment=""Center"" Margin=""0,0,8,0""/>
+                    <Slider x:Name=""sldSize"" Minimum=""0.1"" Maximum=""1"" Value=""1""/>
+                </DockPanel>
+                <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the box to move it."" Opacity=""0.7"" Margin=""0,4,0,0""/>
+            </StackPanel>
+            <StackPanel Width=""266"" Margin=""14,0,0,0"">
+                <Border Background=""#808080"" Height=""270"" Padding=""8"">
+                    <Image x:Name=""imgPreview"" Stretch=""Uniform"" StretchDirection=""DownOnly""/>
+                </Border>
+                <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Result"" Opacity=""0.7"" Margin=""0,8,0,0""/>
+            </StackPanel>
+        </StackPanel>
         <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
-            <Button x:Name=""btnOk"" Content=""Save all chosen"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
+            <Button x:Name=""btnOk"" Content=""Save All Chosen"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
             <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
         </StackPanel>
     </StackPanel>
@@ -184,6 +238,63 @@ namespace PlayniteToolkit
                     place();
                 };
 
+                // the three tiles: the picture the game has now (or the new one), and a short status
+                var tileKinds = new[] { ImageKind.Icon, ImageKind.Cover, ImageKind.Background };
+                var currentThumbs = new Dictionary<ImageKind, BitmapSource>();
+                var newThumbs = new Dictionary<BitmapSource, BitmapSource>();
+                Action updateTiles = () =>
+                {
+                    foreach (var tile in tileKinds)
+                    {
+                        var name = tile.ToString();
+                        var image = (Image)root.FindName("imgTile" + name);
+                        var status = (TextBlock)root.FindName("txtTile" + name);
+                        Choice chosen;
+                        if (choices.TryGetValue(tile, out chosen))
+                        {
+                            BitmapSource thumb;
+                            if (!newThumbs.TryGetValue(chosen.Source, out thumb))
+                            {
+                                thumb = Small(chosen.Source);
+                                newThumbs[chosen.Source] = thumb;
+                            }
+
+                            image.Source = thumb;
+                        }
+                        else
+                        {
+                            if (!currentThumbs.ContainsKey(tile))
+                            {
+                                BitmapSource thumb = null;
+                                var path = FilePath(Current(game, tile));
+                                if (path != null)
+                                {
+                                    try
+                                    {
+                                        thumb = Small(Load(path));
+                                    }
+                                    catch (Exception)
+                                    {
+                                        thumb = null;
+                                    }
+                                }
+
+                                currentThumbs[tile] = thumb;
+                            }
+
+                            image.Source = currentThumbs[tile];
+                        }
+
+                        var editing = tile == kind;
+                        status.Text = choices.ContainsKey(tile)
+                            ? (editing ? "Editing now - new picture chosen" : "New picture chosen")
+                            : (editing ? "Editing now" : "Unchanged");
+                        status.Foreground = choices.ContainsKey(tile)
+                            ? new SolidColorBrush(Color.FromRgb(0x6F, 0xD9, 0x8A))
+                            : (root.TryFindResource("TextBrush") as Brush ?? Brushes.White);
+                    }
+                };
+
                 // keeps what is on screen for the current type
                 Action remember = () =>
                 {
@@ -201,15 +312,7 @@ namespace PlayniteToolkit
                         ok.IsEnabled = true;
                     }
 
-                    foreach (var pair in new[]
-                    {
-                        Tuple.Create("rdoIcon", ImageKind.Icon, "Icon (header)"),
-                        Tuple.Create("rdoCover", ImageKind.Cover, "Cover"),
-                        Tuple.Create("rdoBackground", ImageKind.Background, "Background")
-                    })
-                    {
-                        ((RadioButton)root.FindName(pair.Item1)).Content = pair.Item3 + (choices.ContainsKey(pair.Item2) ? " \u2713" : string.Empty);
-                    }
+                    updateTiles();
                 };
 
                 // draws the picture and crop box; a remembered crop is kept, a new picture starts centered
@@ -368,6 +471,7 @@ namespace PlayniteToolkit
                     label.Text = saved == null ? "No picture chosen yet." : saved.Label;
                     border.IsChecked = saved == null || saved.Border;
                     show(saved);
+                    updateTiles();
                 };
                 pick("rdoIcon", ImageKind.Icon);
                 pick("rdoCover", ImageKind.Cover);
@@ -378,6 +482,7 @@ namespace PlayniteToolkit
                     remember();
                 };
                 ((Button)root.FindName("btnOk")).Click += delegate { remember(); };
+                updateTiles();
 
                 slider.ValueChanged += delegate
                 {

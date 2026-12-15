@@ -11,7 +11,8 @@ namespace PlayniteToolkit
         Icon,
         Cover,
         Background,
-        Logo // only for building headers; games have no such picture
+        Logo, // only for building headers; games have no such picture
+        Screenshot // only for building headers: a game screenshot to use as the background
     }
 
     /// <summary>One picture a site offers.</summary>
@@ -119,6 +120,24 @@ namespace PlayniteToolkit
                         var url = SteamCdn + format.Replace("${FILENAME}", file);
                         result.Add(new RemoteImage { Thumb = url, Full = url, Label = "Steam" + (key.EndsWith("_2x") ? " (large)" : string.Empty) });
                     }
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>The screenshots on a Steam store page (appdetails), largest first as listed.</summary>
+        public static List<RemoteImage> SteamScreenshots(JToken json, string appId)
+        {
+            var result = new List<RemoteImage>();
+            var entry = json is JObject ? json[appId] : null;
+            var data = entry is JObject ? entry["data"] : null;
+            foreach (var shot in Array(data is JObject ? data["screenshots"] : null))
+            {
+                var full = Str(shot, "path_full");
+                if (!string.IsNullOrEmpty(full))
+                {
+                    result.Add(new RemoteImage { Thumb = Str(shot, "path_thumbnail") ?? full, Full = full, Label = "Screenshot" });
                 }
             }
 

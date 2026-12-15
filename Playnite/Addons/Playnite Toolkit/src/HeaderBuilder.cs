@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using Playnite.SDK;
 using Playnite.SDK.Models;
 
@@ -24,29 +27,121 @@ namespace PlayniteToolkit
         <WrapPanel x:Name=""pnlLogo""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""3. ADJUST"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the logo or the background in the preview to move it."" TextWrapping=""Wrap"" Margin=""0,0,0,8""/>
-        <Button x:Name=""btnCenter"" Content=""Center logo"" Padding=""10,3"" Margin=""0,0,0,6""/>
-        <Button x:Name=""btnReset"" Content=""Reset sizes"" Padding=""10,3""/>
+        <Button x:Name=""btnCenter"" Content=""Center Logo"" Padding=""10,3"" Margin=""0,0,0,6""/>
+        <Button x:Name=""btnReset"" Content=""Reset Sizes"" Padding=""10,3""/>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""4. READABILITY"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
+        <Button x:Name=""btnAuto"" Content=""Auto Readability"" Padding=""10,3""/>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtRead"" TextWrapping=""Wrap"" Margin=""0,8,0,0""/>
     </StackPanel>
     <StackPanel x:Name=""pnlRight"" Width=""690"">
         <Border x:Name=""brdPreview"" Background=""#808080"" Width=""690"" Height=""322.5"">
             <Canvas x:Name=""cnv"" Width=""690"" Height=""322.5"" ClipToBounds=""True""/>
         </Border>
         <DockPanel Margin=""0,10,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo size"" Width=""120""/>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo size"" Width=""140""/>
             <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtLogo"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
             <Slider x:Name=""sldLogo"" Minimum=""0.1"" Maximum=""1.5"" Value=""0.6""/>
         </DockPanel>
         <DockPanel Margin=""0,4,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Background zoom"" Width=""120""/>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Background zoom"" Width=""140""/>
             <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtZoom"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
             <Slider x:Name=""sldZoom"" Minimum=""1"" Maximum=""3"" Value=""1""/>
         </DockPanel>
+        <DockPanel Margin=""0,4,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Darken behind logo"" Width=""140""/>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtDark"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
+            <Slider x:Name=""sldDark"" Minimum=""0"" Maximum=""0.8"" Value=""0""/>
+        </DockPanel>
+        <DockPanel Margin=""0,4,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo edge"" Width=""140"" VerticalAlignment=""Center""/>
+            <ComboBox x:Name=""cmbEdge"" Width=""130"" HorizontalAlignment=""Left"" SelectedIndex=""0"">
+                <ComboBoxItem Content=""None""/>
+                <ComboBoxItem Content=""Shadow""/>
+                <ComboBoxItem Content=""Outline""/>
+                <ComboBoxItem Content=""Glow""/>
+            </ComboBox>
+        </DockPanel>
+        <DockPanel Margin=""0,4,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Edge strength"" Width=""140""/>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtEdge"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
+            <Slider x:Name=""sldEdge"" Minimum=""0.1"" Maximum=""1"" Value=""0.6""/>
+        </DockPanel>
         <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
-            <Button x:Name=""btnOk"" Content=""Use this header"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
+            <Button x:Name=""btnOk"" Content=""Use This Header"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
             <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
         </StackPanel>
     </StackPanel>
 </DockPanel>";
+
+        /// <summary>A picture shrunk to a small grid of brightness and see-through values, for measuring contrast.</summary>
+        private class Samples
+        {
+            public BitmapSource Source;
+            public int Width;
+            public int Height;
+            public float[] Light;
+            public float[] Alpha;
+        }
+
+        /// <summary>How well the logo stands out from what is behind it.</summary>
+        private class Reading
+        {
+            public bool Any;
+            public bool LightLogo = true;
+            public double Worst;
+        }
+
+        /// <summary>Everything drawn for one header: used for the preview and again, full size, for the saved picture.</summary>
+        private class Scene
+        {
+            public Image Back;
+            public Rectangle Patch;
+            public Image[] Logo;
+        }
+
+        private static float[] linear;
+
+        private static float Lin(byte value)
+        {
+            if (linear == null)
+            {
+                var table = new float[256];
+                for (var i = 0; i < 256; i++)
+                {
+                    var c = i / 255.0;
+                    table[i] = (float)(c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4));
+                }
+
+                linear = table;
+            }
+
+            return linear[value];
+        }
+
+        private static Samples Sample(BitmapSource source, int longest)
+        {
+            var factor = Math.Min(1.0, longest / (double)Math.Max(source.PixelWidth, source.PixelHeight));
+            BitmapSource scaled = source;
+            if (factor < 1)
+            {
+                scaled = new TransformedBitmap(source, new ScaleTransform(factor, factor));
+            }
+
+            var bgra = new FormatConvertedBitmap(scaled, PixelFormats.Bgra32, null, 0);
+            var w = bgra.PixelWidth;
+            var h = bgra.PixelHeight;
+            var data = new byte[w * h * 4];
+            bgra.CopyPixels(data, w * 4, 0);
+            var result = new Samples { Source = source, Width = w, Height = h, Light = new float[w * h], Alpha = new float[w * h] };
+            for (var i = 0; i < w * h; i++)
+            {
+                var p = i * 4;
+                result.Light[i] = 0.0722f * Lin(data[p]) + 0.7152f * Lin(data[p + 1]) + 0.2126f * Lin(data[p + 2]);
+                result.Alpha[i] = data[p + 3] / 255f;
+            }
+
+            return result;
+        }
 
         /// <summary>The finished picture saved into "folder", or null if cancelled.</summary>
         public static string Build(IPlayniteAPI api, ImageSources sources, Game game, BitmapSource currentBackground, string folder, bool cover)
@@ -57,7 +152,7 @@ namespace PlayniteToolkit
             var startSize = cover ? 0.75 : 0.6; // the logo's size to begin with
             var content = (FrameworkElement)XamlReader.Parse(Xaml);
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
-            window.Title = (cover ? "Build a cover for " : "Build a header for ") + game.Name;
+            window.Title = (cover ? "Build a Cover for " : "Build a Header for ") + game.Name;
             window.Content = content;
             window.SizeToContent = SizeToContent.WidthAndHeight;
             window.ResizeMode = ResizeMode.NoResize;
@@ -71,19 +166,21 @@ namespace PlayniteToolkit
             ((FrameworkElement)content.FindName("pnlRight")).Width = Math.Max(460, Width * Shown); // room for the sliders
             var logoSize = (Slider)content.FindName("sldLogo");
             var zoom = (Slider)content.FindName("sldZoom");
+            var darken = (Slider)content.FindName("sldDark");
+            var edge = (ComboBox)content.FindName("cmbEdge");
+            var edgeStrength = (Slider)content.FindName("sldEdge");
             var ok = (Button)content.FindName("btnOk");
-            ok.Content = cover ? "Use this cover" : "Use this header";
+            ok.Content = cover ? "Use This Cover" : "Use This Header";
             logoSize.Value = startSize;
 
             BitmapSource back = currentBackground;
             BitmapSource logo = null;
+            Samples backSamples = null;
+            Samples logoSamples = null;
+            var lightLogo = true; // a light logo gets a dark patch and edge, a dark one a light patch and edge
             var noLogo = false; // "No Logo": the header is the background alone
             var backCenter = new Point(Width / 2, Height / 2);
             var logoCenter = new Point(Width / 2, Height / 2);
-            var backImage = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll };
-            var logoImage = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll };
-            canvas.Children.Add(backImage);
-            canvas.Children.Add(logoImage);
 
             // where each picture sits, in the 920 x 430 picture
             Func<Rect> backRect = () =>
@@ -104,8 +201,114 @@ namespace PlayniteToolkit
                 var h = logo.PixelHeight * scale;
                 return new Rect(logoCenter.X - w / 2, logoCenter.Y - h / 2, w, h);
             };
+            // the soft patch behind the logo: an oval a little bigger than the logo
+            Func<Rect> patchRect = () =>
+            {
+                var r = logoRect();
+                var rx = r.Width / 2 * 1.25 + 25;
+                var ry = r.Height / 2 * 1.5 + 25;
+                return new Rect(r.X + r.Width / 2 - rx, r.Y + r.Height / 2 - ry, rx * 2, ry * 2);
+            };
 
-            Action<Image, BitmapSource, Func<Rect>> place = (image, source, rect) =>
+            // the weakest parts of the logo against what is behind it, with this much darkening (or lightening)
+            Func<double, Reading> measure = d =>
+            {
+                var reading = new Reading();
+                if (back == null || logo == null)
+                {
+                    return reading;
+                }
+
+                if (backSamples == null || backSamples.Source != back)
+                {
+                    backSamples = Sample(back, 200);
+                }
+
+                if (logoSamples == null || logoSamples.Source != logo)
+                {
+                    logoSamples = Sample(logo, 128);
+                }
+
+                double sum = 0, count = 0;
+                for (var i = 0; i < logoSamples.Light.Length; i++)
+                {
+                    if (logoSamples.Alpha[i] > 0.5)
+                    {
+                        sum += logoSamples.Light[i];
+                        count++;
+                    }
+                }
+
+                if (count < 1)
+                {
+                    return reading;
+                }
+
+                reading.LightLogo = sum / count > 0.18;
+                var br = backRect();
+                var lr = logoRect();
+                var pr = patchRect();
+                var centerX = pr.X + pr.Width / 2;
+                var centerY = pr.Y + pr.Height / 2;
+                var contrasts = new List<double>();
+                for (var y = 0; y < logoSamples.Height; y++)
+                {
+                    for (var x = 0; x < logoSamples.Width; x++)
+                    {
+                        var at = y * logoSamples.Width + x;
+                        if (logoSamples.Alpha[at] <= 0.5)
+                        {
+                            continue;
+                        }
+
+                        var px = lr.X + (x + 0.5) / logoSamples.Width * lr.Width;
+                        var py = lr.Y + (y + 0.5) / logoSamples.Height * lr.Height;
+                        if (px < 0 || py < 0 || px > Width || py > Height)
+                        {
+                            continue;
+                        }
+
+                        var u = Math.Max(0, Math.Min(0.9999, (px - br.X) / br.Width));
+                        var v = Math.Max(0, Math.Min(0.9999, (py - br.Y) / br.Height));
+                        double lb = backSamples.Light[(int)(v * backSamples.Height) * backSamples.Width + (int)(u * backSamples.Width)];
+                        var dx = (px - centerX) / (pr.Width / 2);
+                        var dy = (py - centerY) / (pr.Height / 2);
+                        var radius = Math.Sqrt(dx * dx + dy * dy);
+                        var fade = radius <= 0.55 ? 1.0 : (radius >= 1 ? 0.0 : 1 - (radius - 0.55) / 0.45);
+                        var amount = d * fade;
+                        lb = reading.LightLogo ? lb * (1 - amount) : lb + (1 - lb) * amount;
+                        double ll = logoSamples.Light[at];
+                        contrasts.Add((Math.Max(ll, lb) + 0.05) / (Math.Min(ll, lb) + 0.05));
+                    }
+                }
+
+                if (contrasts.Count > 0)
+                {
+                    contrasts.Sort();
+                    reading.Worst = contrasts[(int)(contrasts.Count * 0.15)]; // the weak parts count, like a thin letter on a bright spot
+                    reading.Any = true;
+                }
+
+                return reading;
+            };
+
+            Func<Scene> newScene = () =>
+            {
+                var scene = new Scene
+                {
+                    Back = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll },
+                    Patch = new Rectangle { IsHitTestVisible = false },
+                    Logo = new Image[3]
+                };
+                for (var i = 0; i < scene.Logo.Length; i++)
+                {
+                    scene.Logo[i] = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll };
+                }
+
+                return scene;
+            };
+
+            Action<Image, BitmapSource, Func<Rect>, double> place = (image, source, rect, k) =>
             {
                 image.Source = source;
                 if (source == null)
@@ -114,21 +317,113 @@ namespace PlayniteToolkit
                 }
 
                 var r = rect();
-                image.Width = r.Width * Shown;
-                image.Height = r.Height * Shown;
-                Canvas.SetLeft(image, r.X * Shown);
-                Canvas.SetTop(image, r.Y * Shown);
+                image.Width = r.Width * k;
+                image.Height = r.Height * k;
+                Canvas.SetLeft(image, r.X * k);
+                Canvas.SetTop(image, r.Y * k);
             };
+
+            // draws everything at scale k (the preview is smaller than the saved picture)
+            Action<Scene, double> layout = (scene, k) =>
+            {
+                place(scene.Back, back, backRect, k);
+                var haveLogo = logo != null;
+                var style = edge.SelectedIndex;
+                var strength = edgeStrength.Value;
+                var dark = lightLogo; // a light logo gets a dark edge
+                Effect effect = null;
+                var layers = 1;
+                if (style == 1)
+                {
+                    effect = new DropShadowEffect { Color = Colors.Black, Direction = 270, ShadowDepth = (2 + 4 * strength) * k, BlurRadius = (4 + 14 * strength) * k, Opacity = 0.55 + 0.4 * strength };
+                    layers = strength > 0.75 ? 2 : 1;
+                }
+                else if (style == 2)
+                {
+                    effect = new DropShadowEffect { Color = dark ? Colors.Black : Colors.White, ShadowDepth = 0, BlurRadius = (2 + 2 * strength) * k, Opacity = 1 };
+                    layers = 1 + (int)Math.Round(strength * 2);
+                }
+                else if (style == 3)
+                {
+                    effect = new DropShadowEffect { Color = dark ? Colors.Black : Colors.White, ShadowDepth = 0, BlurRadius = (8 + 20 * strength) * k, Opacity = 0.7 + 0.3 * strength };
+                    layers = strength > 0.5 ? 2 : 1;
+                }
+
+                for (var i = 0; i < scene.Logo.Length; i++)
+                {
+                    place(scene.Logo[i], logo, logoRect, k);
+                    scene.Logo[i].Effect = effect;
+                    scene.Logo[i].Visibility = haveLogo && i < layers ? Visibility.Visible : Visibility.Collapsed;
+                }
+
+                var amount = darken.Value;
+                if (haveLogo && amount > 0.001)
+                {
+                    var pr = patchRect();
+                    var color = lightLogo ? Colors.Black : Colors.White;
+                    var solid = Color.FromArgb((byte)Math.Round(amount * 255), color.R, color.G, color.B);
+                    var clear = Color.FromArgb(0, color.R, color.G, color.B);
+                    var brush = new RadialGradientBrush { GradientOrigin = new Point(0.5, 0.5), Center = new Point(0.5, 0.5), RadiusX = 0.5, RadiusY = 0.5 };
+                    brush.GradientStops.Add(new GradientStop(solid, 0));
+                    brush.GradientStops.Add(new GradientStop(solid, 0.55));
+                    brush.GradientStops.Add(new GradientStop(clear, 1));
+                    scene.Patch.Fill = brush;
+                    scene.Patch.Width = pr.Width * k;
+                    scene.Patch.Height = pr.Height * k;
+                    Canvas.SetLeft(scene.Patch, pr.X * k);
+                    Canvas.SetTop(scene.Patch, pr.Y * k);
+                    scene.Patch.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    scene.Patch.Visibility = Visibility.Collapsed;
+                }
+            };
+
+            Action<Canvas, Scene> addTo = (target, scene) =>
+            {
+                target.Children.Add(scene.Back);
+                target.Children.Add(scene.Patch);
+                foreach (var layer in scene.Logo)
+                {
+                    target.Children.Add(layer);
+                }
+            };
+
+            var shown = newScene();
+            addTo(canvas, shown);
+
             var logoPercent = (TextBlock)content.FindName("txtLogo");
             var zoomPercent = (TextBlock)content.FindName("txtZoom");
+            var darkPercent = (TextBlock)content.FindName("txtDark");
+            var edgePercent = (TextBlock)content.FindName("txtEdge");
+            var readout = (TextBlock)content.FindName("txtRead");
             Action draw = () =>
             {
                 logoPercent.Text = Math.Round(logoSize.Value * 100) + "%";
                 zoomPercent.Text = Math.Round(zoom.Value * 100) + "%";
-                place(backImage, back, backRect);
-                place(logoImage, logo, logoRect);
-                logoImage.Visibility = logo == null ? Visibility.Collapsed : Visibility.Visible;
+                darkPercent.Text = Math.Round(darken.Value * 100) + "%";
+                edgePercent.Text = Math.Round(edgeStrength.Value * 100) + "%";
+                if (back != null && logo != null)
+                {
+                    var now = measure(darken.Value);
+                    if (now.Any)
+                    {
+                        lightLogo = now.LightLogo;
+                        readout.Text = "Readability: " + (now.Worst >= 4.5 ? "Good" : now.Worst >= 3 ? "Fair" : "Poor") +
+                                       " (" + now.Worst.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " : 1 at the weakest parts, before any edge)";
+                    }
+                }
+                else
+                {
+                    readout.Text = string.Empty;
+                }
+
+                layout(shown, Shown);
                 logoSize.IsEnabled = logo != null;
+                darken.IsEnabled = logo != null;
+                edge.IsEnabled = logo != null;
+                edgeStrength.IsEnabled = logo != null && edge.SelectedIndex > 0;
                 ok.IsEnabled = back != null && (logo != null || noLogo);
             };
 
@@ -170,10 +465,17 @@ namespace PlayniteToolkit
                     image.ReleaseMouseCapture();
                 };
             };
-            drag(backImage, false);
-            drag(logoImage, true);
+            drag(shown.Back, false);
+            foreach (var layer in shown.Logo)
+            {
+                drag(layer, true);
+            }
+
             logoSize.ValueChanged += delegate { draw(); };
             zoom.ValueChanged += delegate { draw(); };
+            darken.ValueChanged += delegate { draw(); };
+            edgeStrength.ValueChanged += delegate { draw(); };
+            edge.SelectionChanged += delegate { draw(); };
 
             ((Button)content.FindName("btnCenter")).Click += delegate
             {
@@ -185,6 +487,38 @@ namespace PlayniteToolkit
                 backCenter = new Point(Width / 2, Height / 2);
                 logoSize.Value = startSize;
                 zoom.Value = 1;
+                draw();
+            };
+
+            // picks the least darkening that makes the weak parts of the logo easy to read, and a matching edge
+            ((Button)content.FindName("btnAuto")).Click += delegate
+            {
+                if (back == null || logo == null)
+                {
+                    readout.Text = "Choose a background and a logo first.";
+                    return;
+                }
+
+                var amount = 0.0;
+                var reading = measure(0);
+                while (reading.Any && reading.Worst < 4.5 && amount < 0.75)
+                {
+                    amount += 0.05;
+                    reading = measure(amount);
+                }
+
+                lightLogo = reading.LightLogo;
+                darken.Value = Math.Min(0.8, amount);
+                if (amount < 0.01 && reading.Worst >= 4.5)
+                {
+                    edge.SelectedIndex = 0; // already stands out on its own
+                }
+                else
+                {
+                    edge.SelectedIndex = reading.LightLogo ? 1 : 3;
+                    edgeStrength.Value = amount > 0.4 ? 0.8 : 0.6;
+                }
+
                 draw();
             };
 
@@ -235,7 +569,7 @@ namespace PlayniteToolkit
                     }
                 }
 
-                var into = Path.Combine(folder, kind.ToString());
+                var into = System.IO.Path.Combine(folder, kind.ToString());
                 Directory.CreateDirectory(into);
                 return ImagePicker.Pick(api, sources, site, game, kind, into);
             };
@@ -246,12 +580,13 @@ namespace PlayniteToolkit
             };
 
             add("pnlBack", "Steam", () => fromSite(ImageSite.Steam, ImageKind.Background));
+            add("pnlBack", "Steam Screenshots", () => fromSite(ImageSite.Steam, ImageKind.Screenshot));
             add("pnlBack", "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Background));
             add("pnlBack", "IGDB", () => fromSite(ImageSite.Igdb, ImageKind.Background));
-            add("pnlBack", "A file...", fromFile);
+            add("pnlBack", "File...", fromFile);
             add("pnlLogo", "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo));
             add("pnlLogo", "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Logo));
-            add("pnlLogo", "A file...", fromFile);
+            add("pnlLogo", "File...", fromFile);
             var none = new Button { Content = "No Logo", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 6) };
             none.Click += delegate
             {
@@ -264,27 +599,21 @@ namespace PlayniteToolkit
             string result = null;
             ok.Click += delegate
             {
-                var visual = new DrawingVisual();
-                var group = new DrawingGroup();
-                RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.HighQuality);
-                group.Children.Add(new ImageDrawing(back, backRect()));
-                if (logo != null)
-                {
-                    group.Children.Add(new ImageDrawing(logo, logoRect()));
-                }
-
-                using (var dc = visual.RenderOpen())
-                {
-                    dc.PushClip(new RectangleGeometry(new Rect(0, 0, Width, Height)));
-                    dc.DrawDrawing(group);
-                    dc.Pop();
-                }
+                // the same scene again at full size, so the saved picture matches the preview
+                var full = new Canvas { Width = Width, Height = Height, ClipToBounds = true };
+                RenderOptions.SetBitmapScalingMode(full, BitmapScalingMode.HighQuality);
+                var scene = newScene();
+                addTo(full, scene);
+                layout(scene, 1.0);
+                full.Measure(new Size(Width, Height));
+                full.Arrange(new Rect(0, 0, Width, Height));
+                full.UpdateLayout();
 
                 var target = new RenderTargetBitmap((int)Width, (int)Height, 96, 96, PixelFormats.Pbgra32);
-                target.Render(visual);
+                target.Render(full);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(target));
-                result = Path.Combine(folder, cover ? "Built cover.png" : "Built header.png");
+                result = System.IO.Path.Combine(folder, cover ? "Built cover.png" : "Built header.png");
                 using (var stream = File.Create(result))
                 {
                     encoder.Save(stream);

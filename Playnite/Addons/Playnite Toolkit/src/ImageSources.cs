@@ -293,6 +293,12 @@ namespace PlayniteToolkit
                 return ImageParsing.SgdbImages(await Get(ImageParsing.SgdbImagesUrl(found.Id, kind), Open(Load().SteamGridDb)));
             }
 
+            if (kind == ImageKind.Screenshot)
+            {
+                var details = await Get("https://store.steampowered.com/api/appdetails?appids=" + long.Parse(found.Id) + "&l=english", null);
+                return ImageParsing.SteamScreenshots(details, found.Id);
+            }
+
             var input = "{\"ids\":[{\"appid\":" + long.Parse(found.Id) + "}],\"context\":{\"language\":\"english\",\"country_code\":\"US\"}," +
                         "\"data_request\":{\"include_assets\":true}}";
             if (kind == ImageKind.Logo)
