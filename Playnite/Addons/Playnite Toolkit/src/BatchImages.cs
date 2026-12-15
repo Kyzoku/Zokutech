@@ -320,6 +320,7 @@ namespace PlayniteToolkit
         private bool Confirm(string title, string okText, StackPanel panel)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
+            Look.Apply(window);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
             var ok = new Button { Content = okText, Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 10, 0) };
             ok.Click += delegate { window.DialogResult = true; };
@@ -338,6 +339,7 @@ namespace PlayniteToolkit
         private bool Review(List<Proposal> found, string temp, bool replace)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
             var content = new DockPanel { Margin = new Thickness(16) };
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };

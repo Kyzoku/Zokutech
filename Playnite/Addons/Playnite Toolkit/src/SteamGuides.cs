@@ -760,6 +760,7 @@ namespace PlayniteToolkit
         private void Review(List<Candidate> found, Result result)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
             var list = new StackPanel();
             var boxes = new List<CheckBox>();
             // the ones that need a decision go first
@@ -930,6 +931,7 @@ namespace PlayniteToolkit
             }
 
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
             var list = new StackPanel();
             var shown = entries.Count;
             var counter = ListTools.CountText();
@@ -1037,6 +1039,7 @@ namespace PlayniteToolkit
         private void ShowText(string text)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
             window.Title = ToolkitPlugin.Title;
             window.Content = new TextBox
             {

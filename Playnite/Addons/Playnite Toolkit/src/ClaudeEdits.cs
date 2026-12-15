@@ -1224,6 +1224,7 @@ namespace PlayniteToolkit
             var content = (FrameworkElement)XamlReader.Parse(PreviewXaml);
             var opts = new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true };
             var window = api.Dialogs.CreateWindow(opts);
+            Look.Apply(window);
             window.Title = Title + " - Apply edits";
             window.Content = content;
             window.Width = 1180;

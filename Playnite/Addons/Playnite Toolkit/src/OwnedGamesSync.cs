@@ -199,6 +199,7 @@ namespace PlayniteToolkit
             panel.Children.Add(note);
 
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
             var close = new System.Windows.Controls.Button
             {
                 Content = "Close",

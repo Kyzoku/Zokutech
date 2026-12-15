@@ -148,6 +148,7 @@ namespace PlayniteToolkit
             Dictionary<string, Func<Action<ToolEntry>, UIElement>> custom)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
             ToolEntry chosen = null;
             Action<ToolEntry> pick = entry =>
             {

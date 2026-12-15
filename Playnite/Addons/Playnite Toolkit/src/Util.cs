@@ -231,6 +231,7 @@ namespace PlayniteToolkit
             var content = (FrameworkElement)XamlReader.Parse(xaml);
             var opts = new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false };
             var window = api.Dialogs.CreateWindow(opts);
+            Look.Apply(window);
             window.Title = title;
             window.Content = content;
             window.SizeToContent = SizeToContent.WidthAndHeight;

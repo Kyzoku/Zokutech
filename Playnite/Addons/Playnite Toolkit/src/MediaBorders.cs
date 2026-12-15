@@ -72,7 +72,8 @@ namespace PlayniteToolkit
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property=""IsChecked"" Value=""True"">
-                                <Setter TargetName=""frame"" Property=""BorderBrush"" Value=""#7B93F5""/>
+                                <Setter TargetName=""frame"" Property=""BorderBrush"" Value=""#1E90FF""/>
+                                <Setter TargetName=""frame"" Property=""Background"" Value=""#801668C4""/>
                             </Trigger>
                             <Trigger Property=""IsMouseOver"" Value=""True"">
                                 <Setter TargetName=""frame"" Property=""Background"" Value=""#30FFFFFF""/>
@@ -612,6 +613,7 @@ namespace PlayniteToolkit
             panel.Children.Add(buttons);
 
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
+            Look.Apply(window);
             window.Title = "Copy Images to Other Copies";
             window.Content = panel;
             window.SizeToContent = SizeToContent.WidthAndHeight;
@@ -815,6 +817,7 @@ namespace PlayniteToolkit
         {
             var content = (FrameworkElement)XamlReader.Parse(BatchXaml);
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
             window.Title = Title;
             window.Content = content;
             window.Width = 760;

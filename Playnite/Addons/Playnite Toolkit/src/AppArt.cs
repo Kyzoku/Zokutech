@@ -156,6 +156,7 @@ namespace PlayniteToolkit
         private void PreviewArt(ArtPainter painter, ArtState art, List<ArtRow> rows, List<string> missing)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
             var apply = false;
             var side = new ListBox();
             var details = new ScrollViewer
@@ -590,6 +591,7 @@ namespace PlayniteToolkit
         private void Enlarge(BitmapSource picture)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false });
+            Look.Apply(window);
             var image = new Image
             {
                 Source = picture,

@@ -36,6 +36,7 @@ namespace PlayniteToolkit
         {
             var content = (FrameworkElement)XamlReader.Parse(Xaml);
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
             var siteName = ImageSources.SiteName(site);
             var others = site == ImageSite.Others || site == ImageSite.SteamPlus; // a window with a section for each search
             window.Title = siteName + " - " + kind + " for " + game.Name;

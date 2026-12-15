@@ -94,7 +94,7 @@ namespace PlayniteToolkit
 
                 for (var i = 0; i < filterButtons.Count; i++)
                 {
-                    filterButtons[i].FontWeight = i == filter ? FontWeights.Bold : FontWeights.Normal;
+                    filterButtons[i].Tag = i == filter ? Look.Selected : null;
                 }
 
                 hint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;

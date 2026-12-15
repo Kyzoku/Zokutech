@@ -244,6 +244,7 @@ namespace PlayniteToolkit
             var startSize = cover ? 0.75 : 0.6; // the logo's size to begin with
             var content = (FrameworkElement)XamlReader.Parse(Xaml);
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
+            Look.Apply(window);
             window.Title = (cover ? "Build a Cover for " : "Build a Header for ") + game.Name;
             window.Content = content;
             window.SizeToContent = SizeToContent.WidthAndHeight;

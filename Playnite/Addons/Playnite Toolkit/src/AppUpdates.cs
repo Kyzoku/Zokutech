@@ -1232,6 +1232,7 @@ namespace PlayniteToolkit
             List<CheckBox> ticks = null, Func<string> check = null)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false });
+            Look.Apply(window);
             var ok = false;
 
             var buttons = new StackPanel
