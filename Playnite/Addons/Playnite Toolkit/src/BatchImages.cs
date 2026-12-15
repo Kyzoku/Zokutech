@@ -49,11 +49,12 @@ namespace PlayniteToolkit
                 panel.Children.Add(box);
                 return box;
             };
-            panel.Children.Add(Line(games.Count + " game(s) selected. Images that already have your border are left alone."));
+            panel.Children.Add(Line(games.Count + " game(s) selected. Images that already have your border are left alone, unless you replace them below."));
             var kinds = new[] { ImageKind.Icon, ImageKind.Cover, ImageKind.Background };
             var kindBoxes = kinds.Select(k => tick(KindName(k), true)).ToList();
             var copiesBox = tick("Also give them to other copies with the same name", true);
             var againBox = tick("Include games I skipped in an earlier review", false);
+            var replaceBox = tick("Replace pictures I already have (to try different ones)", false);
             panel.Children.Add(Line("Pictures come from Steam, then SteamGridDB. Up to " + PerRun +
                 " games are reviewed at a time; run it again for the next ones."));
             if (!Confirm("Get images", "Start", panel))
@@ -73,25 +74,26 @@ namespace PlayniteToolkit
             }
 
             var giveCopies = copiesBox.IsChecked == true;
+            var replace = replaceBox.IsChecked == true;
             var skipFile = System.IO.Path.Combine(dataPath, "batch-skipped.txt");
             var skipped = new HashSet<string>(File.Exists(skipFile) ? File.ReadAllLines(skipFile) : new string[0]);
             var library = api.Database.Games.ToList().ToLookup(g => SeriesDates.Key(g.Name));
             var temp = Util.NewTempDir();
             try
             {
-                var found = Collect(games, wanted, giveCopies, againBox.IsChecked == true, skipped, library, temp);
+                var found = Collect(games, wanted, giveCopies, againBox.IsChecked == true, replace, skipped, library, temp);
                 if (found.Count == 0)
                 {
                     api.Dialogs.ShowMessage("Nothing to do: the selected images are finished, or were skipped before.", Title);
                     return;
                 }
 
-                if (!Review(found, temp))
+                if (!Review(found, temp, replace))
                 {
                     return;
                 }
 
-                SaveReviewed(found, giveCopies, library, skipped);
+                SaveReviewed(found, giveCopies, replace, library, skipped);
                 File.WriteAllLines(skipFile, skipped.ToArray());
             }
             finally
@@ -102,7 +104,7 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ finding
 
-        private List<Proposal> Collect(List<Game> games, List<ImageKind> wanted, bool giveCopies, bool again,
+        private List<Proposal> Collect(List<Game> games, List<ImageKind> wanted, bool giveCopies, bool again, bool replace,
             HashSet<string> skipped, ILookup<string, Game> library, string temp)
         {
             var found = new List<Proposal>();
@@ -129,7 +131,8 @@ namespace PlayniteToolkit
                     {
                         // one row per name when the result is shared with the copies
                         var name = SeriesDates.Key(game.Name);
-                        if ((!again && skipped.Contains(game.Id + " " + kind)) || Finished(game, kind)
+                        // replacing looks at every picture, finished or skipped before
+                        if ((!replace && ((!again && skipped.Contains(game.Id + " " + kind)) || Finished(game, kind)))
                             || (giveCopies && !seen.Add(name + "|" + kind)))
                         {
                             continue;
@@ -142,11 +145,14 @@ namespace PlayniteToolkit
                             if (path != null)
                             {
                                 item.Before = Small(Load(path));
-                                string problem;
-                                var framed = Build(path, kind, out problem);
-                                if (framed != null)
+                                if (!replace)
                                 {
-                                    Keep(item, framed, "border added", temp);
+                                    string problem;
+                                    var framed = Build(path, kind, out problem);
+                                    if (framed != null)
+                                    {
+                                        Keep(item, framed, "border added", temp);
+                                    }
                                 }
                             }
                         }
@@ -155,7 +161,7 @@ namespace PlayniteToolkit
                             // unreadable picture: get a new one
                         }
 
-                        if (item.File == null && giveCopies)
+                        if (item.File == null && giveCopies && !replace)
                         {
                             var copy = library[name].FirstOrDefault(g => g.Id != game.Id && Finished(g, kind));
                             if (copy != null)
@@ -324,13 +330,16 @@ namespace PlayniteToolkit
             return window.ShowDialog() == true;
         }
 
-        private bool Review(List<Proposal> found, string temp)
+        private bool Review(List<Proposal> found, string temp, bool replace)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
             var content = new DockPanel { Margin = new Thickness(16) };
 
-            var top = Line("Untick what you don't want, or choose a different picture. Left: now. Right: new. " +
-                "Games with nothing found are listed unticked.");
+            var top = Line(replace
+                ? "Tick the ones to replace, or choose a different picture, which ticks it. Left: now. Right: new. " +
+                  "Nothing else changes."
+                : "Untick what you don't want, or choose a different picture. Left: now. Right: new. " +
+                  "Games with nothing found are listed unticked.");
             top.Margin = new Thickness(0, 0, 0, 8);
             DockPanel.SetDock(top, Dock.Top);
             content.Children.Add(top);
@@ -352,7 +361,7 @@ namespace PlayniteToolkit
                 var title = Line(string.Empty);
                 Action describe = () => title.Text = item.Game.Name + " - " + KindName(item.Kind) + "  (" + (item.Origin ?? "nothing found") + ")";
                 describe();
-                item.Box = new CheckBox { Content = title, IsChecked = item.File != null, IsEnabled = item.File != null, Margin = new Thickness(0, 10, 0, 4) };
+                item.Box = new CheckBox { Content = title, IsChecked = !replace && item.File != null, IsEnabled = item.File != null, Margin = new Thickness(0, 10, 0, 4) };
                 rows.Children.Add(item.Box);
 
                 var pictures = new StackPanel { Orientation = Orientation.Horizontal };
@@ -432,7 +441,7 @@ namespace PlayniteToolkit
             return window.ShowDialog() == true;
         }
 
-        private void SaveReviewed(List<Proposal> found, bool giveCopies, ILookup<string, Game> library, HashSet<string> skipped)
+        private void SaveReviewed(List<Proposal> found, bool giveCopies, bool replace, ILookup<string, Game> library, HashSet<string> skipped)
         {
             var stamp = DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss");
             var count = 0;
@@ -444,7 +453,11 @@ namespace PlayniteToolkit
                     var key = item.Game.Id + " " + item.Kind;
                     if (item.Box.IsChecked != true)
                     {
-                        skipped.Add(key);
+                        if (!replace)
+                        {
+                            skipped.Add(key); // keeping a picture you have isn't "skipped"
+                        }
+
                         continue;
                     }
 
@@ -458,7 +471,7 @@ namespace PlayniteToolkit
 
                     foreach (var copy in library[SeriesDates.Key(item.Game.Name)])
                     {
-                        if (copy.Id != item.Game.Id && !listed.Contains(copy.Id + " " + item.Kind) && !Finished(copy, item.Kind))
+                        if (copy.Id != item.Game.Id && !listed.Contains(copy.Id + " " + item.Kind) && (replace || !Finished(copy, item.Kind)))
                         {
                             Save(copy, item.Kind, null, item.File, stamp);
                             count++;

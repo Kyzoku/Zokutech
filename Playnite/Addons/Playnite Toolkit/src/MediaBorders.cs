@@ -276,14 +276,19 @@ namespace PlayniteToolkit
                     }
                 };
 
-                // headers only: a logo on a background
+                // headers and covers: a logo on a background
                 var build = (Button)root.FindName("btnBuild");
                 build.Click += delegate
                 {
                     // start from the background picked here, else the game's own (without its old frame)
                     Choice chosenBack;
                     BitmapSource start = null;
-                    if (choices.TryGetValue(ImageKind.Background, out chosenBack))
+                    var cover = kind == ImageKind.Cover;
+                    if (cover)
+                    {
+                        // a wide background makes a poor cover, so you pick one in the builder
+                    }
+                    else if (choices.TryGetValue(ImageKind.Background, out chosenBack))
                     {
                         start = chosenBack.Source;
                     }
@@ -307,17 +312,25 @@ namespace PlayniteToolkit
                         }
                     }
 
-                    var folder = System.IO.Path.Combine(temp, "Header");
+                    var folder = System.IO.Path.Combine(temp, cover ? "BuiltCover" : "Header");
                     Directory.CreateDirectory(folder);
-                    var made = HeaderBuilder.Build(api, sources, game, start, folder);
+                    var made = HeaderBuilder.Build(api, sources, game, start, folder, cover);
                     if (made != null)
                     {
                         border.IsChecked = true;
-                        open(made, "Built header");
+                        open(made, cover ? "Built cover" : "Built header");
                     }
                 };
-                ((RadioButton)root.FindName("rdoIcon")).Checked += delegate { build.IsEnabled = true; };
-                ((RadioButton)root.FindName("rdoCover")).Checked += delegate { build.IsEnabled = false; };
+                ((RadioButton)root.FindName("rdoIcon")).Checked += delegate
+                {
+                    build.IsEnabled = true;
+                    build.Content = "Build a header...";
+                };
+                ((RadioButton)root.FindName("rdoCover")).Checked += delegate
+                {
+                    build.IsEnabled = true;
+                    build.Content = "Build a cover...";
+                };
                 ((RadioButton)root.FindName("rdoBackground")).Checked += delegate { build.IsEnabled = false; };
 
                 Action<string, ImageSite> online = (button, site) => ((Button)root.FindName(button)).Click += delegate

@@ -11,46 +11,53 @@ using Playnite.SDK.Models;
 
 namespace PlayniteToolkit
 {
-    /// <summary>Makes a header for a game that has none: a logo placed on a background.</summary>
+    /// <summary>Makes a header or cover: a logo placed on a background.</summary>
     internal static class HeaderBuilder
     {
-        private const double Width = 920;
-        private const double Height = 430;
-        private const double Shown = 0.75; // the 920 x 430 picture is drawn at this size
-
         private const string Xaml = @"
-<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"" Width=""690"">
-    <WrapPanel x:Name=""pnlBack"">
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Background:"" Width=""90"" VerticalAlignment=""Center""/>
-    </WrapPanel>
-    <WrapPanel x:Name=""pnlLogo"" Margin=""0,8,0,0"">
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo:"" Width=""90"" VerticalAlignment=""Center""/>
-    </WrapPanel>
-    <Border Background=""#808080"" Margin=""0,10,0,0"" Width=""690"" Height=""322.5"">
-        <Canvas x:Name=""cnv"" Width=""690"" Height=""322.5"" ClipToBounds=""True""/>
-    </Border>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the logo or the background to move it."" Margin=""0,6,0,6""/>
-    <DockPanel>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo size"" Width=""110""/>
-        <Slider x:Name=""sldLogo"" Minimum=""0.1"" Maximum=""1.5"" Value=""0.6""/>
-    </DockPanel>
-    <DockPanel Margin=""0,4,0,0"">
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Background zoom"" Width=""110""/>
-        <Slider x:Name=""sldZoom"" Minimum=""1"" Maximum=""3"" Value=""1""/>
-    </DockPanel>
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
-        <Button x:Name=""btnOk"" Content=""Use this header"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
+<DockPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+           xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"">
+    <StackPanel DockPanel.Dock=""Left"" Width=""230"" Margin=""0,0,16,0"">
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""1. BACKGROUND"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,0,0,6""/>
+        <WrapPanel x:Name=""pnlBack""/>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""2. LOGO"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
+        <WrapPanel x:Name=""pnlLogo""/>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""3. ADJUST"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the logo or the background in the preview to move it."" TextWrapping=""Wrap"" Margin=""0,0,0,8""/>
+        <Button x:Name=""btnCenter"" Content=""Center logo"" Padding=""10,3"" Margin=""0,0,0,6""/>
+        <Button x:Name=""btnReset"" Content=""Reset sizes"" Padding=""10,3""/>
     </StackPanel>
-</StackPanel>";
+    <StackPanel x:Name=""pnlRight"" Width=""690"">
+        <Border x:Name=""brdPreview"" Background=""#808080"" Width=""690"" Height=""322.5"">
+            <Canvas x:Name=""cnv"" Width=""690"" Height=""322.5"" ClipToBounds=""True""/>
+        </Border>
+        <DockPanel Margin=""0,10,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo size"" Width=""120""/>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtLogo"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
+            <Slider x:Name=""sldLogo"" Minimum=""0.1"" Maximum=""1.5"" Value=""0.6""/>
+        </DockPanel>
+        <DockPanel Margin=""0,4,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Background zoom"" Width=""120""/>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtZoom"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
+            <Slider x:Name=""sldZoom"" Minimum=""1"" Maximum=""3"" Value=""1""/>
+        </DockPanel>
+        <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
+            <Button x:Name=""btnOk"" Content=""Use this header"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
+            <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
+        </StackPanel>
+    </StackPanel>
+</DockPanel>";
 
         /// <summary>The finished picture saved into "folder", or null if cancelled.</summary>
-        public static string Build(IPlayniteAPI api, ImageSources sources, Game game, BitmapSource currentBackground, string folder)
+        public static string Build(IPlayniteAPI api, ImageSources sources, Game game, BitmapSource currentBackground, string folder, bool cover)
         {
+            var Width = cover ? 600.0 : 920.0;
+            var Height = cover ? 900.0 : 430.0;
+            var Shown = cover ? 0.55 : 0.75; // the preview is drawn at this size
+            var startSize = cover ? 0.75 : 0.6; // the logo's size to begin with
             var content = (FrameworkElement)XamlReader.Parse(Xaml);
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
-            window.Title = "Build a header for " + game.Name;
+            window.Title = (cover ? "Build a cover for " : "Build a header for ") + game.Name;
             window.Content = content;
             window.SizeToContent = SizeToContent.WidthAndHeight;
             window.ResizeMode = ResizeMode.NoResize;
@@ -58,9 +65,15 @@ namespace PlayniteToolkit
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
             var canvas = (Canvas)content.FindName("cnv");
+            var preview = (Border)content.FindName("brdPreview");
+            preview.Width = canvas.Width = Width * Shown;
+            preview.Height = canvas.Height = Height * Shown;
+            ((FrameworkElement)content.FindName("pnlRight")).Width = Math.Max(460, Width * Shown); // room for the sliders
             var logoSize = (Slider)content.FindName("sldLogo");
             var zoom = (Slider)content.FindName("sldZoom");
             var ok = (Button)content.FindName("btnOk");
+            ok.Content = cover ? "Use this cover" : "Use this header";
+            logoSize.Value = startSize;
 
             BitmapSource back = currentBackground;
             BitmapSource logo = null;
@@ -106,8 +119,12 @@ namespace PlayniteToolkit
                 Canvas.SetLeft(image, r.X * Shown);
                 Canvas.SetTop(image, r.Y * Shown);
             };
+            var logoPercent = (TextBlock)content.FindName("txtLogo");
+            var zoomPercent = (TextBlock)content.FindName("txtZoom");
             Action draw = () =>
             {
+                logoPercent.Text = Math.Round(logoSize.Value * 100) + "%";
+                zoomPercent.Text = Math.Round(zoom.Value * 100) + "%";
                 place(backImage, back, backRect);
                 place(logoImage, logo, logoRect);
                 logoImage.Visibility = logo == null ? Visibility.Collapsed : Visibility.Visible;
@@ -158,9 +175,22 @@ namespace PlayniteToolkit
             logoSize.ValueChanged += delegate { draw(); };
             zoom.ValueChanged += delegate { draw(); };
 
+            ((Button)content.FindName("btnCenter")).Click += delegate
+            {
+                logoCenter = new Point(Width / 2, Height / 2);
+                draw();
+            };
+            ((Button)content.FindName("btnReset")).Click += delegate
+            {
+                backCenter = new Point(Width / 2, Height / 2);
+                logoSize.Value = startSize;
+                zoom.Value = 1;
+                draw();
+            };
+
             Action<string, string, Func<string>> add = (panelName, text, choose) =>
             {
-                var button = new Button { Content = text, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 8, 0) };
+                var button = new Button { Content = text, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 6) };
                 button.Click += delegate
                 {
                     try
@@ -222,7 +252,7 @@ namespace PlayniteToolkit
             add("pnlLogo", "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo));
             add("pnlLogo", "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Logo));
             add("pnlLogo", "A file...", fromFile);
-            var none = new Button { Content = "No logo", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 8, 0) };
+            var none = new Button { Content = "No logo", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 6) };
             none.Click += delegate
             {
                 logo = null;
@@ -254,7 +284,7 @@ namespace PlayniteToolkit
                 target.Render(visual);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(target));
-                result = Path.Combine(folder, "Built header.png");
+                result = Path.Combine(folder, cover ? "Built cover.png" : "Built header.png");
                 using (var stream = File.Create(result))
                 {
                     encoder.Save(stream);

@@ -52,7 +52,7 @@ namespace PlayniteToolkit
             public double HeaderLogo = DefaultLogoSize;
             public double CoverLogo = DefaultLogoSize;
             public string Note;
-            public bool Skip; // unticked in the preview, kept over a redraw
+            public bool Skip; // unticked in the preview
             public BitmapSource[] Headers;
             public BitmapSource Cover;
             public BitmapSource Background;
@@ -110,7 +110,7 @@ namespace PlayniteToolkit
                         break;
                     }
 
-                    progress.Text = "Drawing " + game.Name + "...";
+                    progress.Text = "Looking for " + game.Name + "'s logo...";
                     try
                     {
                         ArtEntry entry;
@@ -130,7 +130,10 @@ namespace PlayniteToolkit
                             }
 
 
-                            Draw(painter, row);
+                            // drawn later, when you look at it; this only checks the logo's size
+                            var picture = MediaBorders.Load(logo);
+                            var size = Math.Max(picture.PixelWidth, picture.PixelHeight);
+                            row.Note = size < 200 ? "logo is only " + size + "px; a bigger one would look sharper" : null;
                             rows.Add(row);
                         }
                     }
@@ -142,7 +145,7 @@ namespace PlayniteToolkit
 
                     progress.CurrentProgressValue++;
                 }
-            }, new GlobalProgressOptions("Drawing artwork...", true) { IsIndeterminate = false });
+            }, new GlobalProgressOptions("Looking for logos...", true) { IsIndeterminate = false });
 
             var small = rows.Where(r => r.Note != null).Select(r => r.Game.Name + ": " + r.Note).ToList();
             Util.WriteText(Path.Combine(ArtDir, "logos-needed.txt"), string.Join(Environment.NewLine,
@@ -152,136 +155,377 @@ namespace PlayniteToolkit
 
         private void PreviewArt(ArtPainter painter, ArtState art, List<ArtRow> rows, List<string> missing)
         {
-            while (true)
+            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            var apply = false;
+            var side = new ListBox();
+            var details = new ScrollViewer
             {
-                var ticks = new List<CheckBox>();
-                var colors = new List<TextBox>();
-                var styles = new List<ComboBox>();
-                var list = new StackPanel();
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+            var ok = DialogButton("Apply ticked");
+            Action count = () =>
+            {
+                var ticked = rows.Count(r => !r.Skip);
+                ok.Content = "Apply ticked (" + ticked + ")";
+                ok.IsEnabled = ticked > 0;
+            };
 
-                // apps whose slider moved are redrawn once it has rested for a moment
-                var stale = new Dictionary<ArtRow, Action>();
-                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-                Action refresh = () =>
+            var ticks = new List<CheckBox>();
+            var timers = new List<DispatcherTimer>(); // slider redraws still waiting
+            var notes = new Dictionary<ArtRow, TextBlock>();
+            foreach (var row in rows)
+            {
+                var current = row;
+                var tick = new CheckBox { IsChecked = true, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                tick.Checked += delegate { current.Skip = false; count(); };
+                tick.Unchecked += delegate { current.Skip = true; count(); };
+                ticks.Add(tick);
+
+                var name = Note(row.Game.Name);
+                var note = Note(row.Note == null ? string.Empty : "small logo");
+                note.FontSize = 11;
+                note.Opacity = 0.7;
+                note.Margin = new Thickness(8, 0, 0, 0);
+                note.VerticalAlignment = VerticalAlignment.Center;
+                notes[row] = note;
+
+                var line = new DockPanel();
+                DockPanel.SetDock(tick, Dock.Left);
+                line.Children.Add(tick);
+                DockPanel.SetDock(note, Dock.Right);
+                line.Children.Add(note);
+                line.Children.Add(name);
+                side.Items.Add(new ListBoxItem
                 {
-                    timer.Stop();
-                    var waiting = stale.ToList();
-                    stale.Clear();
-                    foreach (var pair in waiting)
+                    Content = line,
+                    Tag = row,
+                    Padding = new Thickness(6),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch
+                });
+            }
+
+            side.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+            side.SelectionChanged += delegate
+            {
+                var item = side.SelectedItem as ListBoxItem;
+                if (item != null)
+                {
+                    var row = (ArtRow)item.Tag;
+                    details.Content = ArtDetails(painter, row, timers, () => notes[row].Text = row.Note == null ? string.Empty : "small logo");
+                    details.ScrollToTop();
+                }
+            };
+
+            // left: search, select all, the apps, the logos folder
+            var search = new TextBox { Padding = new Thickness(6, 4, 6, 4) };
+            var hint = Note("Search apps...");
+            hint.Opacity = 0.5;
+            hint.IsHitTestVisible = false;
+            hint.Margin = new Thickness(10, 0, 0, 0);
+            hint.VerticalAlignment = VerticalAlignment.Center;
+            var searchBox = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            searchBox.Children.Add(search);
+            searchBox.Children.Add(hint);
+            search.TextChanged += delegate
+            {
+                hint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                foreach (ListBoxItem item in side.Items)
+                {
+                    item.Visibility = ((ArtRow)item.Tag).Game.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0
+                        ? Visibility.Visible : Visibility.Collapsed;
+                }
+            };
+
+            // these act on the apps the search is showing
+            Action<bool> tickShown = value =>
+            {
+                for (var i = 0; i < ticks.Count; i++)
+                {
+                    if (((ListBoxItem)side.Items[i]).Visibility == Visibility.Visible)
                     {
+                        ticks[i].IsChecked = value;
+                    }
+                }
+            };
+            var all = DialogButton("Select all");
+            all.Click += delegate { tickShown(true); };
+            var none = DialogButton("Deselect all");
+            none.Click += delegate { tickShown(false); };
+            var select = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            select.Children.Add(all);
+            select.Children.Add(none);
+
+            var bottom = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var needed = missing.Count == 0 ? string.Empty : "Need a logo:\n" + string.Join("\n", missing.ToArray());
+            if (missing.Count > 0)
+            {
+                var show = DialogButton("Need a logo (" + missing.Count + ")");
+                show.Margin = new Thickness(0, 0, 0, 8);
+                show.Click += delegate
+                {
+                    side.SelectedItem = null;
+                    details.Content = Note(needed);
+                };
+                bottom.Children.Add(show);
+            }
+
+            var logos = DialogButton("Open logos folder");
+            logos.Margin = new Thickness(0);
+            logos.Click += delegate { OpenLogos(); };
+            bottom.Children.Add(logos);
+
+            var left = new DockPanel { Width = 280, Margin = new Thickness(0, 0, 14, 0) };
+            DockPanel.SetDock(searchBox, Dock.Top);
+            DockPanel.SetDock(select, Dock.Top);
+            DockPanel.SetDock(bottom, Dock.Bottom);
+            left.Children.Add(searchBox);
+            left.Children.Add(select);
+            left.Children.Add(bottom);
+            left.Children.Add(side);
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 10, 0, 0)
+            };
+            ok.Click += delegate
+            {
+                apply = true;
+                window.Close();
+            };
+            var cancel = DialogButton("Cancel");
+            cancel.IsCancel = true;
+            cancel.Margin = new Thickness(0);
+            buttons.Children.Add(ok);
+            buttons.Children.Add(cancel);
+
+            var help = Note("Ticked apps get these images; your current ones are backed up first. Changes redraw by themselves. " +
+                "Click a picture to enlarge it.");
+            help.Margin = new Thickness(0, 0, 0, 10);
+            var panel = new DockPanel { Margin = new Thickness(12) };
+            DockPanel.SetDock(help, Dock.Top);
+            DockPanel.SetDock(buttons, Dock.Bottom);
+            DockPanel.SetDock(left, Dock.Left);
+            panel.Children.Add(help);
+            panel.Children.Add(buttons);
+            panel.Children.Add(left);
+            panel.Children.Add(details);
+
+            count();
+            if (rows.Count > 0)
+            {
+                side.SelectedIndex = 0;
+            }
+            else
+            {
+                details.Content = Note(needed.Length > 0 ? needed : "Nothing to draw.");
+            }
+
+            window.Title = "App artwork - " + rows.Count + " ready";
+            window.Content = panel;
+            window.Width = Math.Min(1100, SystemParameters.WorkArea.Width * 0.95);
+            window.Height = Math.Min(760, SystemParameters.WorkArea.Height * 0.9);
+            window.MinWidth = 800;
+            window.MinHeight = 500;
+            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            window.ShowDialog();
+            timers.ForEach(t => t.Stop()); // nothing may draw while DrawRest does
+
+            if (apply)
+            {
+                var chosen = rows.Where(r => !r.Skip).ToList();
+                if (DrawRest(painter, chosen))
+                {
+                    ApplyArt(art, chosen.Where(r => r.Headers != null).ToList());
+                }
+            }
+        }
+
+        /// <summary>The right side of the artwork window: one app, drawn when you first look at it.</summary>
+        private UIElement ArtDetails(ArtPainter painter, ArtRow row, List<DispatcherTimer> timers, Action drawn)
+        {
+            var header = Thumb(null, 314, 147);
+            var cover = Thumb(null, 175, 262);
+            var background = Thumb(null, 372, 120);
+            var problem = Note(string.Empty);
+
+            Action redraw = () =>
+            {
+                System.Windows.Input.Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+                try
+                {
+                    Draw(painter, row);
+                    header.Source = row.Headers[row.Status];
+                    cover.Source = row.Cover;
+                    background.Source = row.Background;
+                    problem.Text = row.Note ?? string.Empty;
+                    drawn();
+                }
+                catch (Exception ex)
+                {
+                    logger.Warn(ex, "Playnite Toolkit: couldn't draw " + row.Game.Name);
+                    problem.Text = "Couldn't draw this one: " + ex.Message;
+                }
+                finally
+                {
+                    System.Windows.Input.Mouse.OverrideCursor = null;
+                }
+            };
+
+            var name = Note(row.Game.Name);
+            name.FontSize = 18;
+            name.FontWeight = FontWeights.Bold;
+            name.Margin = new Thickness(0, 0, 0, 8);
+
+            var style = new ComboBox { Width = 130, Margin = new Thickness(6, 0, 16, 0) };
+            foreach (var item in ArtPainter.Styles)
+            {
+                style.Items.Add(item);
+            }
+
+            style.SelectedItem = row.Style ?? ArtPainter.Styles[0];
+            style.SelectionChanged += delegate
+            {
+                var chosen = style.SelectedItem as string;
+                row.Style = chosen == ArtPainter.Styles[0] ? null : chosen;
+                redraw();
+            };
+
+            // blank = the color taken from the logo; applied on Enter or when you leave the box
+            var color = new TextBox { Text = row.Color ?? string.Empty, Width = 90, Margin = new Thickness(6, 0, 8, 0) };
+            var swatch = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(5) };
+            Action showColor = () => swatch.Background = row.Color == null
+                ? null : new SolidColorBrush((Color)ColorConverter.ConvertFromString(row.Color));
+            Action useColor = () =>
+            {
+                var wanted = color.Text.Trim();
+                if (wanted.Length > 0 && !Regex.IsMatch(wanted, "^#[0-9A-Fa-f]{6}$"))
+                {
+                    color.BorderBrush = Brushes.Red;
+                    problem.Text = "Type the color like #3A7BD5, or leave it empty to take it from the logo.";
+                    return;
+                }
+
+                color.ClearValue(Control.BorderBrushProperty);
+                if (wanted == (row.Color ?? string.Empty))
+                {
+                    return;
+                }
+
+                row.Color = wanted.Length == 0 ? null : wanted;
+                showColor();
+                redraw();
+            };
+            color.LostFocus += delegate { useColor(); };
+            color.KeyDown += (sender, e) =>
+            {
+                if (e.Key == System.Windows.Input.Key.Enter)
+                {
+                    useColor();
+                }
+            };
+            showColor();
+
+            var choices = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var styleLabel = Note("Style");
+            styleLabel.VerticalAlignment = VerticalAlignment.Center;
+            var colorLabel = Note("Color");
+            colorLabel.VerticalAlignment = VerticalAlignment.Center;
+            choices.Children.Add(styleLabel);
+            choices.Children.Add(style);
+            choices.Children.Add(colorLabel);
+            choices.Children.Add(color);
+            choices.Children.Add(swatch);
+
+            var stacked = new StackPanel();
+            header.Margin = new Thickness(0, 0, 0, 8);
+            header.HorizontalAlignment = HorizontalAlignment.Left;
+            stacked.Children.Add(header);
+            stacked.Children.Add(background);
+            var pictures = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+            cover.VerticalAlignment = VerticalAlignment.Top;
+            pictures.Children.Add(cover);
+            pictures.Children.Add(stacked);
+
+            // redraw once a slider has rested for a moment
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            timers.Add(timer);
+            timer.Tick += delegate
+            {
+                timer.Stop();
+                redraw();
+            };
+            Action later = () =>
+            {
+                row.Headers = null; // out of date until redrawn
+                timer.Stop();
+                timer.Start();
+            };
+
+            var panel = new StackPanel();
+            panel.Children.Add(name);
+            panel.Children.Add(choices);
+            panel.Children.Add(pictures);
+            panel.Children.Add(SizeSlider("Header logo", row.HeaderLogo, value =>
+            {
+                row.HeaderLogo = value;
+                later();
+            }));
+            panel.Children.Add(SizeSlider("Cover logo", row.CoverLogo, value =>
+            {
+                row.CoverLogo = value;
+                later();
+            }));
+            problem.Margin = new Thickness(0, 8, 0, 0);
+            panel.Children.Add(problem);
+            redraw();
+            return panel;
+        }
+
+        /// <summary>Draws the ticked apps you never looked at. False if cancelled.</summary>
+        private bool DrawRest(ArtPainter painter, List<ArtRow> rows)
+        {
+            var waiting = rows.Where(r => r.Headers == null).ToList();
+            var failed = new List<string>();
+            var cancelled = false;
+            if (waiting.Count > 0)
+            {
+                api.Dialogs.ActivateGlobalProgress(progress =>
+                {
+                    progress.ProgressMaxValue = waiting.Count;
+                    foreach (var row in waiting)
+                    {
+                        if (progress.CancelToken.IsCancellationRequested)
+                        {
+                            cancelled = true;
+                            break;
+                        }
+
+                        progress.Text = "Drawing " + row.Game.Name + "...";
                         try
                         {
-                            Draw(painter, pair.Key);
-                            pair.Value();
+                            Draw(painter, row);
                         }
                         catch (Exception ex)
                         {
-                            logger.Warn(ex, "Playnite Toolkit: couldn't redraw " + pair.Key.Game.Name);
+                            logger.Warn(ex, "Playnite Toolkit: no artwork for " + row.Game.Name);
+                            failed.Add(row.Game.Name + ": " + ex.Message);
                         }
+
+                        progress.CurrentProgressValue++;
                     }
-                };
-                timer.Tick += delegate { refresh(); };
-
-                foreach (var row in rows)
-                {
-                    var current = row;
-                    var tick = new CheckBox
-                    {
-                        IsChecked = !row.Skip,
-                        Content = row.Game.Name + (row.Note == null ? string.Empty : "   (" + row.Note + ")")
-                    };
-                    tick.SetResourceReference(Control.ForegroundProperty, "TextBrush");
-                    var color = new TextBox { Text = row.Color ?? string.Empty, Width = 80 };
-                    ticks.Add(tick);
-                    colors.Add(color);
-                    var style = new ComboBox { Width = 120, Margin = new Thickness(0, 0, 8, 0) };
-                    foreach (var name in ArtPainter.Styles)
-                    {
-                        style.Items.Add(name);
-                    }
-
-                    style.SelectedItem = row.Style ?? ArtPainter.Styles[0];
-                    styles.Add(style);
-                    var choices = new StackPanel { Orientation = Orientation.Horizontal };
-                    choices.Children.Add(style);
-                    choices.Children.Add(color);
-                    list.Children.Add(Row("Logo style and color:", choices));
-                    list.Children.Add(tick);
-                    var pictures = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 14) };
-                    var header = Thumb(row.Headers[row.Status], 314, 147);
-                    var cover = Thumb(row.Cover, 175, 262);
-                    Action show = () =>
-                    {
-                        header.Source = current.Headers[current.Status];
-                        cover.Source = current.Cover;
-                    };
-                    var sizes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-                    sizes.Children.Add(SizeSlider("Header logo", row.HeaderLogo, value =>
-                    {
-                        current.HeaderLogo = value;
-                        stale[current] = show;
-                        timer.Stop();
-                        timer.Start();
-                    }));
-                    sizes.Children.Add(SizeSlider("Cover logo", row.CoverLogo, value =>
-                    {
-                        current.CoverLogo = value;
-                        stale[current] = show;
-                        timer.Stop();
-                        timer.Start();
-                    }));
-                    list.Children.Add(sizes);
-                    pictures.Children.Add(header);
-                    pictures.Children.Add(cover);
-                    pictures.Children.Add(Thumb(row.Background, 372, 120));
-                    list.Children.Add(pictures);
-                }
-
-                if (missing.Count > 0)
-                {
-                    list.Children.Add(Note("\nNeed a logo (use \"Open logos folder\"):\n" + string.Join("\n", missing.ToArray())));
-                }
-
-                var redraw = false;
-                var apply = Window("App artwork - " + rows.Count + " ready",
-                    "Ticked apps get these images. Your current ones are backed up first. To change a logo style, or a " +
-                    "color (#RRGGBB), set it above the app's name and click Redraw. Click a picture to enlarge it.",
-                    list, "Apply ticked", "Redraw", () => redraw = true, true, ticks);
-                refresh(); // a slider moved just before the button was pressed
-                if (redraw)
-                {
-                    for (var i = 0; i < rows.Count; i++)
-                    {
-                        rows[i].Skip = ticks[i].IsChecked != true;
-                    }
-
-                    for (var i = 0; i < rows.Count; i++)
-                    {
-                        var wanted = colors[i].Text.Trim();
-                        var chosen = styles[i].SelectedItem as string;
-                        chosen = chosen == ArtPainter.Styles[0] ? null : chosen;
-                        if (wanted.Length > 0 && !Regex.IsMatch(wanted, "^#[0-9A-Fa-f]{6}$"))
-                        {
-                            api.Dialogs.ShowMessage(rows[i].Game.Name + ": type the color like #3A7BD5", ToolkitPlugin.Title);
-                        }
-                        else if (wanted != (rows[i].Color ?? string.Empty) || chosen != rows[i].Style)
-                        {
-                            rows[i].Color = wanted.Length == 0 ? null : wanted;
-                            rows[i].Style = chosen;
-                            Draw(painter, rows[i]);
-                        }
-                    }
-
-                    continue;
-                }
-
-                if (apply)
-                {
-                    ApplyArt(art, rows.Where((r, i) => ticks[i].IsChecked == true).ToList());
-                }
-
-                return;
+                }, new GlobalProgressOptions("Drawing artwork...", true) { IsIndeterminate = false });
             }
+
+            if (failed.Count > 0)
+            {
+                api.Dialogs.ShowMessage("Couldn't draw:\n" + string.Join("\n", failed.ToArray()), ToolkitPlugin.Title);
+            }
+
+            return !cancelled;
         }
 
         private Image Thumb(BitmapSource picture, double width, double height)
@@ -296,7 +540,13 @@ namespace PlayniteToolkit
                 ToolTip = "Click to enlarge"
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-            image.MouseLeftButtonUp += delegate { Enlarge((BitmapSource)image.Source); };
+            image.MouseLeftButtonUp += delegate
+            {
+                if (image.Source != null)
+                {
+                    Enlarge((BitmapSource)image.Source);
+                }
+            };
             return image;
         }
 
