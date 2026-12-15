@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Newtonsoft.Json;
 using Playnite.SDK;
 using Playnite.SDK.Models;
@@ -32,6 +33,8 @@ namespace PlayniteToolkit
         {
             public string Color;   // your own "#RRGGBB"; null = taken from the logo
             public string Style;   // logo style; null = the default
+            public double? HeaderLogo; // your logo size, 1 = normal; null = normal
+            public double? CoverLogo;
             public string Header;  // the database file we set as the icon
             public int Status;
             public Dictionary<string, string> Originals = new Dictionary<string, string>(); // kind -> backup file, "" = had none
@@ -44,6 +47,8 @@ namespace PlayniteToolkit
             public string Logo;
             public string Color;
             public string Style;
+            public double HeaderLogo = 1;
+            public double CoverLogo = 1;
             public string Note;
             public BitmapSource[] Headers;
             public BitmapSource Cover;
@@ -115,6 +120,13 @@ namespace PlayniteToolkit
                         else
                         {
                             var row = new ArtRow { Game = game, Status = StatusOf(game), Logo = logo, Color = entry == null ? null : entry.Color, Style = entry == null ? null : entry.Style };
+                            if (entry != null)
+                            {
+                                row.HeaderLogo = entry.HeaderLogo ?? 1;
+                                row.CoverLogo = entry.CoverLogo ?? 1;
+                            }
+
+
                             Draw(painter, row);
                             rows.Add(row);
                         }
@@ -143,8 +155,33 @@ namespace PlayniteToolkit
                 var colors = new List<TextBox>();
                 var styles = new List<ComboBox>();
                 var list = new StackPanel();
+
+                // apps whose slider moved are redrawn once it has rested for a moment
+                var stale = new Dictionary<ArtRow, Action>();
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+                Action refresh = () =>
+                {
+                    timer.Stop();
+                    var waiting = stale.ToList();
+                    stale.Clear();
+                    foreach (var pair in waiting)
+                    {
+                        try
+                        {
+                            Draw(painter, pair.Key);
+                            pair.Value();
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.Warn(ex, "Playnite Toolkit: couldn't redraw " + pair.Key.Game.Name);
+                        }
+                    }
+                };
+                timer.Tick += delegate { refresh(); };
+
                 foreach (var row in rows)
                 {
+                    var current = row;
                     var tick = new CheckBox
                     {
                         IsChecked = true,
@@ -168,8 +205,31 @@ namespace PlayniteToolkit
                     list.Children.Add(Row("Logo style and color:", choices));
                     list.Children.Add(tick);
                     var pictures = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 14) };
-                    pictures.Children.Add(Thumb(row.Headers[row.Status], 314, 147));
-                    pictures.Children.Add(Thumb(row.Cover, 175, 262));
+                    var header = Thumb(row.Headers[row.Status], 314, 147);
+                    var cover = Thumb(row.Cover, 175, 262);
+                    Action show = () =>
+                    {
+                        header.Source = current.Headers[current.Status];
+                        cover.Source = current.Cover;
+                    };
+                    var sizes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+                    sizes.Children.Add(SizeSlider("Header logo", row.HeaderLogo, value =>
+                    {
+                        current.HeaderLogo = value;
+                        stale[current] = show;
+                        timer.Stop();
+                        timer.Start();
+                    }));
+                    sizes.Children.Add(SizeSlider("Cover logo", row.CoverLogo, value =>
+                    {
+                        current.CoverLogo = value;
+                        stale[current] = show;
+                        timer.Stop();
+                        timer.Start();
+                    }));
+                    list.Children.Add(sizes);
+                    pictures.Children.Add(header);
+                    pictures.Children.Add(cover);
                     pictures.Children.Add(Thumb(row.Background, 372, 120));
                     list.Children.Add(pictures);
                 }
@@ -184,6 +244,7 @@ namespace PlayniteToolkit
                     "Ticked apps get these images. Your current ones are backed up first. To change a logo style, or a " +
                     "color (#RRGGBB), set it above the app's name and click Redraw. Click a picture to enlarge it.",
                     list, "Apply ticked", "Redraw", () => redraw = true, true);
+                refresh(); // a slider moved just before the button was pressed
                 if (redraw)
                 {
                     for (var i = 0; i < rows.Count; i++)
@@ -227,8 +288,38 @@ namespace PlayniteToolkit
                 ToolTip = "Click to enlarge"
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-            image.MouseLeftButtonUp += delegate { Enlarge(picture); };
+            image.MouseLeftButtonUp += delegate { Enlarge((BitmapSource)image.Source); };
             return image;
+        }
+
+        private static UIElement SizeSlider(string label, double value, Action<double> changed)
+        {
+            var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 24, 0) };
+            var name = new TextBlock { Text = label, Width = 90, VerticalAlignment = VerticalAlignment.Center };
+            var percent = new TextBlock { Width = 45, VerticalAlignment = VerticalAlignment.Center };
+            name.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            percent.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            var slider = new Slider
+            {
+                Minimum = 0.4,
+                Maximum = 1.3,
+                Value = value,
+                Width = 180,
+                TickFrequency = 0.05,
+                IsSnapToTickEnabled = true,
+                IsMoveToPointEnabled = true,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            percent.Text = Math.Round(value * 100) + "%";
+            slider.ValueChanged += delegate
+            {
+                percent.Text = Math.Round(slider.Value * 100) + "%";
+                changed(slider.Value);
+            };
+            panel.Children.Add(name);
+            panel.Children.Add(slider);
+            panel.Children.Add(percent);
+            return panel;
         }
 
         /// <summary>One picture in a big window: up to twice its size. Click or Esc closes it.</summary>
@@ -307,6 +398,8 @@ namespace PlayniteToolkit
 
                         entry.Color = row.Color;
                         entry.Style = row.Style;
+                        entry.HeaderLogo = row.HeaderLogo;
+                        entry.CoverLogo = row.CoverLogo;
                         entry.Header = game.Icon;
                         entry.Status = row.Status;
                         art.Games[game.Id] = entry;
@@ -527,6 +620,8 @@ namespace PlayniteToolkit
                     row.Note = size < 200 ? "logo is only " + size + "px; a bigger one would look sharper" : null;
                     painter.Exact = row.Color != null;
                     painter.Style = row.Style;
+                    painter.HeaderScale = row.HeaderLogo;
+                    painter.CoverScale = row.CoverLogo;
                     var tint = row.Color != null ? (Color)ColorConverter.ConvertFromString(row.Color) : ArtPainter.Tint(logo);
                     row.Headers = Enumerable.Range(0, 4).Select(s => painter.Header(logo, tint, s)).ToArray();
                     row.Cover = painter.Cover(logo, tint, row.Game.Name);

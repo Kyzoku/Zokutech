@@ -28,6 +28,9 @@ namespace PlayniteToolkit
         public string Style;
         private readonly double average; // the circuit's usual brightness
 
+        /// <summary>Your size for the logo, 1 = the normal size.</summary>
+        public double HeaderScale = 1, CoverScale = 1;
+
         /// <summary>True for a color you typed: it becomes the circuit's main shade, not just its hue.</summary>
         public bool Exact;
 
@@ -90,7 +93,7 @@ namespace PlayniteToolkit
                 var top = line + 2;
                 var area = new Rect(border, top, w - 2 * border, h - border - top);
                 dc.DrawImage(art, area);
-                Logo(dc, logo, area.X + area.Width / 2, area.Y + area.Height / 2, 200, area.Height * 0.72, Deep(tint));
+                Logo(dc, logo, area.X + area.Width / 2, area.Y + area.Height / 2, 200 * HeaderScale, area.Height * 0.72 * HeaderScale, Deep(tint));
                 Centered(dc, Words(Labels[status], face, 22), w / 2, border + pad + capital / 2, w - 30, Mix(Colors.Black, Dark[status], 0.35), 3);
                 dc.Pop();
                 dc.Pop();
@@ -107,7 +110,7 @@ namespace PlayniteToolkit
             return Render(600, 900, dc =>
             {
                 dc.DrawImage(art, new Rect(0, 0, 600, 900));
-                Logo(dc, logo, 300, 320, 420, 350, Deep(tint));
+                Logo(dc, logo, 300, 320, 420 * CoverScale, 350 * CoverScale, Deep(tint));
                 var height = size * 1.15;
                 for (var i = 0; i < lines.Count; i++)
                 {
