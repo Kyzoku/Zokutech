@@ -37,8 +37,8 @@ namespace PlayniteToolkit
             var games = state.Queue.Union(OutOfDate(state)).Select(id => api.Database.Games.Get(id)).Where(g => g != null).ToList();
             if (games.Count == 0)
             {
-                api.Dialogs.ShowMessage("No installers are waiting or out of date. To fetch one anyway, right-click the game(s) > " +
-                    "Playnite Toolkit > Download installer...", ToolkitPlugin.Title);
+                Toast.Show(api, "No installers are waiting or out of date. To fetch one anyway, right-click the game(s) > " +
+                    "Playnite Toolkit > Download installer...");
                 return;
             }
 

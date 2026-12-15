@@ -464,7 +464,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
 
             if (leftovers.Count == 0)
             {
-                api.Dialogs.ShowMessage("No leftover extension data found: every folder in ExtensionsData belongs to an installed add-on.", Title);
+                Toast.Show(api, "No leftover extension data found: every folder in ExtensionsData belongs to an installed add-on.");
                 return;
             }
 
@@ -576,7 +576,14 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                 msg += "\n\nCouldn't move:\n - " + string.Join("\n - ", failed);
             }
 
-            api.Dialogs.ShowMessage(msg, Title);
+            if (failed.Count > 0)
+            {
+                api.Dialogs.ShowMessage(msg, Title);
+            }
+            else
+            {
+                Toast.Show(api, msg, backupFile != null && File.Exists(backupFile) ? Path.GetDirectoryName(backupFile) : null);
+            }
         }
 
         private string BackupDir
@@ -915,7 +922,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
 
             if (themes.Count == 0 && !settings && extensions.Count == 0 && data.Count == 0)
             {
-                api.Dialogs.ShowMessage("Nothing was selected to pack.", Title);
+                Toast.Show(api, "Nothing was selected to pack.");
                 return;
             }
 
@@ -1042,7 +1049,14 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                     msg += "\n\n" + skippedFiles + " file(s) were in use and skipped (see Playnite's log). Usually these are caches and don't matter.";
                 }
 
-                api.Dialogs.ShowMessage(msg, Title);
+                if (skippedFiles > 0)
+                {
+                    api.Dialogs.ShowMessage(msg, Title);
+                }
+                else
+                {
+                    Toast.Show(api, msg, Path.GetDirectoryName(target));
+                }
             }
             catch (Exception ex)
             {

@@ -174,7 +174,7 @@ namespace PlayniteToolkit
                 throw error;
             }
 
-            api.Dialogs.ShowMessage(message, ToolkitPlugin.Title);
+            Toast.Show(api, message);
         }
 
         public void ShowUnmatched()

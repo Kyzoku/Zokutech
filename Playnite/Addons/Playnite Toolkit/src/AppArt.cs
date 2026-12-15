@@ -85,7 +85,7 @@ namespace PlayniteToolkit
             games = games.Where(g => apps.Contains(g.Id)).OrderBy(g => g.Name).ToList();
             if (games.Count == 0)
             {
-                api.Dialogs.ShowMessage("None of these is in a category containing \"Apps (\".", ToolkitPlugin.Title);
+                Toast.Show(api, "None of these is in a category containing \"Apps (\".");
                 return;
             }
 
@@ -682,8 +682,14 @@ namespace PlayniteToolkit
                 }
             }
 
-            api.Dialogs.ShowMessage("New artwork on " + done + " app(s)." +
-                (failed.Count == 0 ? string.Empty : "\n\nProblems:\n" + string.Join("\n", failed.ToArray())), ToolkitPlugin.Title);
+            if (failed.Count == 0)
+            {
+                Toast.Show(api, "New artwork on " + done + " app(s).");
+            }
+            else
+            {
+                api.Dialogs.ShowMessage("New artwork on " + done + " app(s).\n\nProblems:\n" + string.Join("\n", failed.ToArray()), ToolkitPlugin.Title);
+            }
         }
 
         /// <summary>After ages change: give each app the header for its new status, unless you've changed its icon.</summary>
@@ -728,7 +734,7 @@ namespace PlayniteToolkit
             var chosen = games.Where(g => art.Games.ContainsKey(g.Id)).ToList();
             if (chosen.Count == 0)
             {
-                api.Dialogs.ShowMessage("The Toolkit hasn't made artwork for these.", ToolkitPlugin.Title);
+                Toast.Show(api, "The Toolkit hasn't made artwork for these.");
                 return;
             }
 
@@ -770,7 +776,7 @@ namespace PlayniteToolkit
             }
 
             SaveArt(art);
-            api.Dialogs.ShowMessage("Put back the earlier images on " + chosen.Count + " app(s).", ToolkitPlugin.Title);
+            Toast.Show(api, "Put back the earlier images on " + chosen.Count + " app(s).");
         }
 
         /// <summary>Keeps the very first image of each kind; later runs don't overwrite it.</summary>

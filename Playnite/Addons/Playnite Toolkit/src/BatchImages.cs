@@ -89,7 +89,7 @@ namespace PlayniteToolkit
                 var found = Collect(games, wanted, giveCopies, againBox.IsChecked == true, replace, skipped, library, temp);
                 if (found.Count == 0)
                 {
-                    api.Dialogs.ShowMessage("Nothing to do: the selected images are finished, or were skipped before.", Title);
+                    Toast.Show(api, "Nothing to do: the selected images are finished, or were skipped before.");
                     return;
                 }
 
@@ -543,7 +543,7 @@ namespace PlayniteToolkit
                 }
             }
 
-            api.Dialogs.ShowMessage(count + " image(s) saved." + (count > 0 ? "\n\nReplaced pictures are in:\n" + backupDir : ""), Title);
+            Toast.Show(api, count + " image(s) saved." + (count > 0 ? " The replaced pictures are backed up." : ""), count > 0 ? backupDir : null);
         }
     }
 }

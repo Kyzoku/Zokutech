@@ -469,7 +469,7 @@ namespace PlayniteToolkit
                 .Take(count).ToList();
             if (pick.Count == 0)
             {
-                api.Dialogs.ShowMessage("No games match.", Title);
+                Toast.Show(api, "No games match.");
                 return;
             }
 
@@ -981,9 +981,11 @@ namespace PlayniteToolkit
             if (errors.Count > 0)
             {
                 summary += "\n\nProblems:\n - " + string.Join("\n - ", errors);
+                api.Dialogs.ShowMessage(summary, Title);
+                return;
             }
 
-            api.Dialogs.ShowMessage(summary, Title);
+            Toast.Show(api, summary.Replace("\n\nBackup of the old values:\n" + backupPath + "\n", "\n\n"), Path.GetDirectoryName(backupPath));
         }
 
         // Puts the edited games in the review category, one normal update per game.
@@ -1169,9 +1171,11 @@ namespace PlayniteToolkit
             if (problems.Count > 0)
             {
                 msg += "\n\nProblems:\n - " + string.Join("\n - ", problems);
+                api.Dialogs.ShowMessage(msg, Title);
+                return;
             }
 
-            api.Dialogs.ShowMessage(msg, Title);
+            Toast.Show(api, msg);
         }
 
         // ================================================================ preview window

@@ -92,7 +92,7 @@ namespace PlayniteToolkit
             var apps = Apps(state);
             if (apps.Count == 0)
             {
-                api.Dialogs.ShowMessage("There are no games in a category containing \"Apps (\".", ToolkitPlugin.Title);
+                Toast.Show(api, "There are no games in a category containing \"Apps (\".");
                 return;
             }
 
@@ -354,7 +354,7 @@ namespace PlayniteToolkit
             Save(state);
             if (found.Count == 0 && problems.Count == 0)
             {
-                api.Dialogs.ShowMessage("No newer version found for the selected app(s).", ToolkitPlugin.Title);
+                Toast.Show(api, "No newer version found for the selected app(s).");
                 return;
             }
 
@@ -800,7 +800,7 @@ namespace PlayniteToolkit
 
             if (rows.Count == 0 && problems.Count == 0)
             {
-                api.Dialogs.ShowMessage("No app updates waiting.", ToolkitPlugin.Title);
+                Toast.Show(api, "No app updates waiting.");
                 return;
             }
 
@@ -883,7 +883,7 @@ namespace PlayniteToolkit
             var due = Due(state);
             if (due.Count == 0)
             {
-                api.Dialogs.ShowMessage("No manual checks are due.", ToolkitPlugin.Title);
+                Toast.Show(api, "No manual checks are due.");
                 return;
             }
 

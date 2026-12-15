@@ -549,7 +549,7 @@ namespace PlayniteToolkit
                 written.Add(pair.Key.ToString());
             }
 
-            api.Dialogs.ShowMessage(string.Join(", ", written.ToArray()) + " saved for " + game.Name + ".", Title);
+            Toast.Show(api, string.Join(", ", written.ToArray()) + " saved for " + game.Name + ".");
         }
 
         // ------------------------------------------------------------ what games already have
@@ -579,7 +579,7 @@ namespace PlayniteToolkit
             var copies = api.Database.Games.Where(g => g.Id != source.Id && SeriesDates.Key(g.Name) == name).ToList();
             if (copies.Count == 0)
             {
-                api.Dialogs.ShowMessage("No other game has the same name as " + source.Name + ".", Title);
+                Toast.Show(api, "No other game has the same name as " + source.Name + ".");
                 return;
             }
 
@@ -647,7 +647,7 @@ namespace PlayniteToolkit
                 }
             }
 
-            api.Dialogs.ShowMessage(count + " image(s) copied." + (count > 0 ? "\n\nReplaced pictures are in:\n" + backupDir : ""), Title);
+            Toast.Show(api, count + " image(s) copied." + (count > 0 ? " The replaced pictures are backed up." : ""), count > 0 ? backupDir : null);
         }
 
         private static string SourceName(Game game)
@@ -720,7 +720,14 @@ namespace PlayniteToolkit
 
             if (changes.Count == 0)
             {
-                api.Dialogs.ShowMessage("Nothing to change. " + summary, Title);
+                if (summary.Contains("\n"))
+                {
+                    api.Dialogs.ShowMessage("Nothing to change. " + summary, Title);
+                }
+                else
+                {
+                    Toast.Show(api, "Nothing to change. " + summary);
+                }
                 return;
             }
 
@@ -746,7 +753,14 @@ namespace PlayniteToolkit
                 }
             }
 
-            api.Dialogs.ShowMessage(count + " image(s) changed, " + summary + "\n\nThe old pictures are in:\n" + backupDir, Title);
+            if (summary.Contains("\n"))
+            {
+                api.Dialogs.ShowMessage(count + " image(s) changed, " + summary + "\n\nThe old pictures are in:\n" + backupDir, Title);
+            }
+            else
+            {
+                Toast.Show(api, count + " image(s) changed, " + summary + " The old pictures are backed up.", backupDir);
+            }
         }
 
         /// <summary>

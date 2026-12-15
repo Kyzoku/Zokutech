@@ -599,8 +599,8 @@ namespace PlayniteToolkit
         {
             if (candidates.Count == 0)
             {
-                api.Dialogs.ShowMessage("Nothing to add: these games already have a Steam Guides link, or had no Steam match lately.\n\n" +
-                    "Right-click a game to try it again.", ToolkitPlugin.Title);
+                Toast.Show(api, "Nothing to add: these games already have a Steam Guides link, or had no Steam match lately.\n\n" +
+                    "Right-click a game to try it again.");
                 return;
             }
 
@@ -925,7 +925,7 @@ namespace PlayniteToolkit
             var entries = Load().Rejected.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
             if (entries.Count == 0)
             {
-                api.Dialogs.ShowMessage("No matches have been turned down.", ToolkitPlugin.Title);
+                Toast.Show(api, "No matches have been turned down.");
                 return;
             }
 

@@ -236,7 +236,7 @@ namespace PlayniteToolkit
 
             if (cancelled)
             {
-                api.Dialogs.ShowMessage("Cancelled. The database you had is unchanged.", Title);
+                Toast.Show(api, "Cancelled. The database you had is unchanged.");
             }
             else if (problem != null)
             {
@@ -244,7 +244,7 @@ namespace PlayniteToolkit
             }
             else if (counts != null)
             {
-                api.Dialogs.ShowMessage("Updated: " + counts[0].ToString("N0") + " games and " + counts[1].ToString("N0") + " pictures.", Title);
+                Toast.Show(api, "Updated: " + counts[0].ToString("N0") + " games and " + counts[1].ToString("N0") + " pictures.");
             }
         }
 

@@ -151,7 +151,14 @@ namespace PlayniteToolkit
                            string.Join("\n - ", noPlayAction);
                 }
 
-                api.Dialogs.ShowMessage(msg, Title);
+                if (noPlayAction.Count > 0)
+                {
+                    api.Dialogs.ShowMessage(msg, Title);
+                }
+                else
+                {
+                    Toast.Show(api, msg, Path.GetDirectoryName(target));
+                }
             }
             catch (Exception ex)
             {
@@ -431,7 +438,14 @@ namespace PlayniteToolkit
                 msg += "\n\nProblems:\n - " + string.Join("\n - ", problems);
             }
 
-            api.Dialogs.ShowMessage(msg, Title);
+            if (problems.Count > 0)
+            {
+                api.Dialogs.ShowMessage(msg, Title);
+            }
+            else
+            {
+                Toast.Show(api, msg);
+            }
         }
 
         /// <summary>Imports one game. Returns (game, wasReplaced), or null if skipped.</summary>
