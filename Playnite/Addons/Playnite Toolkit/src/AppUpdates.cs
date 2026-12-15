@@ -105,10 +105,10 @@ namespace PlayniteToolkit
             }
 
             var suggest = false;
-            var save = Window("App update sources - " + apps.Count + " apps",
+            var save = Window("App Update Sources - " + apps.Count + " apps",
                 "Where to look for each app: winget:Publisher.Name, github:owner/repo, steam:appid, or manual. " +
                 "Blank ones can be filled in for you; check them before saving.",
-                list, "Save", "Fill in blanks", () => suggest = true);
+                list, "Save", "Fill in Blanks", () => suggest = true);
 
             if (!save && !suggest)
             {
@@ -265,7 +265,7 @@ namespace PlayniteToolkit
             var apps = Apps(state).Where(Checkable).ToList();
             if (apps.Count == 0)
             {
-                api.Dialogs.ShowMessage("No app has a source yet. Use \"App update sources...\" first.", ToolkitPlugin.Title);
+                api.Dialogs.ShowMessage("No app has a source yet. Use \"App Update Sources...\" first.", ToolkitPlugin.Title);
                 return;
             }
 
@@ -318,8 +318,8 @@ namespace PlayniteToolkit
             var apps = Apps(state).Where(a => ids.Contains(a.Id) && Checkable(a)).ToList();
             if (apps.Count == 0)
             {
-                api.Dialogs.ShowMessage("None of these can be checked automatically. Set a source in \"App update sources...\"; " +
-                    "ones marked manual are listed in \"Manual checks due...\".", ToolkitPlugin.Title);
+                api.Dialogs.ShowMessage("None of these can be checked automatically. Set a source in \"App Update Sources...\"; " +
+                    "ones marked manual are listed in \"Manual Checks Due...\".", ToolkitPlugin.Title);
                 return;
             }
 
@@ -803,9 +803,9 @@ namespace PlayniteToolkit
                 return;
             }
 
-            if (!Window("App updates - " + rows.Count + " found",
+            if (!Window("App Updates - " + rows.Count + " found",
                 "Tick the ones to write to the library. The date can be corrected first. Unticked ones are offered again next check.",
-                list, "Apply ticked", null, null, false, rows.Select(r => r.Item2).ToList(),
+                list, "Apply Ticked", null, null, false, rows.Select(r => r.Item2).ToList(),
                 () => BadDates(rows.Where(r => r.Item2.IsChecked == true).Select(r => Tuple.Create(r.Item1.Name, r.Item3)))))
             {
                 return;
@@ -911,7 +911,7 @@ namespace PlayniteToolkit
                 rows.Add(Tuple.Create(app, tick, version, date));
             }
 
-            if (!Window("Manual checks due - " + due.Count,
+            if (!Window("Manual Checks Due - " + due.Count,
                 "Open each page. If there is a newer version, type it and its date (2026-12-31) over the old ones. " +
                 "If not, just tick the box. Then click Save; the rest stay on this list.",
                 list, "Save", null, null, false, rows.Select(r => r.Item2).ToList(),
@@ -1140,9 +1140,9 @@ namespace PlayniteToolkit
             };
             if (ticks != null && ticks.Count > 1)
             {
-                var all = DialogButton("Select all");
+                var all = DialogButton("Select All");
                 all.Click += delegate { ticks.ForEach(t => t.IsChecked = true); };
-                var none = DialogButton("Deselect all");
+                var none = DialogButton("Deselect All");
                 none.Click += delegate { ticks.ForEach(t => t.IsChecked = false); };
                 select.Children.Add(all);
                 select.Children.Add(none);

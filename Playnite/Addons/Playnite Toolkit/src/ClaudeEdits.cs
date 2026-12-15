@@ -21,7 +21,7 @@ namespace PlayniteToolkit
     ///  1. Export games (current values + library name lists) to a JSON file.
     ///  2. Claude researches them and writes an edits file (only the fields it fills; each one replaced as a whole).
     ///  3. Apply edits: preview old -> new with checkboxes, back up the old values, apply through the API,
-    ///     add the review category. "Undo last Claude edits" puts the backed-up values back.
+    ///     add the review category. "Undo Last Claude Edits" puts the backed-up values back.
     /// </summary>
     internal class ClaudeEdits
     {
@@ -977,7 +977,7 @@ namespace PlayniteToolkit
                 summary += "\nThey're in the '" + ReviewCategory + "' category for you to check.";
             }
 
-            summary += "\n\nBackup of the old values:\n" + backupPath + "\n(Extensions → Playnite Toolkit → Undo last Claude edits puts them back.)";
+            summary += "\n\nBackup of the old values:\n" + backupPath + "\n(Extensions → Playnite Toolkit → Undo Last Claude Edits puts them back.)";
             if (errors.Count > 0)
             {
                 summary += "\n\nProblems:\n - " + string.Join("\n - ", errors);
@@ -1196,8 +1196,8 @@ namespace PlayniteToolkit
 
     <DockPanel Grid.Row=""1"" Margin=""0,0,12,0"">
         <StackPanel DockPanel.Dock=""Top"" Orientation=""Horizontal"" Margin=""0,0,0,6"">
-            <Button x:Name=""btnAll"" Content=""Select all"" Padding=""8,2"" Margin=""0,0,6,0""/>
-            <Button x:Name=""btnNone"" Content=""Deselect all"" Padding=""8,2""/>
+            <Button x:Name=""btnAll"" Content=""Select All"" Padding=""8,2"" Margin=""0,0,6,0""/>
+            <Button x:Name=""btnNone"" Content=""Deselect All"" Padding=""8,2""/>
         </StackPanel>
         <ListBox x:Name=""lstGames"" ScrollViewer.HorizontalScrollBarVisibility=""Disabled""/>
     </DockPanel>

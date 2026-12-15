@@ -68,7 +68,7 @@ namespace PlayniteToolkit
             var games = api.Database.Games.ToList().Select(Read).ToList();
             var content = (FrameworkElement)XamlReader.Parse(Xaml);
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            window.Title = "Release date and series check";
+            window.Title = "Release Date and Series Check";
             window.Content = content;
             window.Width = 760;
             window.Height = 700;

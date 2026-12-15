@@ -10,7 +10,7 @@ namespace PlayniteToolkit
     /// <summary>Gives this Playnite's window its own icon and title (taskbar, Alt+Tab, title bar).</summary>
     internal class WindowIdentity
     {
-        private const string DialogTitle = "Window icon & name";
+        private const string DialogTitle = "Window Icon & Name";
         private static readonly ILogger logger = LogManager.GetLogger();
 
         private readonly IPlayniteAPI api;

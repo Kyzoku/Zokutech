@@ -345,7 +345,7 @@ namespace PlayniteToolkit
             content.Children.Add(top);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-            var ok = new Button { Content = "Save ticked", Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 10, 0) };
+            var ok = new Button { Content = "Save Ticked", Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 10, 0) };
             var cancel = new Button { Content = "Cancel", Padding = new Thickness(15, 5, 15, 5) };
             ok.Click += delegate { window.DialogResult = true; };
             cancel.Click += delegate { window.Close(); };
@@ -431,7 +431,7 @@ namespace PlayniteToolkit
                 }
             };
 
-            window.Title = "Review " + found.Count + " image(s)";
+            window.Title = "Review " + found.Count + " Image(s)";
             window.Content = content;
             window.Width = 760;
             window.Height = 700;

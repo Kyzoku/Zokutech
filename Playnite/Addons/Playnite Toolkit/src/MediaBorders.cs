@@ -21,7 +21,7 @@ namespace PlayniteToolkit
     internal partial class MediaBorders
     {
         private readonly string dataPath;
-        private const string Title = "Playnite Toolkit - Image borders";
+        private const string Title = "Playnite Toolkit - Image Borders";
 
         /// <summary>What has been chosen for one image type while the window is open.</summary>
         private class Choice
@@ -73,7 +73,7 @@ namespace PlayniteToolkit
             <Button x:Name=""btnSgdb"" Content=""SteamGridDB"" Padding=""10,3"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnIgdb"" Content=""IGDB"" Padding=""10,3"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnFile"" Content=""A file..."" Padding=""10,3"" Margin=""0,0,8,0""/>
-            <Button x:Name=""btnBuild"" Content=""Build a header..."" Padding=""10,3""/>
+            <Button x:Name=""btnBuild"" Content=""Build a Header..."" Padding=""10,3""/>
         </StackPanel>
         <CheckBox x:Name=""chkBorder"" Content=""Add the border (untick for a picture that is already finished)"" IsChecked=""True"" Margin=""0,8,0,0""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFile"" Margin=""0,8,0,4"" TextWrapping=""Wrap"" Text=""No picture chosen yet.""/>
@@ -324,12 +324,12 @@ namespace PlayniteToolkit
                 ((RadioButton)root.FindName("rdoIcon")).Checked += delegate
                 {
                     build.IsEnabled = true;
-                    build.Content = "Build a header...";
+                    build.Content = "Build a Header...";
                 };
                 ((RadioButton)root.FindName("rdoCover")).Checked += delegate
                 {
                     build.IsEnabled = true;
-                    build.Content = "Build a cover...";
+                    build.Content = "Build a Cover...";
                 };
                 ((RadioButton)root.FindName("rdoBackground")).Checked += delegate { build.IsEnabled = false; };
 
@@ -502,7 +502,7 @@ namespace PlayniteToolkit
             panel.Children.Add(buttons);
 
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
-            window.Title = "Copy images to other copies";
+            window.Title = "Copy Images to Other Copies";
             window.Content = panel;
             window.SizeToContent = SizeToContent.WidthAndHeight;
             window.ResizeMode = ResizeMode.NoResize;

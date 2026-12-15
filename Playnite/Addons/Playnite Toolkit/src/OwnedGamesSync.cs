@@ -181,7 +181,7 @@ namespace PlayniteToolkit
         {
             if (!File.Exists(UnmatchedFile))
             {
-                api.Dialogs.ShowMessage("No report yet. Run \"Update owned games list now\" first.", ToolkitPlugin.Title);
+                api.Dialogs.ShowMessage("No report yet. Run \"Update Owned Games List Now\" first.", ToolkitPlugin.Title);
                 return;
             }
 

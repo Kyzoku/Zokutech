@@ -163,11 +163,11 @@ namespace PlayniteToolkit
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
             };
-            var ok = DialogButton("Apply ticked");
+            var ok = DialogButton("Apply Ticked");
             Action count = () =>
             {
                 var ticked = rows.Count(r => !r.Skip);
-                ok.Content = "Apply ticked (" + ticked + ")";
+                ok.Content = "Apply Ticked (" + ticked + ")";
                 ok.IsEnabled = ticked > 0;
             };
 
@@ -248,9 +248,9 @@ namespace PlayniteToolkit
                     }
                 }
             };
-            var all = DialogButton("Select all");
+            var all = DialogButton("Select All");
             all.Click += delegate { tickShown(true); };
-            var none = DialogButton("Deselect all");
+            var none = DialogButton("Deselect All");
             none.Click += delegate { tickShown(false); };
             var select = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             select.Children.Add(all);
@@ -260,7 +260,7 @@ namespace PlayniteToolkit
             var needed = missing.Count == 0 ? string.Empty : "Need a logo:\n" + string.Join("\n", missing.ToArray());
             if (missing.Count > 0)
             {
-                var show = DialogButton("Need a logo (" + missing.Count + ")");
+                var show = DialogButton("Need a Logo (" + missing.Count + ")");
                 show.Margin = new Thickness(0, 0, 0, 8);
                 show.Click += delegate
                 {
@@ -270,7 +270,7 @@ namespace PlayniteToolkit
                 bottom.Children.Add(show);
             }
 
-            var logos = DialogButton("Open logos folder");
+            var logos = DialogButton("Open Logos Folder");
             logos.Margin = new Thickness(0);
             logos.Click += delegate { OpenLogos(); };
             bottom.Children.Add(logos);
@@ -323,7 +323,7 @@ namespace PlayniteToolkit
                 details.Content = Note(needed.Length > 0 ? needed : "Nothing to draw.");
             }
 
-            window.Title = "App artwork - " + rows.Count + " ready";
+            window.Title = "App Artwork - " + rows.Count + " ready";
             window.Content = panel;
             window.Width = Math.Min(1100, SystemParameters.WorkArea.Width * 0.95);
             window.Height = Math.Min(760, SystemParameters.WorkArea.Height * 0.9);

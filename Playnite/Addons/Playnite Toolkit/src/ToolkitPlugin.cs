@@ -157,48 +157,48 @@ namespace PlayniteToolkit
             var anyApp = selected.Any(AppUpdates.IsApp);
             var anyGame = selected.Any(g => !AppUpdates.IsApp(g));
             var single = selected.Count == 1;
-            var more = Title + "|More images"; // "|" makes a submenu
+            var more = Title + "|More Images"; // "|" makes a submenu
             var steam = Title + "|Steam Guides";
 
             if (single)
             {
-                yield return Item(Title, "Set image...", () => borders.SetImage(selected[0]));
+                yield return Item(Title, "Set Image...", () => borders.SetImage(selected[0]));
             }
 
             if (anyGame)
             {
-                yield return Item(Title, "Get images...", () => borders.GetImages(selected));
+                yield return Item(Title, "Get Images...", () => borders.GetImages(selected));
                 if (single)
                 {
-                    yield return Item(more, "Copy images to other copies...", () => borders.CopyImages(selected[0]));
+                    yield return Item(more, "Copy Images to Other Copies...", () => borders.CopyImages(selected[0]));
                 }
 
-                yield return Item(more, "Add or fix image borders...", () => borders.FixCurrent(selected));
+                yield return Item(more, "Add or Fix Image Borders...", () => borders.FixCurrent(selected));
             }
 
             if (anyApp)
             {
-                yield return Item(Title, "Create artwork...", () => updates.CreateArt(selected));
-                yield return Item(Title, "Restore previous artwork", () => updates.RestoreArt(selected));
+                yield return Item(Title, "Create Artwork...", () => updates.CreateArt(selected));
+                yield return Item(Title, "Restore Previous Artwork", () => updates.RestoreArt(selected));
                 yield return Item(Title, "-", null);
-                yield return Item(Title, "Check for update", () => updates.CheckSelected(selected));
-                yield return Item(Title, "Download installer...", () => updates.DownloadFor(selected));
+                yield return Item(Title, "Check for Update", () => updates.CheckSelected(selected));
+                yield return Item(Title, "Download Installer...", () => updates.DownloadFor(selected));
                 if (!anyGame)
                 {
-                    yield return Item(more, "Get images...", () => borders.GetImages(selected));
-                    yield return Item(more, "Add or fix image borders...", () => borders.FixCurrent(selected));
+                    yield return Item(more, "Get Images...", () => borders.GetImages(selected));
+                    yield return Item(more, "Add or Fix Image Borders...", () => borders.FixCurrent(selected));
                 }
             }
 
             yield return Item(Title, "-", null);
             yield return Item(Title, "Export for Claude...", () => claude.ExportSelected(selected));
-            yield return Item(Title, "Export for another Playnite...", () => games.Export(selected));
+            yield return Item(Title, "Export for Another Playnite...", () => games.Export(selected));
 
             if (anyGame)
             {
                 yield return Item(Title, "-", null);
-                yield return Item(steam, "Check Steam Guides links", () => guides.CheckSelected(selected));
-                yield return Item(steam, "Add missing Steam Guides links...", () => guides.AddToSelected(selected));
+                yield return Item(steam, "Check Steam Guides Links", () => guides.CheckSelected(selected));
+                yield return Item(steam, "Add Missing Steam Guides Links...", () => guides.AddToSelected(selected));
             }
         }
 
@@ -221,51 +221,54 @@ namespace PlayniteToolkit
 
         private void OpenToolkit()
         {
-            const string transfer = "Transfer and backup";
-            const string edits = "Claude edits";
-            const string list = "Owned games";
-            const string library = "Release check";
+            const string transfer = "Transfer and Backup";
+            const string edits = "Claude Edits";
+            const string list = "Owned Games";
+            const string library = "Release Check";
             const string setup = "Settings";
             const string steam = "Steam Guides";
             const string apps = "Apps";
             var tools = new[]
             {
-                new ToolEntry(transfer, "Import game(s)...", "Adds games exported from another Playnite.", games.Import),
-                new ToolEntry(transfer, "Pack theme & settings...", "Saves your theme, layout and settings, plus any add-ons and add-on data you tick, to one file for another Playnite.", pack.Pack),
-                new ToolEntry(transfer, "Unpack theme & settings...", "Installs a packed file here. Matching items are replaced; the current ones are backed up first.", pack.Unpack),
-                new ToolEntry(transfer, "Clean up leftover extension data...", "Finds data folders that no installed add-on uses. The ones you tick go to the Recycle Bin.", pack.CleanUpExtensionData),
-                new ToolEntry(transfer, "Restore extension data...", "Puts folders back from a backup made by the cleanup.", pack.RestoreExtensionData),
-                new ToolEntry(edits, "Export unfinished games...", "Saves the next games that aren't finished to a file for Claude to work on. Changes nothing.", claude.ExportUnfinished),
-                new ToolEntry(edits, "Apply edits from Claude...", "Shows old and new values from Claude's file, then changes only what you leave ticked.", claude.Apply),
-                new ToolEntry(edits, "Undo last Claude edits", "Puts back the values from before the last Apply.", claude.Undo),
-                new ToolEntry(list, "Update owned games list now", "Uploads your owned games list to GitHub for the SteamGifts script.", owned.UpdateNow),
-                new ToolEntry(list, "Games with no Steam match...", "Lists owned games that couldn't be matched to a Steam entry.", owned.ShowUnmatched),
-                new ToolEntry(library, "Check release dates and series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show),
-                new ToolEntry(apps, "Check for app updates", "Asks Winget and GitHub for newer versions, then you choose what to apply. Also runs by itself once a month.", updates.CheckNow),
-                new ToolEntry(apps, "Review found updates...", "Opens the updates still waiting from the last check.", updates.ReviewPending),
-                new ToolEntry(apps, "Download installers...", "Downloads installers for applied or out-of-date Winget apps, keeping one old copy.", updates.DownloadQueued),
-                new ToolEntry(apps, "Create app artwork...", "Draws headers, covers and backgrounds from each app's logo. You preview them before anything changes.", updates.CreateArtForApps),
-                new ToolEntry(apps, "Open logos folder", "Put a logo here, named after the app, to use it in the artwork.", updates.OpenLogos),
-                new ToolEntry(apps, "Manual checks due...", "Lists the apps you check yourself that are due, with their pages and room to type a new version.", updates.ShowManual),
-                new ToolEntry(apps, "App update sources...", "Tells the check where to look for each app.", updates.EditSources),
-                new ToolEntry(apps, "Update app ages...", "Sets each app's age region and platform status from its release date. After the first time it also does this by itself.", ages.UpdateNow),
-                new ToolEntry(steam, "Recheck missing guides", "Looks again at links marked (None) or (No English). This also runs by itself once a quarter.", guides.Recheck),
-                new ToolEntry(steam, "Check all guide links", "Names every Steam Guides link by what Steam has. Slow the first time; you can cancel and run it again to carry on.", guides.CheckAll),
-                new ToolEntry(steam, "Add missing guide links...", "Finds games with no Steam Guides link and shows what it would add. Nothing changes until you confirm.", guides.AddMissing),
-                new ToolEntry(steam, "Turned-down matches...", "Steam titles you marked \"Not this game\". Allow one again if it was a mistake.", guides.ShowRejected),
-                new ToolEntry(steam, "Show last report", "What the last check changed and what it couldn't reach.", guides.ShowReport),
-                new ToolEntry(setup, "Image sources...", "Keys for SteamGridDB and IGDB, used when getting images. Steam needs none.", sources.Setup),
-                new ToolEntry(setup, "Owned games upload...", "The GitHub token and which stores go on the owned games list.", owned.Setup),
-                new ToolEntry(setup, "Change export folder for Claude...", "Where game exports for Claude are saved. Pick a folder your Playnite Edits project can reach, outside your GitHub folder.", claude.ChooseFolder),
-                new ToolEntry(setup, "Window icon & name...", "Gives this Playnite's window its own icon and name, to tell it apart from another one.", identity.Choose),
-                new ToolEntry(setup, "Reset window icon & name", "Goes back to Playnite's own icon and name after a restart.", identity.Reset)
+                new ToolEntry(transfer, "Import Game(s)...", "Adds games exported from another Playnite.", games.Import),
+                new ToolEntry(transfer, "Pack Theme & Settings...", "Saves your theme, layout and settings, plus any add-ons and add-on data you tick, to one file for another Playnite.", pack.Pack),
+                new ToolEntry(transfer, "Unpack Theme & Settings...", "Installs a packed file here. Matching items are replaced; the current ones are backed up first.", pack.Unpack),
+                new ToolEntry(transfer, "Clean Up Leftover Extension Data...", "Finds data folders that no installed add-on uses. The ones you tick go to the Recycle Bin.", pack.CleanUpExtensionData),
+                new ToolEntry(transfer, "Restore Extension Data...", "Puts folders back from a backup made by the cleanup.", pack.RestoreExtensionData),
+                new ToolEntry(edits, "Export Unfinished Games...", "Saves the next games that aren't finished to a file for Claude to work on. Changes nothing.", claude.ExportUnfinished),
+                new ToolEntry(edits, "Apply Edits from Claude...", "Shows old and new values from Claude's file, then changes only what you leave ticked.", claude.Apply),
+                new ToolEntry(edits, "Undo Last Claude Edits", "Puts back the values from before the last Apply.", claude.Undo),
+                new ToolEntry(list, "Update Owned Games List Now", "Uploads your owned games list to GitHub for the SteamGifts script.", owned.UpdateNow),
+                new ToolEntry(list, "Games with No Steam Match...", "Lists owned games that couldn't be matched to a Steam entry.", owned.ShowUnmatched),
+                new ToolEntry(library, "Check Release Dates and Series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show),
+                new ToolEntry(apps, "Check for App Updates", "Asks Winget and GitHub for newer versions, then you choose what to apply. Also runs by itself once a month.", updates.CheckNow),
+                new ToolEntry(apps, "Review Found Updates...", "Opens the updates still waiting from the last check.", updates.ReviewPending),
+                new ToolEntry(apps, "Download Installers...", "Downloads installers for applied or out-of-date Winget apps, keeping one old copy.", updates.DownloadQueued),
+                new ToolEntry(apps, "Create App Artwork...", "Draws headers, covers and backgrounds from each app's logo. You preview them before anything changes.", updates.CreateArtForApps),
+                new ToolEntry(apps, "Open Logos Folder", "Put a logo here, named after the app, to use it in the artwork.", updates.OpenLogos),
+                new ToolEntry(apps, "Manual Checks Due...", "Lists the apps you check yourself that are due, with their pages and room to type a new version.", updates.ShowManual),
+                new ToolEntry(apps, "App Update Sources...", "Tells the check where to look for each app.", updates.EditSources),
+                new ToolEntry(apps, "Update App Ages...", "Sets each app's age region and platform status from its release date. After the first time it also does this by itself.", ages.UpdateNow),
+                new ToolEntry(steam, "Recheck Missing Guides", "Looks again at links marked (None) or (No English). This also runs by itself once a quarter.", guides.Recheck),
+                new ToolEntry(steam, "Check All Guide Links", "Names every Steam Guides link by what Steam has. Slow the first time; you can cancel and run it again to carry on.", guides.CheckAll),
+                new ToolEntry(steam, "Add Missing Guide Links...", "Finds games with no Steam Guides link and shows what it would add. Nothing changes until you confirm.", guides.AddMissing),
+                new ToolEntry(steam, "Turned-Down Matches...", "Steam titles you marked \"Not This Game\". Allow one again if it was a mistake.", guides.ShowRejected),
+                new ToolEntry(steam, "Show Last Report", "What the last check changed and what it couldn't reach.", guides.ShowReport),
+                new ToolEntry(setup, "Image Sources...", "Keys for SteamGridDB and IGDB, used when getting images. Steam needs none.", sources.Setup),
+                new ToolEntry(setup, "Owned Games Upload...", "The GitHub token and which stores go on the owned games list.", owned.Setup),
+                new ToolEntry(setup, "Change Export Folder for Claude...", "Where game exports for Claude are saved. Pick a folder your Playnite Edits project can reach, outside your GitHub folder.", claude.ChooseFolder),
+                new ToolEntry(setup, "Window Icon & Name...", "Gives this Playnite's window its own icon and name, to tell it apart from another one.", identity.Choose),
+                new ToolEntry(setup, "Reset Window Icon & Name", "Goes back to Playnite's own icon and name after a restart.", identity.Reset)
             };
 
             // Unpack ends with "now exit Playnite", so the window mustn't come back over it
-            tools.First(t => t.Name == "Unpack theme & settings...").StayClosed = true;
+            tools.First(t => t.Name == "Unpack Theme & Settings...").StayClosed = true;
 
             var groups = new[] { ToolkitWindow.Home, "LIBRARY", apps, steam, edits, library, list, "MAINTENANCE", transfer, setup };
-            ToolkitWindow.Show(PlayniteApi, groups, tools, () => HomePage(tools), Run);
+            groups = groups.Take(3).Concat(new[] { "Apps (new)" }).Concat(groups.Skip(3)).ToArray(); // beside the old one to compare
+            ToolkitWindow.SizeFile = System.IO.Path.Combine(GetPluginUserDataPath(), "window-size.txt");
+            ToolkitWindow.Show(PlayniteApi, groups, tools, () => HomePage(tools), Run,
+                new Dictionary<string, Func<Action<ToolEntry>, System.Windows.UIElement>> { { "Apps (new)", updates.AppsView } });
         }
 
         private HomeData HomePage(ToolEntry[] tools)
@@ -287,46 +290,46 @@ namespace PlayniteToolkit
             home.Cards.Add(new HomeCard
             {
                 Count = found,
-                Title = "App updates found",
+                Title = "App Updates Found",
                 Help = "Waiting for you to apply them",
                 Button = "Review",
                 Color = System.Windows.Media.Color.FromRgb(0x5F, 0xC9, 0x7A),
-                Tool = tool("Review found updates...")
+                Tool = tool("Review Found Updates...")
             });
             home.Cards.Add(new HomeCard
             {
                 Count = manual,
-                Title = "Manual checks due",
+                Title = "Manual Checks Due",
                 Help = "Apps you check yourself",
-                Button = "Open list",
+                Button = "Open List",
                 Color = System.Windows.Media.Color.FromRgb(0xE3, 0xC0, 0x3A),
-                Tool = tool("Manual checks due...")
+                Tool = tool("Manual Checks Due...")
             });
             home.Cards.Add(new HomeCard
             {
                 Count = installers,
-                Title = "Installers to download",
+                Title = "Installers to Download",
                 Help = "Updated apps, or a saved copy older than the release",
                 Button = "Download",
                 Color = System.Windows.Media.Color.FromRgb(0xF0, 0x7F, 0x6A),
-                Tool = tool("Download installers...")
+                Tool = tool("Download Installers...")
             });
 
             home.Quick.Add(new QuickAction
             {
-                Tool = tool("Check for app updates"),
+                Tool = tool("Check for App Updates"),
                 Note = lastCheck.HasValue
                     ? "Last checked " + lastCheck.Value.ToString("MMM d, yyyy") + ". Also runs by itself each month."
                     : "Not checked yet."
             });
             home.Quick.Add(new QuickAction
             {
-                Tool = tool("Export unfinished games..."),
+                Tool = tool("Export Unfinished Games..."),
                 Note = unfinished + (unfinished == 1 ? " game" : " games") + " not finished yet."
             });
             home.Quick.Add(new QuickAction
             {
-                Tool = tool("Apply edits from Claude..."),
+                Tool = tool("Apply Edits from Claude..."),
                 Note = "Preview, then apply what you tick."
             });
             return home;

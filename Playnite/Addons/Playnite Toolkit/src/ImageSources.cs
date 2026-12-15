@@ -25,7 +25,7 @@ namespace PlayniteToolkit
     /// <summary>Asks Steam, SteamGridDB and IGDB for pictures, and keeps the keys they need.</summary>
     internal class ImageSources
     {
-        private const string Title = "Playnite Toolkit - Image sources";
+        private const string Title = "Playnite Toolkit - Image Sources";
         private static readonly Guid SteamLibrary = Guid.Parse("cb91dfc9-b977-43bf-8e70-55f46e410fab");
         private const string GalleryData = "ca730337-b1a3-497a-b836-49d27b2c880e";
 

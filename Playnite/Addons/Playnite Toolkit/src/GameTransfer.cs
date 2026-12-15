@@ -60,8 +60,8 @@ namespace PlayniteToolkit
 
     <DockPanel Margin=""0,15,0,5"" LastChildFill=""False"">
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Also include your personal data"" FontWeight=""Bold"" VerticalAlignment=""Center""/>
-        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect all"" Padding=""8,2"" Margin=""6,0,0,0""/>
-        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select all"" Padding=""8,2""/>
+        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
+        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""/>
     </DockPanel>
     <CheckBox x:Name=""chkActivity""   Margin=""0,3"" Content=""Playtime, play count and last played""/>
     <CheckBox x:Name=""chkCompletion"" Margin=""0,3"" Content=""Completion status""/>

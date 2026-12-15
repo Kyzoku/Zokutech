@@ -159,9 +159,9 @@ namespace PlayniteToolkit
 
     <DockPanel Margin=""0,12,0,4"" LastChildFill=""False"">
         <CheckBox x:Name=""chkExtensions"" Content=""Extensions"" VerticalAlignment=""Center""/>
-        <Button x:Name=""btnExtNone"" DockPanel.Dock=""Right"" Content=""Deselect all"" Padding=""8,2"" Margin=""6,0,0,0""
+        <Button x:Name=""btnExtNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""
                 IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}""/>
-        <Button x:Name=""btnExtAll"" DockPanel.Dock=""Right"" Content=""Select all"" Padding=""8,2""
+        <Button x:Name=""btnExtAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""
                 IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}""/>
     </DockPanel>
     <Border BorderThickness=""1"" BorderBrush=""{DynamicResource NormalBorderBrush}"" Margin=""22,0,0,0"" Padding=""6""
@@ -173,9 +173,9 @@ namespace PlayniteToolkit
 
     <DockPanel Margin=""0,12,0,4"" LastChildFill=""False"">
         <CheckBox x:Name=""chkData"" Content=""Extension data (each extension's saved settings)"" VerticalAlignment=""Center""/>
-        <Button x:Name=""btnDataNone"" DockPanel.Dock=""Right"" Content=""Deselect all"" Padding=""8,2"" Margin=""6,0,0,0""
+        <Button x:Name=""btnDataNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""
                 IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
-        <Button x:Name=""btnDataAll"" DockPanel.Dock=""Right"" Content=""Select all"" Padding=""8,2""
+        <Button x:Name=""btnDataAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""
                 ToolTip=""Selects everything except the orange items (sign-ins and keys)""
                 IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
     </DockPanel>
@@ -475,8 +475,8 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                Text=""These folders in ExtensionsData don't belong to any installed add-on (enabled, disabled or built-in). They're usually left behind when an add-on is uninstalled. Ticked folders go to the Recycle Bin, so you can restore them if needed.""/>
     <DockPanel Margin=""0,0,0,4"" LastChildFill=""False"">
         <TextBlock x:Name=""txtTotal"" Foreground=""{DynamicResource TextBrush}"" VerticalAlignment=""Center""/>
-        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect all"" Padding=""8,2"" Margin=""6,0,0,0""/>
-        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select all"" Padding=""8,2""/>
+        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
+        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""/>
     </DockPanel>
     <Border BorderThickness=""1"" BorderBrush=""{DynamicResource NormalBorderBrush}"" Padding=""6"">
         <ScrollViewer MaxHeight=""320"" VerticalScrollBarVisibility=""Auto"">
@@ -672,8 +672,8 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
     <TextBlock Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap"" Opacity=""0.8"" Margin=""0,0,0,10""
                Text=""Tick the folders to put back into ExtensionsData. Restart Playnite afterwards so add-ons pick them up.""/>
     <DockPanel Margin=""0,0,0,4"" LastChildFill=""False"">
-        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect all"" Padding=""8,2"" Margin=""6,0,0,0""/>
-        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select all"" Padding=""8,2""/>
+        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
+        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""/>
     </DockPanel>
     <Border BorderThickness=""1"" BorderBrush=""{DynamicResource NormalBorderBrush}"" Padding=""6"">
         <ScrollViewer MaxHeight=""320"" VerticalScrollBarVisibility=""Auto"">

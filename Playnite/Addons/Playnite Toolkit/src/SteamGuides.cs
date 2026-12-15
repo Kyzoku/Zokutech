@@ -810,7 +810,7 @@ namespace PlayniteToolkit
                 if (game.ByName)
                 {
                     var current = game;
-                    var not = new Button { Content = "Not this game", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 8, 0) };
+                    var not = new Button { Content = "Not This Game", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 8, 0) };
                     var rejected = false;
                     not.Click += delegate
                     {
@@ -824,7 +824,7 @@ namespace PlayniteToolkit
                         box.IsEnabled = !rejected;
                         lines.IsEnabled = !rejected;
                         lines.Opacity = rejected ? 0.45 : 1;
-                        not.Content = rejected ? "Undo" : "Not this game";
+                        not.Content = rejected ? "Undo" : "Not This Game";
                     };
                     buttonsHere.Children.Add(not);
                 }
@@ -923,7 +923,7 @@ namespace PlayniteToolkit
                 var current = entry;
                 var text = new TextBlock { Text = current.Name + "\nis not: " + current.SteamName, TextWrapping = TextWrapping.Wrap };
                 text.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-                var allow = new Button { Content = "Allow again", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+                var allow = new Button { Content = "Allow Again", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
                 var row = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
                 allow.Click += delegate
                 {

@@ -58,12 +58,60 @@ namespace PlayniteToolkit
 
         // remembered until Playnite closes
         private static string lastPage = Home;
-        private static double lastWidth = 900;
-        private static double lastHeight = 620;
+        private static double lastWidth = 1100;
+        private static double lastHeight = 700;
         private static bool open;
+        private static bool sizeLoaded;
+
+        /// <summary>Where the window size is kept between Playnite sessions (set by the plugin).</summary>
+        public static string SizeFile;
+
+        private static void LoadSize()
+        {
+            if (sizeLoaded)
+            {
+                return;
+            }
+
+            sizeLoaded = true;
+            try
+            {
+                if (SizeFile != null && System.IO.File.Exists(SizeFile))
+                {
+                    var parts = System.IO.File.ReadAllText(SizeFile).Split(',');
+                    double w, h;
+                    var inv = System.Globalization.CultureInfo.InvariantCulture;
+                    if (parts.Length == 2 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float, inv, out w)
+                        && double.TryParse(parts[1], System.Globalization.NumberStyles.Float, inv, out h) && w >= 720 && h >= 460)
+                    {
+                        lastWidth = w;
+                        lastHeight = h;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        private static void SaveSize()
+        {
+            try
+            {
+                if (SizeFile != null)
+                {
+                    var inv = System.Globalization.CultureInfo.InvariantCulture;
+                    System.IO.File.WriteAllText(SizeFile, Math.Round(lastWidth).ToString(inv) + "," + Math.Round(lastHeight).ToString(inv));
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
 
         /// <param name="groups">Side list in order: a heading (in capitals) or a page name.</param>
-        public static void Show(IPlayniteAPI api, string[] groups, ToolEntry[] entries, Func<HomeData> home, Action<Action> run)
+        public static void Show(IPlayniteAPI api, string[] groups, ToolEntry[] entries, Func<HomeData> home, Action<Action> run,
+            Dictionary<string, Func<Action<ToolEntry>, UIElement>> custom)
         {
             if (open)
             {
@@ -75,7 +123,7 @@ namespace PlayniteToolkit
             {
                 while (true)
                 {
-                    var chosen = Choose(api, groups, entries, home());
+                    var chosen = Choose(api, groups, entries, home(), custom);
                     if (chosen == null)
                     {
                         return;
@@ -96,7 +144,8 @@ namespace PlayniteToolkit
         }
 
         /// <summary>Shows the window until a tool is clicked (returned) or it is closed (null).</summary>
-        private static ToolEntry Choose(IPlayniteAPI api, string[] groups, ToolEntry[] entries, HomeData home)
+        private static ToolEntry Choose(IPlayniteAPI api, string[] groups, ToolEntry[] entries, HomeData home,
+            Dictionary<string, Func<Action<ToolEntry>, UIElement>> custom)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
             ToolEntry chosen = null;
@@ -107,10 +156,16 @@ namespace PlayniteToolkit
             };
 
             var side = new ListBox { Width = 190, Margin = new Thickness(0, 0, 12, 0) };
+            TextBlock fontSample = null;
             foreach (var name in groups)
             {
                 var heading = name != Home && name == name.ToUpperInvariant();
                 var text = Label(name);
+                if (fontSample == null)
+                {
+                    fontSample = text;
+                }
+
                 if (heading)
                 {
                     text.FontSize = 11;
@@ -127,9 +182,10 @@ namespace PlayniteToolkit
                 });
             }
 
-            var search = new TextBox { Padding = new Thickness(6, 4, 6, 4) };
+            var search = new TextBox { Padding = new Thickness(6, 4, 6, 4), FontSize = 12 };
             var hint = Label("Search all tools...");
             hint.Opacity = 0.5;
+            hint.FontSize = 12;
             hint.IsHitTestVisible = false;
             hint.Margin = new Thickness(10, 0, 0, 0);
             hint.VerticalAlignment = VerticalAlignment.Center;
@@ -170,6 +226,15 @@ namespace PlayniteToolkit
                     }
                 }
 
+                if (wanted.Length == 0 && custom.ContainsKey(lastPage))
+                {
+                    // a page with its own list and scrolling
+                    body.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                    body.Content = custom[lastPage](pick);
+                    return;
+                }
+
+                body.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
                 body.Content = panel;
                 body.ScrollToTop();
             };
@@ -208,19 +273,27 @@ namespace PlayniteToolkit
 
             window.Title = ToolkitPlugin.Title;
             window.Content = content;
-            window.Width = lastWidth;
-            window.Height = lastHeight;
+            LoadSize();
+            window.Width = Math.Min(lastWidth, SystemParameters.WorkArea.Width);
+            window.Height = Math.Min(lastHeight, SystemParameters.WorkArea.Height);
             window.MinWidth = 720;
             window.MinHeight = 460;
             window.ResizeMode = ResizeMode.CanResize;
             window.Owner = api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            window.Loaded += delegate
+            {
+                // the search box and its hint take the same font as the side list
+                search.FontFamily = fontSample.FontFamily;
+                hint.FontFamily = fontSample.FontFamily;
+            };
             window.Closing += delegate
             {
                 if (window.WindowState == WindowState.Normal)
                 {
                     lastWidth = window.ActualWidth;
                     lastHeight = window.ActualHeight;
+                    SaveSize();
                 }
             };
             window.ShowDialog();
@@ -229,7 +302,7 @@ namespace PlayniteToolkit
 
         private static void DrawHome(Panel panel, HomeData home, Action<ToolEntry> pick)
         {
-            panel.Children.Add(Heading("Needs your attention"));
+            panel.Children.Add(Heading("Needs Your Attention"));
             var cards = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
             foreach (var card in home.Cards)
             {
@@ -274,7 +347,7 @@ namespace PlayniteToolkit
             }
 
             panel.Children.Add(cards);
-            var quick = Heading("Quick actions");
+            var quick = Heading("Quick Actions");
             quick.Margin = new Thickness(0, 20, 0, 4);
             panel.Children.Add(quick);
             foreach (var action in home.Quick)

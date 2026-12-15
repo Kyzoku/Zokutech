@@ -77,7 +77,7 @@ namespace PlayniteToolkit
 
             BitmapSource back = currentBackground;
             BitmapSource logo = null;
-            var noLogo = false; // "No logo": the header is the background alone
+            var noLogo = false; // "No Logo": the header is the background alone
             var backCenter = new Point(Width / 2, Height / 2);
             var logoCenter = new Point(Width / 2, Height / 2);
             var backImage = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll };
@@ -252,7 +252,7 @@ namespace PlayniteToolkit
             add("pnlLogo", "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo));
             add("pnlLogo", "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Logo));
             add("pnlLogo", "A file...", fromFile);
-            var none = new Button { Content = "No logo", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 6) };
+            var none = new Button { Content = "No Logo", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 6) };
             none.Click += delegate
             {
                 logo = null;
