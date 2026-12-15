@@ -562,7 +562,7 @@ namespace PlayniteToolkit
             {
                 if (!sources.IsReady(site))
                 {
-                    sources.Setup();
+                    sources.Setup(site);
                     if (!sources.IsReady(site))
                     {
                         return null;
@@ -583,9 +583,14 @@ namespace PlayniteToolkit
             add("pnlBack", "Steam Screenshots", () => fromSite(ImageSite.Steam, ImageKind.Screenshot));
             add("pnlBack", "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Background));
             add("pnlBack", "IGDB", () => fromSite(ImageSite.Igdb, ImageKind.Background));
+            add("pnlBack", "GOG", () => fromSite(ImageSite.Gog, ImageKind.Background));
+            add("pnlBack", "RAWG", () => fromSite(ImageSite.Rawg, ImageKind.Background));
+            add("pnlBack", "LaunchBox", () => fromSite(ImageSite.LaunchBox, ImageKind.Background));
             add("pnlBack", "File...", fromFile);
             add("pnlLogo", "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo));
             add("pnlLogo", "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Logo));
+            add("pnlLogo", "GOG", () => fromSite(ImageSite.Gog, ImageKind.Logo));
+            add("pnlLogo", "LaunchBox", () => fromSite(ImageSite.LaunchBox, ImageKind.Logo));
             add("pnlLogo", "File...", fromFile);
             var none = new Button { Content = "No Logo", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 6) };
             none.Click += delegate

@@ -19,14 +19,18 @@ namespace PlayniteToolkit
     {
         Steam,
         SteamGridDb,
-        Igdb
+        Igdb,
+        Gog,
+        Rawg,
+        LaunchBox
     }
 
-    /// <summary>Asks Steam, SteamGridDB and IGDB for pictures, and keeps the keys they need.</summary>
+    /// <summary>Asks Steam, SteamGridDB, IGDB, GOG, RAWG and LaunchBox for pictures, and keeps the keys they need.</summary>
     internal class ImageSources
     {
         private const string Title = "Playnite Toolkit - Image Sources";
         private static readonly Guid SteamLibrary = Guid.Parse("cb91dfc9-b977-43bf-8e70-55f46e410fab");
+        private static readonly Guid GogLibrary = Guid.Parse("aebe8b7c-6dc3-4a66-af31-e7375c6b5e9e");
         private const string GalleryData = "ca730337-b1a3-497a-b836-49d27b2c880e";
 
         private static readonly HttpClient client = NewClient();
@@ -36,15 +40,18 @@ namespace PlayniteToolkit
             public string SteamGridDb { get; set; }
             public string TwitchId { get; set; }
             public string TwitchSecret { get; set; }
+            public string Rawg { get; set; }
         }
 
         private readonly IPlayniteAPI api;
         private readonly string file;
+        private readonly string dataPath;
         private string igdbToken;
 
         public ImageSources(IPlayniteAPI api, string dataPath)
         {
             this.api = api;
+            this.dataPath = dataPath;
             file = Path.Combine(dataPath, "image-sources.json");
         }
 
@@ -64,9 +71,11 @@ namespace PlayniteToolkit
         private const string SetupXaml = @"
 <StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
             xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""460"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Steam needs no key."" Margin=""0,0,0,12""/>
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Steam, GOG and LaunchBox need no key."" Margin=""0,0,0,12""/>
     <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""SteamGridDB API key (steamgriddb.com - Preferences - API)""/>
     <PasswordBox x:Name=""boxSgdb"" Margin=""0,4,0,12""/>
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""RAWG API key (rawg.io/apidocs - backgrounds and screenshots only)""/>
+    <PasswordBox x:Name=""boxRawg"" Margin=""0,4,0,12""/>
     <TextBlock Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap"" Text=""IGDB: leave both empty to use the Twitch client ID and secret saved in Screenshot Gallery.""/>
     <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Twitch client ID"" Margin=""0,8,0,0""/>
     <PasswordBox x:Name=""boxId"" Margin=""0,4,0,8""/>
@@ -89,10 +98,42 @@ namespace PlayniteToolkit
 
             var keys = Load();
             keys.SteamGridDb = Changed(content, "boxSgdb", keys.SteamGridDb);
+            keys.Rawg = Changed(content, "boxRawg", keys.Rawg);
             keys.TwitchId = Changed(content, "boxId", keys.TwitchId);
             keys.TwitchSecret = Changed(content, "boxSecret", keys.TwitchSecret);
             Util.WriteText(file, JsonConvert.SerializeObject(keys, Formatting.Indented));
             igdbToken = null;
+        }
+
+        /// <summary>Setup for one site: only the key ones have anything to set up.</summary>
+        public void Setup(ImageSite site)
+        {
+            if (site == ImageSite.LaunchBox)
+            {
+                api.Dialogs.ShowMessage("No LaunchBox database was found. The LaunchBox source reads the " + LaunchBox.FileName +
+                                        " file that the LaunchBox Metadata add-on keeps in its data folder. Let that add-on download its database first.", Title);
+                return;
+            }
+
+            Setup();
+        }
+
+        public static string SiteName(ImageSite site)
+        {
+            switch (site)
+            {
+                case ImageSite.SteamGridDb: return "SteamGridDB";
+                case ImageSite.Igdb: return "IGDB";
+                case ImageSite.Gog: return "GOG";
+                case ImageSite.Rawg: return "RAWG";
+                case ImageSite.LaunchBox: return "LaunchBox";
+                default: return "Steam";
+            }
+        }
+
+        private string LaunchBoxFile()
+        {
+            return LaunchBox.Find(dataPath, api.Paths.ExtensionsDataPath);
         }
 
         private static string Changed(System.Windows.FrameworkElement content, string box, string old)
@@ -165,7 +206,17 @@ namespace PlayniteToolkit
                 return Open(Load().SteamGridDb) != null;
             }
 
-            return site == ImageSite.Steam || Twitch() != null;
+            if (site == ImageSite.Rawg)
+            {
+                return Open(Load().Rawg) != null;
+            }
+
+            if (site == ImageSite.LaunchBox)
+            {
+                return LaunchBoxFile() != null;
+            }
+
+            return site == ImageSite.Steam || site == ImageSite.Gog || Twitch() != null;
         }
 
         // ------------------------------------------------------------ web
@@ -261,6 +312,35 @@ namespace PlayniteToolkit
                 var others = ImageParsing.SgdbGames(await Get("https://www.steamgriddb.com/api/v2/search/autocomplete/" + term, key));
                 found = exact.Concat(ImageParsing.BestFirst(others, clean).Where(o => exact.All(e => e.Id != o.Id))).ToList();
             }
+            else if (site == ImageSite.Gog)
+            {
+                var json = await Get("https://catalog.gog.com/v1/catalog?limit=20&productType=in:game,pack&query=like:" + term, null);
+                found = ImageParsing.BestFirst(MoreParsing.GogGames(json, kind), clean);
+                if (name == game.Name && game.PluginId == GogLibrary)
+                {
+                    var own = found.FirstOrDefault(g => g.Id == game.GameId); // the game's own GOG ID is the surest match
+                    if (own != null)
+                    {
+                        found.Remove(own);
+                        found.Insert(0, own);
+                    }
+                }
+            }
+            else if (site == ImageSite.Rawg)
+            {
+                var json = await Get("https://api.rawg.io/api/games?page_size=10&key=" + Uri.EscapeDataString(Open(Load().Rawg)) + "&search=" + term, null);
+                found = ImageParsing.BestFirst(MoreParsing.RawgGames(json), clean);
+            }
+            else if (site == ImageSite.LaunchBox)
+            {
+                var path = LaunchBoxFile();
+                found = await Task.Run(() => LaunchBox.Search(path, clean));
+                var shorter = ImageParsing.BaseName(clean);
+                if (found.Count == 0 && shorter != clean)
+                {
+                    found = await Task.Run(() => LaunchBox.Search(path, shorter));
+                }
+            }
             else
             {
                 var pair = Twitch();
@@ -283,9 +363,30 @@ namespace PlayniteToolkit
 
         public async Task<List<RemoteImage>> Images(ImageSite site, RemoteGame found, ImageKind kind)
         {
-            if (site == ImageSite.Igdb)
+            if (site == ImageSite.Igdb || site == ImageSite.Gog)
             {
                 return found.Images;
+            }
+
+            if (site == ImageSite.LaunchBox)
+            {
+                var path = LaunchBoxFile();
+                return await Task.Run(() => LaunchBox.GetImages(path, found.Id, kind));
+            }
+
+            if (site == ImageSite.Rawg)
+            {
+                // RAWG only has game backgrounds and screenshots
+                var list = new List<RemoteImage>();
+                if (kind == ImageKind.Background || kind == ImageKind.Screenshot)
+                {
+                    list.AddRange(found.Images);
+                    var shots = await Get("https://api.rawg.io/api/games/" + Uri.EscapeDataString(found.Id) + "/screenshots?page_size=40&key=" +
+                                          Uri.EscapeDataString(Open(Load().Rawg)), null);
+                    list.AddRange(MoreParsing.RawgScreenshots(shots).Where(s => list.All(l => l.Full != s.Full)));
+                }
+
+                return list;
             }
 
             if (site == ImageSite.SteamGridDb)

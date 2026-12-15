@@ -119,6 +119,9 @@ namespace PlayniteToolkit
             <Button x:Name=""btnSteam"" Content=""Steam"" Padding=""12,4"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnSgdb"" Content=""SteamGridDB"" Padding=""12,4"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnIgdb"" Content=""IGDB"" Padding=""12,4"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnGog"" Content=""GOG"" Padding=""12,4"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnRawg"" Content=""RAWG"" Visibility=""Collapsed"" Padding=""12,4"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnLaunchBox"" Content=""LaunchBox"" Padding=""12,4"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnFile"" Content=""File..."" Padding=""12,4"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnBuild"" Content=""Build a Header..."" Padding=""12,4""/>
         </WrapPanel>
@@ -440,7 +443,7 @@ namespace PlayniteToolkit
                 {
                     if (!sources.IsReady(site))
                     {
-                        sources.Setup();
+                        sources.Setup(site);
                         if (!sources.IsReady(site))
                         {
                             return;
@@ -459,11 +462,16 @@ namespace PlayniteToolkit
                 online("btnSteam", ImageSite.Steam);
                 online("btnSgdb", ImageSite.SteamGridDb);
                 online("btnIgdb", ImageSite.Igdb);
+                online("btnGog", ImageSite.Gog);
+                online("btnRawg", ImageSite.Rawg);
+                online("btnLaunchBox", ImageSite.LaunchBox);
 
                 Action<string, ImageKind> pick = (name, value) => ((RadioButton)root.FindName(name)).Checked += delegate
                 {
                     remember();
                     kind = value;
+                    // RAWG only has backgrounds and screenshots
+                    ((Button)root.FindName("btnRawg")).Visibility = value == ImageKind.Background ? Visibility.Visible : Visibility.Collapsed;
                     Choice saved;
                     choices.TryGetValue(kind, out saved);
                     source = saved == null ? null : saved.Source;

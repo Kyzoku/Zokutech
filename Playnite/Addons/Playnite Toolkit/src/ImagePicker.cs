@@ -38,7 +38,7 @@ namespace PlayniteToolkit
         {
             var content = (FrameworkElement)XamlReader.Parse(Xaml);
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            var siteName = site == ImageSite.SteamGridDb ? "SteamGridDB" : site == ImageSite.Igdb ? "IGDB" : "Steam";
+            var siteName = ImageSources.SiteName(site);
             window.Title = siteName + " - " + kind + " for " + game.Name;
             window.Content = content;
             window.Width = 900;
@@ -157,7 +157,7 @@ namespace PlayniteToolkit
 
                     status.Text = panel.Children.Count == 0
                         ? "No pictures of this type for this game. Try another match above, or another name."
-                        : "Click a picture to use it.";
+                        : "Click a picture to use it." + (site == ImageSite.Rawg ? " Pictures from RAWG (rawg.io)." : string.Empty);
                 }
                 catch (Exception ex)
                 {
