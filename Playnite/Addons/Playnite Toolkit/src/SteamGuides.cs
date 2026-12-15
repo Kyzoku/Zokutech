@@ -579,7 +579,7 @@ namespace PlayniteToolkit
         private static List<Candidate> Candidates(IEnumerable<Game> games)
         {
             return games.ToList()
-                .Where(g => !string.IsNullOrWhiteSpace(g.Name) && !HasGuidesLink(g))
+                .Where(g => !string.IsNullOrWhiteSpace(g.Name) && !AppUpdates.IsApp(g) && !HasGuidesLink(g)) // apps have no Steam guides
                 .Select(g => new Candidate
                 {
                     Id = g.Id,
@@ -619,11 +619,11 @@ namespace PlayniteToolkit
                 {
                     try
                     {
-                        progress.ProgressMaxValue = candidates.Count;
+                        progress.ProgressMaxValue = 1000; // whichever is further along: games checked, or links found out of the limit
                         FindGuides(candidates, found, result, progress.CancelToken, (done, name) =>
                         {
-                            progress.CurrentProgressValue = done;
-                            progress.Text = "Found " + found.Count + " (stops at " + ReviewAtOnce + "). Looking up: " + name;
+                            progress.CurrentProgressValue = (long)(1000.0 * Math.Max((double)done / Math.Max(1, candidates.Count), Math.Min(1.0, (double)found.Count / ReviewAtOnce)));
+                            progress.Text = "Checked " + done + " of " + candidates.Count + ". Found " + found.Count + " (stops at " + ReviewAtOnce + "). Looking up: " + name;
                         });
                     }
                     catch (Exception ex)
@@ -672,7 +672,8 @@ namespace PlayniteToolkit
                 if (found.Count >= ReviewAtOnce)
                 {
                     result.Stopped = true;
-                    result.StopReason = "Stopped at " + ReviewAtOnce + " links. Run it again for more.";
+                    result.StopReason = "Stopped at " + ReviewAtOnce + " links. " + (candidates.Count - done) + " of " + candidates.Count +
+                        " games are still to be checked. Run it again for more.";
                     break;
                 }
 
@@ -845,12 +846,16 @@ namespace PlayniteToolkit
                 buttons.Children.Add(b);
                 return b;
             };
-            button("Tick all").Click += delegate { boxes.ForEach(b => b.IsChecked = b.IsEnabled); };
-            button("Untick all").Click += delegate { boxes.ForEach(b => b.IsChecked = false); };
-            button("Add ticked").Click += delegate { window.DialogResult = true; };
+            var add = button("Add Ticked");
+            add.Click += delegate { window.DialogResult = true; };
             button("Cancel").IsCancel = true;
+            var count = ListTools.CountText();
+            ListTools.Track(boxes, count, add, "Add Ticked");
+            var top = ListTools.TopBar("Tick the games to add a Steam Guides link to. Close matches and games Steam only shows when signed in start unticked. Anything left unticked is offered again next time.", count, boxes);
 
             var panel = new DockPanel { Margin = new Thickness(16) };
+            DockPanel.SetDock(top, Dock.Top);
+            panel.Children.Add(top);
             DockPanel.SetDock(buttons, Dock.Bottom);
             panel.Children.Add(buttons);
             panel.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -886,10 +891,18 @@ namespace PlayniteToolkit
                     continue;
                 }
 
-                var link = new Link(pick.LinkName, "https://steamcommunity.com/app/" + pick.AppId + "/guides");
-                game.Links = new ObservableCollection<Link>(LinkOrder.Insert(game.Links, link));
-                api.Database.Games.Update(game);
-                result.Changed.Add(game.Name + ":  added " + link.Name);
+                try
+                {
+                    var link = new Link(pick.LinkName, "https://steamcommunity.com/app/" + pick.AppId + "/guides");
+                    game.Links = new ObservableCollection<Link>(LinkOrder.Insert(game.Links, link));
+                    api.Database.Games.Update(game);
+                    result.Changed.Add(game.Name + ":  added " + link.Name);
+                }
+                catch (Exception ex)
+                {
+                    // one odd game shouldn't stop the rest
+                    result.Failed.Add(game.Name + ": " + ex.Message);
+                }
             }
         }
 
@@ -917,7 +930,14 @@ namespace PlayniteToolkit
             }
 
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            var list = new StackPanel { Margin = new Thickness(16) };
+            var list = new StackPanel();
+            var shown = entries.Count;
+            var counter = ListTools.CountText();
+            Action recount = () => counter.Text = shown + " turned down";
+            recount();
+            var note = new TextBlock { Text = "Steam titles you marked \"Not This Game\". Allow one again if it was a mistake.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
+            note.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            counter.Margin = new Thickness(0, 0, 0, 10);
             foreach (var entry in entries)
             {
                 var current = entry;
@@ -933,6 +953,8 @@ namespace PlayniteToolkit
                     state.Unmatched.Clear();
                     Save(state);
                     row.Visibility = Visibility.Collapsed;
+                    shown--;
+                    recount();
                 };
                 DockPanel.SetDock(allow, Dock.Right);
                 row.Children.Add(allow);
@@ -941,7 +963,14 @@ namespace PlayniteToolkit
             }
 
             window.Title = ToolkitPlugin.Title;
-            window.Content = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            var body = new DockPanel { Margin = new Thickness(16) };
+            var header = new StackPanel();
+            header.Children.Add(note);
+            header.Children.Add(counter);
+            DockPanel.SetDock(header, Dock.Top);
+            body.Children.Add(header);
+            body.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            window.Content = body;
             window.Width = 600;
             window.Height = 500;
             window.Owner = api.Dialogs.GetCurrentAppWindow();

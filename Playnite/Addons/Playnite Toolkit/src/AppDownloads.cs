@@ -143,7 +143,7 @@ namespace PlayniteToolkit
 
             if (!Window("Download installers - " + downloads.Count,
                 "The installer being replaced moves to Extras\\Old Version, over the previous old one. Files that haven't changed are left alone.",
-                list, "Download ticked", null, null, false, ticks))
+                list, "Download Ticked", null, null, false, ticks))
             {
                 return;
             }

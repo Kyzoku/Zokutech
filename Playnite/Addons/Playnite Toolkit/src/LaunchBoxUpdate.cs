@@ -253,7 +253,7 @@ namespace PlayniteToolkit
             xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""480"">
     <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtInfo"" TextWrapping=""Wrap""/>
     <TextBlock Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" TextWrapping=""Wrap"" Margin=""0,10,0,0""
-               Text=""This is the same database the LaunchBox Metadata add-on uses (gamesdb.launchbox-app.com). With its own copy the Toolkit no longer depends on that add-on's file. The download is about 190 MB and the update takes a few minutes.""/>
+               Text=""LaunchBox's public games database (gamesdb.launchbox-app.com). The download is about 190 MB and the update takes a few minutes.""/>
     <CheckBox x:Name=""chkAuto"" Margin=""0,12,0,0"" Content=""Update it by itself once a month""/>
     <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,14,0,0"">
         <Button x:Name=""btnNow"" Content=""Update Now"" Padding=""15,5"" Margin=""0,0,10,0""/>
@@ -268,7 +268,7 @@ namespace PlayniteToolkit
             var used = LaunchBox.Find(folder, api.Paths.ExtensionsDataPath);
             var text = used == null
                 ? "No LaunchBox database found yet."
-                : "In use: " + (mine ? "the Toolkit's own copy" : "the copy kept by another add-on") + ", from " + File.GetLastWriteTime(used).ToString("d MMM yyyy") + ".";
+                : "In use: " + (mine ? "the Toolkit's own copy" : "an older copy found on this PC") + ", from " + File.GetLastWriteTime(used).ToString("d MMM yyyy") + ".";
             if (mine && state.Games > 0)
             {
                 text += "\nToolkit copy: " + state.Games.ToString("N0") + " games, " + state.Images.ToString("N0") + " pictures.";

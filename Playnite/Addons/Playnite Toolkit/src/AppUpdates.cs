@@ -1138,7 +1138,7 @@ namespace PlayniteToolkit
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 10, 0, 0)
             };
-            if (ticks != null && ticks.Count > 1)
+            if (ticks != null && ticks.Count > 0)
             {
                 var all = DialogButton("Select All");
                 all.Click += delegate { ticks.ForEach(t => t.IsChecked = true); };
@@ -1146,6 +1146,12 @@ namespace PlayniteToolkit
                 none.Click += delegate { ticks.ForEach(t => t.IsChecked = false); };
                 select.Children.Add(all);
                 select.Children.Add(none);
+                var count = ListTools.CountText();
+                count.Margin = new Thickness(6, 0, 0, 0);
+                select.Children.Add(count);
+                // "Apply Ticked (3)": only buttons that act on the ticked ones change; "Save" stays as it is
+                var acts = okText.EndsWith(" Ticked");
+                ListTools.Track(ticks, count, acts ? yes : null, okText);
             }
 
             bottom.Children.Add(select);

@@ -64,7 +64,7 @@ namespace PlayniteToolkit
                 // join the wiki group, by name
                 var at = first;
                 while (at < links.Count && Group(links[at]) == Community &&
-                    string.Compare(links[at].Name.Trim(), added.Name, StringComparison.OrdinalIgnoreCase) < 0)
+                    string.Compare((links[at].Name ?? string.Empty).Trim(), added.Name, StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     at++;
                 }

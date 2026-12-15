@@ -139,29 +139,30 @@ namespace PlayniteToolkit
         private const string PackXaml = @"<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
             xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
             Margin=""20"" Width=""560"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Pack theme &amp; settings"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,15""/>
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Pack Theme &amp; Settings"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,15""/>
 
     <Grid Margin=""0,0,0,6"">
-        <Grid.ColumnDefinitions><ColumnDefinition Width=""170""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
-        <CheckBox x:Name=""chkDesktopTheme"" Content=""Desktop theme"" IsChecked=""True"" VerticalAlignment=""Center""/>
-        <ComboBox x:Name=""cmbDesktopTheme"" Grid.Column=""1"" IsEnabled=""{Binding IsChecked, ElementName=chkDesktopTheme}""/>
+        <Grid.ColumnDefinitions><ColumnDefinition Width=""190""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
+        <CheckBox x:Name=""chkDesktopTheme"" Content=""Desktop Theme"" IsChecked=""True"" VerticalAlignment=""Center""/>
+        <ComboBox x:Name=""cmbDesktopTheme"" Grid.Column=""1"" Width=""320"" HorizontalAlignment=""Right"" IsEnabled=""{Binding IsChecked, ElementName=chkDesktopTheme}""/>
     </Grid>
     <Grid Margin=""0,0,0,6"">
-        <Grid.ColumnDefinitions><ColumnDefinition Width=""170""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
-        <CheckBox x:Name=""chkFullscreenTheme"" Content=""Fullscreen theme"" VerticalAlignment=""Center""/>
-        <ComboBox x:Name=""cmbFullscreenTheme"" Grid.Column=""1"" IsEnabled=""{Binding IsChecked, ElementName=chkFullscreenTheme}""/>
+        <Grid.ColumnDefinitions><ColumnDefinition Width=""190""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
+        <CheckBox x:Name=""chkFullscreenTheme"" Content=""Fullscreen Theme"" VerticalAlignment=""Center""/>
+        <ComboBox x:Name=""cmbFullscreenTheme"" Grid.Column=""1"" Width=""320"" HorizontalAlignment=""Right"" IsEnabled=""{Binding IsChecked, ElementName=chkFullscreenTheme}""/>
     </Grid>
 
     <CheckBox x:Name=""chkSettings"" IsChecked=""True"" Margin=""0,6,0,0""
-              Content=""Settings (desktop + fullscreen)""/>
+              Content=""Settings (Desktop + Fullscreen)""/>
     <TextBlock Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" Margin=""22,2,0,0"" TextWrapping=""Wrap""
                Text=""Layout, views, columns, filters and the selected theme. Not your games.""/>
 
     <DockPanel Margin=""0,12,0,4"" LastChildFill=""False"">
         <CheckBox x:Name=""chkExtensions"" Content=""Extensions"" VerticalAlignment=""Center""/>
-        <Button x:Name=""btnExtNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""
+        <TextBlock x:Name=""txtExtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center"" Margin=""12,0,0,0""/>
+        <Button x:Name=""btnExtNone"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""
                 IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}""/>
-        <Button x:Name=""btnExtAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""
+        <Button x:Name=""btnExtAll"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Select All"" Padding=""8,2""
                 IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}""/>
     </DockPanel>
     <Border BorderThickness=""1"" BorderBrush=""{DynamicResource NormalBorderBrush}"" Margin=""22,0,0,0"" Padding=""6""
@@ -172,10 +173,11 @@ namespace PlayniteToolkit
     </Border>
 
     <DockPanel Margin=""0,12,0,4"" LastChildFill=""False"">
-        <CheckBox x:Name=""chkData"" Content=""Extension data (each extension's saved settings)"" VerticalAlignment=""Center""/>
-        <Button x:Name=""btnDataNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""
+        <CheckBox x:Name=""chkData"" Content=""Extension Data (Saved Settings)"" VerticalAlignment=""Center""/>
+        <TextBlock x:Name=""txtDataCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center"" Margin=""12,0,0,0""/>
+        <Button x:Name=""btnDataNone"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""
                 IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
-        <Button x:Name=""btnDataAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""
+        <Button x:Name=""btnDataAll"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Select All"" Padding=""8,2""
                 ToolTip=""Selects everything except the orange items (sign-ins and keys)""
                 IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
     </DockPanel>
@@ -470,11 +472,12 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
 <StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
             xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
             Margin=""20"" Width=""560"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Clean up leftover extension data"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,10""/>
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Clean Up Leftover Extension Data"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,10""/>
     <TextBlock Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap"" Opacity=""0.8"" Margin=""0,0,0,10""
                Text=""These folders in ExtensionsData don't belong to any installed add-on (enabled, disabled or built-in). They're usually left behind when an add-on is uninstalled. Ticked folders go to the Recycle Bin, so you can restore them if needed.""/>
     <DockPanel Margin=""0,0,0,4"" LastChildFill=""False"">
         <TextBlock x:Name=""txtTotal"" Foreground=""{DynamicResource TextBrush}"" VerticalAlignment=""Center""/>
+        <TextBlock x:Name=""txtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center"" Margin=""12,0,0,0""/>
         <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
         <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""/>
     </DockPanel>
@@ -484,7 +487,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
         </ScrollViewer>
     </Border>
     <CheckBox x:Name=""chkBackup"" IsChecked=""True"" Margin=""0,12,0,0""
-              Content=""Save a zip backup first (recommended)""/>
+              Content=""Save a Zip Backup First (Recommended)""/>
     <TextBlock x:Name=""txtBackup"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" Margin=""22,2,0,0"" TextWrapping=""Wrap""/>
     <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,20,0,0"">
         <Button x:Name=""btnOk"" Content=""Move to Recycle Bin"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
@@ -497,6 +500,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                 var panel = (Panel)c.FindName("pnlItems");
                 AddCheckItems(panel, leftovers, true);
                 ((TextBlock)c.FindName("txtTotal")).Text = leftovers.Count + " folders, " + Util.FormatSize(leftovers.Sum(x => x.Size));
+                ListTools.Track(panel.Children.OfType<CheckBox>().ToList(), (TextBlock)c.FindName("txtCount"), (Button)c.FindName("btnOk"), "Move to Recycle Bin");
                 ((Button)c.FindName("btnAll")).Click += delegate { SetAll(panel, true, false); };
                 ((Button)c.FindName("btnNone")).Click += delegate { SetAll(panel, false, false); };
                 ((TextBlock)c.FindName("txtBackup")).Text = "Saved in " + BackupDir +
@@ -668,10 +672,11 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
 <StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
             xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
             Margin=""20"" Width=""560"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Restore extension data"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,10""/>
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Restore Extension Data"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,10""/>
     <TextBlock Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap"" Opacity=""0.8"" Margin=""0,0,0,10""
                Text=""Tick the folders to put back into ExtensionsData. Restart Playnite afterwards so add-ons pick them up.""/>
     <DockPanel Margin=""0,0,0,4"" LastChildFill=""False"">
+        <TextBlock x:Name=""txtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center""/>
         <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
         <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""/>
     </DockPanel>
@@ -690,6 +695,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
             {
                 var panel = (Panel)c.FindName("pnlItems");
                 AddCheckItems(panel, items, false);
+                ListTools.Track(panel.Children.OfType<CheckBox>().ToList(), (TextBlock)c.FindName("txtCount"), (Button)c.FindName("btnOk"), "Restore");
                 ((Button)c.FindName("btnAll")).Click += delegate { SetAll(panel, true, false); };
                 ((Button)c.FindName("btnNone")).Click += delegate { SetAll(panel, false, false); };
             });
@@ -866,7 +872,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                     var chk = (CheckBox)c.FindName("chkDesktopTheme");
                     chk.IsChecked = false;
                     chk.IsEnabled = false;
-                    chk.Content = "Desktop theme (no custom themes)";
+                    chk.Content = "Desktop Theme (None)";
                 }
 
                 if (fullscreenThemes.Count == 0)
@@ -874,13 +880,15 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                     var chk = (CheckBox)c.FindName("chkFullscreenTheme");
                     chk.IsChecked = false;
                     chk.IsEnabled = false;
-                    chk.Content = "Fullscreen theme (no custom themes)";
+                    chk.Content = "Fullscreen Theme (None)";
                 }
 
                 var pnlExt = (Panel)c.FindName("pnlExtensions");
                 var pnlData = (Panel)c.FindName("pnlData");
                 AddCheckItems(pnlExt, userExtensions, true);
                 AddCheckItems(pnlData, dataFolders.Where(d => !d.IsUnknown), false);
+                ListTools.Track(pnlExt.Children.OfType<CheckBox>().ToList(), (TextBlock)c.FindName("txtExtCount"), null, null);
+                ListTools.Track(pnlData.Children.OfType<CheckBox>().ToList(), (TextBlock)c.FindName("txtDataCount"), null, null);
                 ((Button)c.FindName("btnExtAll")).Click += delegate { SetAll(pnlExt, true, false); };
                 ((Button)c.FindName("btnExtNone")).Click += delegate { SetAll(pnlExt, false, false); };
                 ((Button)c.FindName("btnDataAll")).Click += delegate { SetAll(pnlData, true, true); };

@@ -1197,7 +1197,8 @@ namespace PlayniteToolkit
     <DockPanel Grid.Row=""1"" Margin=""0,0,12,0"">
         <StackPanel DockPanel.Dock=""Top"" Orientation=""Horizontal"" Margin=""0,0,0,6"">
             <Button x:Name=""btnAll"" Content=""Select All"" Padding=""8,2"" Margin=""0,0,6,0""/>
-            <Button x:Name=""btnNone"" Content=""Deselect All"" Padding=""8,2""/>
+            <Button x:Name=""btnNone"" Content=""Deselect All"" Padding=""8,2"" Margin=""0,0,10,0""/>
+            <TextBlock x:Name=""txtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center""/>
         </StackPanel>
         <ListBox x:Name=""lstGames"" ScrollViewer.HorizontalScrollBarVisibility=""Disabled""/>
     </DockPanel>
@@ -1280,6 +1281,7 @@ namespace PlayniteToolkit
                 }
             };
 
+            ListTools.Track(boxes, (TextBlock)content.FindName("txtCount"), (Button)content.FindName("btnOk"), "Apply");
             ((Button)content.FindName("btnAll")).Click += delegate { boxes.Where(b => b.IsEnabled).ToList().ForEach(b => b.IsChecked = true); };
             ((Button)content.FindName("btnNone")).Click += delegate { boxes.ForEach(b => b.IsChecked = false); };
             ((Button)content.FindName("btnOk")).Click += delegate { window.DialogResult = true; };

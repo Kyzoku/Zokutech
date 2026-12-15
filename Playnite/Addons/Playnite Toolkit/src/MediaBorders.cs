@@ -558,6 +558,11 @@ namespace PlayniteToolkit
 <DockPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"">
     <TextBlock Foreground=""{DynamicResource TextBrush}"" DockPanel.Dock=""Top"" Text=""Left: now. Right: after. Untick anything you don't want changed."" Margin=""0,0,0,8""/>
+    <DockPanel DockPanel.Dock=""Top"" LastChildFill=""False"" Margin=""0,0,0,8"">
+        <TextBlock x:Name=""txtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center""/>
+        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
+        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""/>
+    </DockPanel>
     <StackPanel DockPanel.Dock=""Bottom"" Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
         <Button x:Name=""btnOk"" Content=""Apply"" Padding=""15,5"" Margin=""0,0,10,0""/>
         <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
@@ -822,6 +827,10 @@ namespace PlayniteToolkit
                 rows.Children.Add(pair);
             }
 
+            var all = changes.Select(c => c.Box).ToList();
+            ListTools.Track(all, (TextBlock)content.FindName("txtCount"), (Button)content.FindName("btnOk"), "Apply");
+            ((Button)content.FindName("btnAll")).Click += delegate { all.ForEach(b => b.IsChecked = true); };
+            ((Button)content.FindName("btnNone")).Click += delegate { all.ForEach(b => b.IsChecked = false); };
             ((Button)content.FindName("btnOk")).Click += delegate { window.DialogResult = true; };
             return window.ShowDialog() == true;
         }

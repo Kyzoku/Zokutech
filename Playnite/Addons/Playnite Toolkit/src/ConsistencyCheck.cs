@@ -16,10 +16,12 @@ namespace PlayniteToolkit
 <DockPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"">
     <TextBlock DockPanel.Dock=""Top"" Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap"" Margin=""0,0,0,10""
-               Text=""Nothing is changed here. Tick what you want fixed and export it for Claude. Hidden games are included. Games are matched by name, so two different games with one name can show up.""/>
+               Text=""Nothing is changed here. Tick what you want fixed and export it for Claude. Select All and Deselect All work on the tab you are looking at. Hidden games are included. Games are matched by name, so two different games with one name can show up.""/>
     <StackPanel DockPanel.Dock=""Bottom"" Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
-        <Button x:Name=""btnAll"" Content=""Tick / untick this tab"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button x:Name=""btnOk"" Content=""Export ticked for Claude..."" Padding=""15,5"" Margin=""0,0,10,0""/>
+        <TextBlock x:Name=""txtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center"" Margin=""0,0,16,0""/>
+        <Button x:Name=""btnAll"" Content=""Select All"" Padding=""15,5"" Margin=""0,0,10,0""/>
+        <Button x:Name=""btnNone"" Content=""Deselect All"" Padding=""15,5"" Margin=""0,0,10,0""/>
+        <Button x:Name=""btnOk"" Content=""Export Ticked for Claude..."" Padding=""15,5"" Margin=""0,0,10,0""/>
         <Button Content=""Close"" IsCancel=""True"" Padding=""15,5""/>
     </StackPanel>
     <TabControl x:Name=""tabs"">
@@ -94,13 +96,21 @@ namespace PlayniteToolkit
             fill(2, "tabDates", "lstDates", "No release date", SeriesDates.NoDate(games));
 
             var tabs = (TabControl)content.FindName("tabs");
+            // Select All and Deselect All act on the tab you are looking at; the count is for every tab
+            var everything = boxes.SelectMany(b => b).ToList();
+            ListTools.Track(everything, (TextBlock)content.FindName("txtCount"), null, null);
             ((Button)content.FindName("btnAll")).Click += delegate
             {
-                var current = boxes[Math.Max(0, tabs.SelectedIndex)];
-                var tick = current.Any(b => b.IsChecked != true);
-                foreach (var box in current)
+                foreach (var box in boxes[Math.Max(0, tabs.SelectedIndex)])
                 {
-                    box.IsChecked = tick;
+                    box.IsChecked = true;
+                }
+            };
+            ((Button)content.FindName("btnNone")).Click += delegate
+            {
+                foreach (var box in boxes[Math.Max(0, tabs.SelectedIndex)])
+                {
+                    box.IsChecked = false;
                 }
             };
             ((Button)content.FindName("btnOk")).Click += delegate

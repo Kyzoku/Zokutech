@@ -49,15 +49,20 @@ namespace PlayniteToolkit
                 panel.Children.Add(box);
                 return box;
             };
-            panel.Children.Add(Line(games.Count + " game(s) selected. Images that already have your border are left alone, unless you replace them below."));
+            var intro = Line(games.Count + " game(s) selected. Images that already have your border are left alone, unless you replace them below.");
+            intro.Margin = new Thickness(0, 0, 0, 14);
+            panel.Children.Add(intro);
             var kinds = new[] { ImageKind.Icon, ImageKind.Cover, ImageKind.Background };
             var kindBoxes = kinds.Select(k => tick(KindName(k), true)).ToList();
-            var copiesBox = tick("Also give them to other copies with the same name", true);
-            var againBox = tick("Include games I skipped in an earlier review", false);
-            var replaceBox = tick("Replace pictures I already have (to try different ones)", false);
-            panel.Children.Add(Line("Pictures come from Steam, then SteamGridDB. Up to " + PerRun +
-                " games are reviewed at a time; run it again for the next ones."));
-            if (!Confirm("Get images", "Start", panel))
+            panel.Children.Add(new Separator { Margin = new Thickness(0, 10, 0, 10) });
+            var copiesBox = tick("Also Give to Same-Name Copies", true);
+            var againBox = tick("Include Skipped Games", false);
+            var replaceBox = tick("Replace Existing Images", false);
+            var sourcesNote = Line("Pictures come from Steam, then SteamGridDB. Up to " + PerRun +
+                " games are reviewed at a time; run it again for the next ones.");
+            sourcesNote.Margin = new Thickness(0, 14, 0, 0);
+            panel.Children.Add(sourcesNote);
+            if (!Confirm("Get Images", "Start", panel))
             {
                 return;
             }
@@ -335,17 +340,8 @@ namespace PlayniteToolkit
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
             var content = new DockPanel { Margin = new Thickness(16) };
 
-            var top = Line(replace
-                ? "Tick the ones to replace, or choose a different picture, which ticks it. Left: now. Right: new. " +
-                  "Nothing else changes."
-                : "Untick what you don't want, or choose a different picture. Left: now. Right: new. " +
-                  "Games with nothing found are listed unticked.");
-            top.Margin = new Thickness(0, 0, 0, 8);
-            DockPanel.SetDock(top, Dock.Top);
-            content.Children.Add(top);
-
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
-            var ok = new Button { Content = "Save Ticked", Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 10, 0) };
+            var ok = new Button { Content = "Save Ticked (0)", Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 10, 0) };
             var cancel = new Button { Content = "Cancel", Padding = new Thickness(15, 5, 15, 5) };
             ok.Click += delegate { window.DialogResult = true; };
             cancel.Click += delegate { window.Close(); };
@@ -354,72 +350,134 @@ namespace PlayniteToolkit
             DockPanel.SetDock(buttons, Dock.Bottom);
             content.Children.Add(buttons);
 
-            var rows = new StackPanel();
-            foreach (var one in found)
+            // one entry per game on the left, with a tick for each picture; the pictures themselves are on the right
+            var groups = found.GroupBy(p => p.Game.Id).Select(g => g.OrderBy(p => p.Kind).ToList())
+                .OrderBy(g => g[0].Game.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            var gameList = new ListBox { Width = 290, Margin = new Thickness(0, 0, 14, 0) };
+            gameList.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+            var detail = new StackPanel();
+
+            foreach (var group in groups)
             {
-                var item = one;
-                var title = Line(string.Empty);
-                Action describe = () => title.Text = item.Game.Name + " - " + KindName(item.Kind) + "  (" + (item.Origin ?? "nothing found") + ")";
-                describe();
-                item.Box = new CheckBox { Content = title, IsChecked = !replace && item.File != null, IsEnabled = item.File != null, Margin = new Thickness(0, 10, 0, 4) };
-                rows.Children.Add(item.Box);
-
-                var pictures = new StackPanel { Orientation = Orientation.Horizontal };
-                pictures.Children.Add(Thumb(item.Before));
-                var after = Thumb(item.After);
-                pictures.Children.Add(after);
-                rows.Children.Add(pictures);
-
-                var choose = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
-                Action<string, Func<string>> add = (text, pick) =>
+                var entry = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
+                var name = Line(group[0].Game.Name);
+                name.FontWeight = FontWeights.Bold;
+                entry.Children.Add(name);
+                var lbi = new ListBoxItem { Content = entry, Tag = group };
+                foreach (var one in group)
                 {
-                    var button = new Button { Content = text, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 0) };
-                    button.Click += delegate
+                    var item = one;
+                    item.Box = new CheckBox
                     {
-                        try
-                        {
-                            var path = pick();
-                            if (string.IsNullOrEmpty(path))
-                            {
-                                return;
-                            }
-
-                            FromFile(item, path, text, temp);
-                            after.Source = item.After;
-                            item.Box.IsEnabled = true;
-                            item.Box.IsChecked = true;
-                            describe();
-                        }
-                        catch (Exception ex)
-                        {
-                            api.Dialogs.ShowErrorMessage("Couldn't use that picture.\n\n" + ex.Message, Title);
-                        }
+                        Content = Line(KindName(item.Kind) + (item.File == null ? "  (nothing found)" : string.Empty)),
+                        IsChecked = !replace && item.File != null,
+                        IsEnabled = item.File != null,
+                        Margin = new Thickness(16, 3, 0, 0)
                     };
-                    choose.Children.Add(button);
-                };
-                Func<ImageSite, string> fromSite = site =>
-                {
-                    if (!sources.IsReady(site))
-                    {
-                        sources.Setup(site);
-                        if (!sources.IsReady(site))
-                        {
-                            return null;
-                        }
-                    }
+                    item.Box.Click += delegate { lbi.IsSelected = true; };
+                    entry.Children.Add(item.Box);
+                }
 
-                    var folder = System.IO.Path.Combine(temp, "picked");
-                    Directory.CreateDirectory(folder);
-                    return ImagePicker.Pick(api, sources, site, item.Game, item.Kind, folder);
-                };
-                add("Steam", () => fromSite(ImageSite.Steam));
-                add("SteamGridDB", () => fromSite(ImageSite.SteamGridDb));
-                add("Other Sources", () => fromSite(ImageSite.Others));
-                add("A file", () => api.Dialogs.SelectFile("Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif"));
-                rows.Children.Add(choose);
+                gameList.Items.Add(lbi);
             }
 
-            content.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            Action<List<Proposal>> render = null;
+            render = group =>
+            {
+                detail.Children.Clear();
+                var heading = Line(group[0].Game.Name);
+                heading.FontSize = 16;
+                heading.FontWeight = FontWeights.Bold;
+                detail.Children.Add(heading);
+                foreach (var one in group)
+                {
+                    var item = one;
+                    var title = Line(KindName(item.Kind) + "  (" + (item.Origin ?? "nothing found") + ")");
+                    title.FontWeight = FontWeights.Bold;
+                    title.Margin = new Thickness(0, 14, 0, 4);
+                    detail.Children.Add(title);
+
+                    var pictures = new StackPanel { Orientation = Orientation.Horizontal };
+                    var before = new StackPanel();
+                    before.Children.Add(Line("Current"));
+                    before.Children.Add(Thumb(item.Before));
+                    var after = new StackPanel();
+                    after.Children.Add(Line("New"));
+                    after.Children.Add(Thumb(item.After));
+                    pictures.Children.Add(before);
+                    pictures.Children.Add(after);
+                    detail.Children.Add(pictures);
+
+                    var choose = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+                    Action<string, Func<string>> add = (text, pick) =>
+                    {
+                        var button = new Button { Content = text, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 6, 0) };
+                        button.Click += delegate
+                        {
+                            try
+                            {
+                                var path = pick();
+                                if (string.IsNullOrEmpty(path))
+                                {
+                                    return;
+                                }
+
+                                FromFile(item, path, text, temp);
+                                item.Box.IsEnabled = true;
+                                item.Box.IsChecked = true;
+                                render(group);
+                            }
+                            catch (Exception ex)
+                            {
+                                api.Dialogs.ShowErrorMessage("Couldn't use that picture.\n\n" + ex.Message, Title);
+                            }
+                        };
+                        choose.Children.Add(button);
+                    };
+                    Func<ImageSite, string> fromSite = site =>
+                    {
+                        if (!sources.IsReady(site))
+                        {
+                            sources.Setup(site);
+                            if (!sources.IsReady(site))
+                            {
+                                return null;
+                            }
+                        }
+
+                        var folder = System.IO.Path.Combine(temp, "picked");
+                        Directory.CreateDirectory(folder);
+                        return ImagePicker.Pick(api, sources, site, item.Game, item.Kind, folder);
+                    };
+                    add("Steam", () => fromSite(ImageSite.Steam));
+                    add("SteamGridDB", () => fromSite(ImageSite.SteamGridDb));
+                    add("Other Sources", () => fromSite(ImageSite.Others));
+                    add("A File", () => api.Dialogs.SelectFile("Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif"));
+                    detail.Children.Add(choose);
+                }
+            };
+            gameList.SelectionChanged += delegate
+            {
+                var picked = gameList.SelectedItem as ListBoxItem;
+                if (picked != null)
+                {
+                    render((List<Proposal>)picked.Tag);
+                }
+            };
+
+            var allBoxes = found.Select(p => p.Box).ToList();
+            var tally = ListTools.CountText();
+            ListTools.Track(allBoxes, tally, ok, "Save Ticked");
+            var bar = ListTools.TopBar(replace
+                ? "Tick the pictures to replace. Choosing a different picture ticks it too. Nothing else changes."
+                : "Untick any you don't want. Choosing a different picture ticks it too. Games with nothing found are unticked.",
+                tally, allBoxes);
+            DockPanel.SetDock(bar, Dock.Top);
+            content.Children.Add(bar);
+
+            DockPanel.SetDock(gameList, Dock.Left);
+            content.Children.Add(gameList);
+            content.Children.Add(new ScrollViewer { Content = detail, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto });
 
             // Cancel, Esc and the X all come through here: don't lose a long review to one click
             window.Closing += (s, e) =>
@@ -431,10 +489,15 @@ namespace PlayniteToolkit
                 }
             };
 
-            window.Title = "Review " + found.Count + " Image(s)";
+            if (gameList.Items.Count > 0)
+            {
+                gameList.SelectedIndex = 0;
+            }
+
+            window.Title = "Review " + found.Count + " Image(s) - " + groups.Count + " Game(s)";
             window.Content = content;
-            window.Width = 760;
-            window.Height = 700;
+            window.Width = 1050;
+            window.Height = 720;
             window.ResizeMode = ResizeMode.CanResize;
             window.Owner = api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;

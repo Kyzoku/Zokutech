@@ -265,7 +265,7 @@ namespace PlayniteToolkit
                 new ToolEntry(steam, "Turned-Down Matches...", "Steam titles you marked \"Not This Game\". Allow one again if it was a mistake.", guides.ShowRejected),
                 new ToolEntry(steam, "Show Last Report", "What the last check changed and what it couldn't reach.", guides.ShowReport),
                 new ToolEntry(setup, "Image Sources...", "Keys for SteamGridDB, IGDB and RAWG, used when getting images. Steam, GOG and LaunchBox need none.", sources.Setup),
-                new ToolEntry(setup, "LaunchBox Database...", "Downloads LaunchBox's picture database for the Toolkit, now or once a month, so you don't need the LaunchBox Metadata add-on's copy.", launchBox.Setup),
+                new ToolEntry(setup, "LaunchBox Database...", "Downloads LaunchBox's picture database for the Toolkit, now or once a month.", launchBox.Setup),
                 new ToolEntry(setup, "Owned Games Upload...", "The GitHub token and which stores go on the owned games list.", owned.Setup),
                 new ToolEntry(setup, "Change Export Folder for Claude...", "Where game exports for Claude are saved. Pick a folder your Playnite Edits project can reach, outside your GitHub folder.", claude.ChooseFolder),
                 new ToolEntry(setup, "Window Icon & Name...", "Gives this Playnite's window its own icon and name, to tell it apart from another one.", identity.Choose),
