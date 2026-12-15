@@ -414,14 +414,7 @@ namespace PlayniteToolkit
                 };
                 add("Steam", () => fromSite(ImageSite.Steam));
                 add("SteamGridDB", () => fromSite(ImageSite.SteamGridDb));
-                add("IGDB", () => fromSite(ImageSite.Igdb));
-                add("GOG", () => fromSite(ImageSite.Gog));
-                if (item.Kind == ImageKind.Background)
-                {
-                    add("RAWG", () => fromSite(ImageSite.Rawg));
-                }
-
-                add("LaunchBox", () => fromSite(ImageSite.LaunchBox));
+                add("Other Sources", () => fromSite(ImageSite.Others));
                 add("A file", () => api.Dialogs.SelectFile("Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif"));
                 rows.Children.Add(choose);
             }

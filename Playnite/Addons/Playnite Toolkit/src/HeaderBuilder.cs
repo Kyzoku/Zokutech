@@ -22,9 +22,9 @@ namespace PlayniteToolkit
            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"">
     <StackPanel DockPanel.Dock=""Left"" Width=""230"" Margin=""0,0,16,0"">
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""1. BACKGROUND"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,0,0,6""/>
-        <WrapPanel x:Name=""pnlBack""/>
+        <StackPanel x:Name=""pnlBack""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""2. LOGO"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
-        <WrapPanel x:Name=""pnlLogo""/>
+        <StackPanel x:Name=""pnlLogo""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""3. ADJUST"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the logo or the background in the preview to move it."" TextWrapping=""Wrap"" Margin=""0,0,0,8""/>
         <Button x:Name=""btnCenter"" Content=""Center Logo"" Padding=""10,3"" Margin=""0,0,0,6""/>
@@ -141,6 +141,98 @@ namespace PlayniteToolkit
             }
 
             return result;
+        }
+
+        private const string ColorXaml = @"
+<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""360"">
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Pick a color for the background.""/>
+    <Border x:Name=""brdColor"" Height=""60"" Margin=""0,8,0,10"" BorderBrush=""#70FFFFFF"" BorderThickness=""1""/>
+    <DockPanel>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Red"" Width=""50""/>
+        <Slider x:Name=""sldR"" Minimum=""0"" Maximum=""255"" TickFrequency=""1"" IsSnapToTickEnabled=""True""/>
+    </DockPanel>
+    <DockPanel Margin=""0,4,0,0"">
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Green"" Width=""50""/>
+        <Slider x:Name=""sldG"" Minimum=""0"" Maximum=""255"" TickFrequency=""1"" IsSnapToTickEnabled=""True""/>
+    </DockPanel>
+    <DockPanel Margin=""0,4,0,0"">
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Blue"" Width=""50""/>
+        <Slider x:Name=""sldB"" Minimum=""0"" Maximum=""255"" TickFrequency=""1"" IsSnapToTickEnabled=""True""/>
+    </DockPanel>
+    <DockPanel Margin=""0,8,0,0"">
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Hex"" Width=""50"" VerticalAlignment=""Center""/>
+        <TextBox x:Name=""txtHex"" Width=""90"" HorizontalAlignment=""Left""/>
+    </DockPanel>
+    <WrapPanel x:Name=""pnlSwatches"" Margin=""0,10,0,0""/>
+    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,14,0,0"">
+        <Button x:Name=""btnOk"" Content=""Use This Color"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
+        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
+    </StackPanel>
+</StackPanel>";
+
+        /// <summary>Asks for a color with three sliders, a hex box and a few dark starting colors; null if cancelled.</summary>
+        private static Color? ColorDialog(IPlayniteAPI api, Color start)
+        {
+            var content = Util.ShowXamlDialog(api, "Background Color", ColorXaml, root =>
+            {
+                var red = (Slider)root.FindName("sldR");
+                var green = (Slider)root.FindName("sldG");
+                var blue = (Slider)root.FindName("sldB");
+                var hex = (TextBox)root.FindName("txtHex");
+                var swatch = (Border)root.FindName("brdColor");
+                var typing = false; // true while the hex box is being filled in by the sliders (or the sliders by it)
+                Action refresh = () =>
+                {
+                    var color = Color.FromRgb((byte)red.Value, (byte)green.Value, (byte)blue.Value);
+                    swatch.Background = new SolidColorBrush(color);
+                    if (!typing)
+                    {
+                        typing = true;
+                        hex.Text = "#" + color.R.ToString("X2") + color.G.ToString("X2") + color.B.ToString("X2");
+                        typing = false;
+                    }
+                };
+                Action<Color> set = color =>
+                {
+                    red.Value = color.R;
+                    green.Value = color.G;
+                    blue.Value = color.B;
+                };
+                red.ValueChanged += delegate { refresh(); };
+                green.ValueChanged += delegate { refresh(); };
+                blue.ValueChanged += delegate { refresh(); };
+                hex.TextChanged += delegate
+                {
+                    var match = System.Text.RegularExpressions.Regex.Match(hex.Text.Trim(), "^#?([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})$");
+                    if (typing || !match.Success)
+                    {
+                        return;
+                    }
+
+                    typing = true;
+                    set(Color.FromRgb(Convert.ToByte(match.Groups[1].Value, 16), Convert.ToByte(match.Groups[2].Value, 16), Convert.ToByte(match.Groups[3].Value, 16)));
+                    typing = false;
+                    refresh();
+                };
+                var swatches = (WrapPanel)root.FindName("pnlSwatches");
+                foreach (var code in new[] { "000000", "1A1A1A", "2B2B2B", "444444", "14213D", "2B1F3D", "3D1F2B", "1F3D2B", "FFFFFF" })
+                {
+                    var color = Color.FromRgb(Convert.ToByte(code.Substring(0, 2), 16), Convert.ToByte(code.Substring(2, 2), 16), Convert.ToByte(code.Substring(4, 2), 16));
+                    var chip = new Button { Width = 30, Height = 24, Margin = new Thickness(0, 0, 6, 6), Background = new SolidColorBrush(color) };
+                    chip.Click += delegate { set(color); };
+                    swatches.Children.Add(chip);
+                }
+
+                set(start);
+                refresh();
+            });
+            if (content == null)
+            {
+                return null;
+            }
+
+            return Color.FromRgb((byte)((Slider)content.FindName("sldR")).Value, (byte)((Slider)content.FindName("sldG")).Value, (byte)((Slider)content.FindName("sldB")).Value);
         }
 
         /// <summary>The finished picture saved into "folder", or null if cancelled.</summary>
@@ -522,9 +614,10 @@ namespace PlayniteToolkit
                 draw();
             };
 
-            Action<string, string, Func<string>> add = (panelName, text, choose) =>
+            // a button that gets a picture (the "choose" function gives its file) for the background or the logo
+            Func<bool, string, Func<string>, Button> make = (isLogo, text, choose) =>
             {
-                var button = new Button { Content = text, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 6) };
+                var button = new Button { Content = text, Padding = new Thickness(10, 3, 10, 3) };
                 button.Click += delegate
                 {
                     try
@@ -536,7 +629,7 @@ namespace PlayniteToolkit
                         }
 
                         var picture = MediaBorders.Load(path);
-                        if (panelName == "pnlLogo")
+                        if (isLogo)
                         {
                             logo = picture;
                             noLogo = false;
@@ -555,7 +648,26 @@ namespace PlayniteToolkit
                         api.Dialogs.ShowErrorMessage("Couldn't use that picture.\n\n" + ex.Message, "Playnite Toolkit");
                     }
                 };
-                ((WrapPanel)content.FindName(panelName)).Children.Add(button);
+                return button;
+            };
+
+            // buttons the width of the column, or two side by side
+            Action<Panel, Button> wide = (target, button) =>
+            {
+                button.Margin = new Thickness(0, 0, 0, 6);
+                target.Children.Add(button);
+            };
+            Action<Panel, Button, Button> pair = (target, left, right) =>
+            {
+                var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+                grid.ColumnDefinitions.Add(new ColumnDefinition());
+                grid.ColumnDefinitions.Add(new ColumnDefinition());
+                left.Margin = new Thickness(0, 0, 3, 0);
+                right.Margin = new Thickness(3, 0, 0, 0);
+                Grid.SetColumn(right, 1);
+                grid.Children.Add(left);
+                grid.Children.Add(right);
+                target.Children.Add(grid);
             };
 
             Func<ImageSite, ImageKind, string> fromSite = (site, kind) =>
@@ -579,27 +691,53 @@ namespace PlayniteToolkit
                 return string.IsNullOrEmpty(chosen) ? null : chosen;
             };
 
-            add("pnlBack", "Steam", () => fromSite(ImageSite.Steam, ImageKind.Background));
-            add("pnlBack", "Steam Screenshots", () => fromSite(ImageSite.Steam, ImageKind.Screenshot));
-            add("pnlBack", "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Background));
-            add("pnlBack", "IGDB", () => fromSite(ImageSite.Igdb, ImageKind.Background));
-            add("pnlBack", "GOG", () => fromSite(ImageSite.Gog, ImageKind.Background));
-            add("pnlBack", "RAWG", () => fromSite(ImageSite.Rawg, ImageKind.Background));
-            add("pnlBack", "LaunchBox", () => fromSite(ImageSite.LaunchBox, ImageKind.Background));
-            add("pnlBack", "File...", fromFile);
-            add("pnlLogo", "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo));
-            add("pnlLogo", "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Logo));
-            add("pnlLogo", "GOG", () => fromSite(ImageSite.Gog, ImageKind.Logo));
-            add("pnlLogo", "LaunchBox", () => fromSite(ImageSite.LaunchBox, ImageKind.Logo));
-            add("pnlLogo", "File...", fromFile);
-            var none = new Button { Content = "No Logo", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 6, 6) };
+            var backPanel = (Panel)content.FindName("pnlBack");
+            var logoPanel = (Panel)content.FindName("pnlLogo");
+
+            // the background can also be one plain color
+            var plainColor = Color.FromRgb(0x20, 0x20, 0x20);
+            var setColor = new Button { Content = "Set Color", Padding = new Thickness(10, 3, 10, 3) };
+            setColor.Click += delegate
+            {
+                var picked = ColorDialog(api, plainColor);
+                if (picked == null)
+                {
+                    return;
+                }
+
+                plainColor = picked.Value;
+                var pixels = new byte[8 * 8 * 4];
+                for (var i = 0; i < 8 * 8; i++)
+                {
+                    pixels[i * 4] = plainColor.B;
+                    pixels[i * 4 + 1] = plainColor.G;
+                    pixels[i * 4 + 2] = plainColor.R;
+                    pixels[i * 4 + 3] = 255;
+                }
+
+                var solid = BitmapSource.Create(8, 8, 96, 96, PixelFormats.Bgra32, null, pixels, 8 * 4);
+                solid.Freeze();
+                back = solid;
+                backCenter = new Point(Width / 2, Height / 2);
+                draw();
+            };
+
+            wide(backPanel, make(false, "Steam", () => fromSite(ImageSite.SteamPlus, ImageKind.Background)));
+            wide(backPanel, make(false, "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Background)));
+            wide(backPanel, make(false, "Other Sources", () => fromSite(ImageSite.Others, ImageKind.Background)));
+            pair(backPanel, make(false, "File...", fromFile), setColor);
+
+            wide(logoPanel, make(true, "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo)));
+            wide(logoPanel, make(true, "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Logo)));
+            wide(logoPanel, make(true, "Other Sources", () => fromSite(ImageSite.Others, ImageKind.Logo)));
+            var none = new Button { Content = "No Logo", Padding = new Thickness(10, 3, 10, 3) };
             none.Click += delegate
             {
                 logo = null;
                 noLogo = true;
                 draw();
             };
-            ((WrapPanel)content.FindName("pnlLogo")).Children.Add(none);
+            pair(logoPanel, make(true, "File...", fromFile), none);
 
             string result = null;
             ok.Click += delegate

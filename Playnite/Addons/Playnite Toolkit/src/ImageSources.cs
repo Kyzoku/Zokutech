@@ -22,7 +22,9 @@ namespace PlayniteToolkit
         Igdb,
         Gog,
         Rawg,
-        LaunchBox
+        LaunchBox,
+        Others, // GOG, IGDB, RAWG and LaunchBox together, one after the other
+        SteamPlus // Steam's background and its screenshots, one after the other
     }
 
     /// <summary>Asks Steam, SteamGridDB, IGDB, GOG, RAWG and LaunchBox for pictures, and keeps the keys they need.</summary>
@@ -127,6 +129,8 @@ namespace PlayniteToolkit
                 case ImageSite.Gog: return "GOG";
                 case ImageSite.Rawg: return "RAWG";
                 case ImageSite.LaunchBox: return "LaunchBox";
+                case ImageSite.Others: return "Other Sources";
+                case ImageSite.SteamPlus: return "Steam";
                 default: return "Steam";
             }
         }
@@ -216,7 +220,47 @@ namespace PlayniteToolkit
                 return LaunchBoxFile() != null;
             }
 
-            return site == ImageSite.Steam || site == ImageSite.Gog || Twitch() != null;
+            return site == ImageSite.Steam || site == ImageSite.Gog || site == ImageSite.Others || site == ImageSite.SteamPlus || Twitch() != null;
+        }
+
+        /// <summary>The parts of a window that lists several searches: site, kind of picture and heading. "skipped" gets the sites that need a key or database that is missing.</summary>
+        public List<Tuple<ImageSite, ImageKind, string>> Sections(ImageSite group, ImageKind kind, List<ImageSite> skipped)
+        {
+            var list = new List<Tuple<ImageSite, ImageKind, string>>();
+            if (group == ImageSite.SteamPlus)
+            {
+                list.Add(Tuple.Create(ImageSite.Steam, kind, "Steam"));
+                if (kind == ImageKind.Background)
+                {
+                    list.Add(Tuple.Create(ImageSite.Steam, ImageKind.Screenshot, "Steam Screenshots"));
+                }
+
+                return list;
+            }
+
+            foreach (var site in OtherSites(kind, skipped))
+            {
+                list.Add(Tuple.Create(site, kind, SiteName(site)));
+            }
+
+            return list;
+        }
+
+        /// <summary>The sites "Other Sources" searches for this kind of picture, in order; "skipped" gets the ones that need a key or database that is missing.</summary>
+        public List<ImageSite> OtherSites(ImageKind kind, List<ImageSite> skipped)
+        {
+            var list = new List<ImageSite>();
+            foreach (var site in new[] { ImageSite.Gog, ImageSite.Igdb, ImageSite.Rawg, ImageSite.LaunchBox })
+            {
+                if (site == ImageSite.Rawg && kind != ImageKind.Background && kind != ImageKind.Screenshot)
+                {
+                    continue; // RAWG only has backgrounds and screenshots
+                }
+
+                (IsReady(site) ? list : skipped).Add(site);
+            }
+
+            return list;
         }
 
         // ------------------------------------------------------------ web
