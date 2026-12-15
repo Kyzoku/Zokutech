@@ -29,11 +29,13 @@ namespace PlayniteToolkit
             public Dictionary<Guid, ArtEntry> Games = new Dictionary<Guid, ArtEntry>();
         }
 
+        private const double DefaultLogoSize = 0.75; // header and cover logo, unless you move a slider
+
         private class ArtEntry
         {
             public string Color;   // your own "#RRGGBB"; null = taken from the logo
             public string Style;   // logo style; null = the default
-            public double? HeaderLogo; // your logo size, 1 = normal; null = normal
+            public double? HeaderLogo; // your logo size, 1 = full; null = DefaultLogoSize
             public double? CoverLogo;
             public string Header;  // the database file we set as the icon
             public int Status;
@@ -47,8 +49,8 @@ namespace PlayniteToolkit
             public string Logo;
             public string Color;
             public string Style;
-            public double HeaderLogo = 1;
-            public double CoverLogo = 1;
+            public double HeaderLogo = DefaultLogoSize;
+            public double CoverLogo = DefaultLogoSize;
             public string Note;
             public bool Skip; // unticked in the preview, kept over a redraw
             public BitmapSource[] Headers;
@@ -123,8 +125,8 @@ namespace PlayniteToolkit
                             var row = new ArtRow { Game = game, Status = StatusOf(game), Logo = logo, Color = entry == null ? null : entry.Color, Style = entry == null ? null : entry.Style };
                             if (entry != null)
                             {
-                                row.HeaderLogo = entry.HeaderLogo ?? 1;
-                                row.CoverLogo = entry.CoverLogo ?? 1;
+                                row.HeaderLogo = entry.HeaderLogo ?? DefaultLogoSize;
+                                row.CoverLogo = entry.CoverLogo ?? DefaultLogoSize;
                             }
 
 
@@ -298,6 +300,12 @@ namespace PlayniteToolkit
             return image;
         }
 
+        /// <summary>Only a size that differs from the default is remembered.</summary>
+        private static double? OwnSize(double size)
+        {
+            return Math.Abs(size - DefaultLogoSize) < 0.001 ? (double?)null : size;
+        }
+
         private static UIElement SizeSlider(string label, double value, Action<double> changed)
         {
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 24, 0) };
@@ -404,8 +412,8 @@ namespace PlayniteToolkit
 
                         entry.Color = row.Color;
                         entry.Style = row.Style;
-                        entry.HeaderLogo = row.HeaderLogo;
-                        entry.CoverLogo = row.CoverLogo;
+                        entry.HeaderLogo = OwnSize(row.HeaderLogo);
+                        entry.CoverLogo = OwnSize(row.CoverLogo);
                         entry.Header = game.Icon;
                         entry.Status = row.Status;
                         art.Games[game.Id] = entry;
