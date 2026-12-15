@@ -716,9 +716,9 @@ Crumble,Steam,1061180
 Crusader Kings II,GOG,1137712636
 Crusader Kings II,Steam,203770
 Crusader: No Regret,GOG,1207658982
-Crusader: No Regret™,Steam,3066900
+Crusader: No Regret,Steam,3066900
 Crusader: No Remorse,GOG,1207658933
-Crusader: No Remorse™,Steam,3066890
+Crusader: No Remorse,Steam,3066890
 Cry of Fear,Steam,223710
 CryoFall,Steam,829590
 Cryptmaster,Steam,1885110
@@ -768,14 +768,16 @@ Dandara,Amazon,b0601d8b-40fd-436c-b819-e182636a362d
 Dandara,Steam,612390
 Dandy Ace,Steam,1037130
 Danger Scavenger,Steam,1169740
-Dangerous Lands - Magic and RPG,Steam,913710
 Dangerous Lands: Magic and RPG,Indiegala,e5cd3ee0-35bb-4b91-8d57-7f40b6cf4143
+Dangerous Lands: Magic and RPG,Steam,913710
 Dark City: International Intrigue,Amazon,amzn1.adg.product.49834951-7f6d-417f-ab40-1b9ca8ee624b
 Dark City: International Intrigue,Steam,2338600
 Dark City: Kyiv - CE,Amazon,amzn1.adg.product.58689e74-9689-4c62-b241-bfd0171aa32b
+Dark City: Kyiv - CE,Steam,2601690
 Dark Deity,Epic,e21be436768f4add87d4935a180b4932
 Dark Deity,Steam,1374840
 Dark Deity: Complete Edition,GOG,1084829247
+Dark Deity: Complete Edition,Steam,1374840
 Dark Devotion,Steam,718590
 Dark Envoy,GOG,1459769749
 Dark Envoy,Steam,945770
@@ -881,16 +883,17 @@ Detective Agency: Gray Tie,Steam,2179350
 Deus Ex 2: Invisible War,GOG,1207659068
 Deus Ex,GOG,1207658995
 Deus Ex,Steam,6910
-Deus Ex: Human Revolution - Director's Cut,Steam,238010
 Deus Ex: Human Revolution - Director’s Cut,GOG,1370227705
+Deus Ex: Human Revolution - Director’s Cut,Steam,238010
 Deus Ex: Mankind Divided,Epic,2eaba703e63e4ed8bd2919ed552021d6
 Deus Ex: Mankind Divided,GOG,1296690054
 Deus Ex: Mankind Divided,Steam,337000
 Devil May Cry HD Collection,Steam,631510
 Dexter Stardust : Adventures in Outer Space,Steam,1647390
 Dexter Stardust: Adventures in Outer Space,Amazon,amzn1.adg.product.0d9fd292-f386-406f-895b-a9385d3dfcb5
+Dexter Stardust: Adventures in Outer Space,Steam,1647390
 Diablo IV,Battle.net,Fen
-Diablo® IV,Steam,2344520
+Diablo IV,Steam,2344520
 Dicefolk,Steam,1996430
 Die Young,Indiegala,4e318d89-4845-41bb-9481-8a81f062ad0a
 Die Young,Steam,433170
@@ -955,12 +958,13 @@ Dragon Fantasy: The Black Tome of Ice,Steam,328000
 Dragon Fantasy: The Volumes of Westeria,Steam,327980
 Dragon Sinker,Steam,745830
 DragonSphere,GOG,1207658927
+DragonSphere,Steam,327940
 DragonStrike,GOG,2085685147
 DragonStrike,Steam,2350520
 Dragons of Flame,GOG,1321890219
 Dragons of Flame,Steam,2350512
-Dragonsphere,Steam,327940
 Drawn: Trail of Shadows,Amazon,amzn1.adg.product.52fe2d32-210a-4776-9773-88bfda84b756
+Drawn: Trail of Shadows,Steam,567240
 Dread Templar,Amazon,amzn1.adg.product.ad2df02e-142e-48ac-95ce-51b7e75b065e
 Dread Templar,Steam,1334730
 DreadOut 2,Amazon,amzn1.adg.product.c2f04483-a8a8-496d-88df-80831dd2bbb6
@@ -992,10 +996,12 @@ Dungeon Drafters,Steam,1824580
 Dungeon Hack,GOG,1432579019
 Dungeon Hack,Steam,1904551
 Dungeon Keeper,GOG,1207658934
+Dungeon Keeper,Steam,3946420
 Dungeon Tycoon,Steam,2400770
 Dungeon Warfare 2,Steam,698540
 Dungeon Warfare,Steam,355980
 Dungeon of the ENDLESS - Definitive Edition,Amazon,amzn1.adg.product.e9b762cd-e130-4c5b-aaf5-070d785d1cd2
+Dungeon of the ENDLESS - Definitive Edition,Steam,249050
 Dungeon of the ENDLESS,Steam,249050
 Dungeons & Degenerate Gamblers,Steam,2400510
 Dungeons of Aether,Steam,1668290
@@ -1020,9 +1026,11 @@ ELEX II,Steam,900040
 EMPTY SHELL,GOG,1832934376
 EMPTY SHELL,Steam,2243110
 ENDLESS Legend Definitive Edition,Amazon,amzn1.adg.product.6d93b0e4-54dd-4046-9363-d72d877ef6fd
+ENDLESS Legend Definitive Edition,Steam,289130
 ENDLESS Space - Definitive Edition,Amazon,amzn1.adg.product.e07cb84b-ff12-4c09-b1f8-867147135357
+ENDLESS Space - Definitive Edition,Steam,208140
 ENDLESS Space 2 - Definitive Edition,Amazon,amzn1.adg.product.7799093d-36ad-4766-9eba-bb3fce5a1ba5
-ENDLESS Space™ - Definitive Edition,Steam,208140
+ENDLESS Space 2 - Definitive Edition,Steam,392110
 Earth Muncher,Indiegala,00989ae4-5c71-41c4-9345-595e0cef6ea4
 Earth Muncher,Steam,809460
 Earthlock,Amazon,fca4cb06-9ea9-4dab-98fd-b2bdcd2c51c2
@@ -1183,6 +1191,7 @@ Fallout,GOG,1440148836
 Fallout,Steam,38400
 Fallout: London,GOG,1491728574
 Fallout: New Vegas Ultimate Edition,GOG,1454587428
+Fallout: New Vegas Ultimate Edition,Steam,22380
 Fallout: New Vegas,Epic,5daeb974a22a435988892319b3a4f476
 Fallout: New Vegas,Steam,22380
 False Shelter,Indiegala,9d0088c6-c365-4dc5-af1b-ea7cc0b83f8d
@@ -1230,6 +1239,7 @@ Five Nights at Freddy's: Into the Pit,Steam,2638370
 FixFox,Steam,1696220
 Flame Keeper,Steam,1374230
 Flashout 3D,GOG,2121564020
+Flashout 3D,Steam,2022780
 Flight of the Amazon Queen,GOG,1207659723
 Flipper Volcano,Steam,1413350
 Floppy Knights,Epic,ef041e69837d410ea851934ef879ba7b
@@ -1290,7 +1300,6 @@ GRAPPIN,Steam,1708320
 GRAVEN,Steam,1371690
 GRIP: Combat Racing,GOG,1342466874
 GRIP: Combat Racing,Steam,396900
-GRUNND,Steam,1449920
 GUNTOUCHABLES,Steam,2543510
 GYLT,Amazon,amzn1.adg.product.35054121-1014-4c44-a19e-4ab829f8ea86
 GYLT,Steam,2206210
@@ -1367,7 +1376,6 @@ Gigantic,Epic,d4d31e492ea24c0fbcc239c0bb29aed8
 Gigantic,Steam,1924490
 Gigapocalypse,Epic,a7270bff1bad44298091dd61c6c7bc00
 Gigapocalypse,Steam,1543240
-Girls of Hentai Mosaic,Indiegala,f82bbfaf-6d95-4408-b50d-3331af947c35
 Glitch Busters: Stuck On You,Steam,1616110
 Gloomhaven,Epic,1bcd791d54684eb29ed32ad1c0593d12
 Gloomhaven,Steam,780290
@@ -1442,6 +1450,7 @@ Grotesque Tactics 2: Dungeons and Donuts,Steam,46570
 Grotesque Tactics: Evil Heroes,Steam,46450
 Growbot,Steam,661680
 Grunnd,Amazon,amzn1.adg.product.e64b7adf-c277-41d4-b425-c70205bf6fe3
+Grunnd,Steam,1449920
 Guacamelee! 2,Epic,fab83c3bf3d449718e042d44369e7fb6
 Guacamelee! 2,Steam,534550
 Guacamelee! Super Turbo Championship Edition,Epic,25b902f42cf04b17bc8a3db2f7292d58
@@ -1474,6 +1483,7 @@ Haegemonia: Legions of Iron,Steam,294770
 Halcyon 6,Steam,651660
 Halcyon 6: Starbase Commander,Steam,371200
 Halloween Stories: Horror Movie - CE,Amazon,amzn1.adg.product.dc418bb1-9319-4108-8bc7-e909dd4ede22
+Halloween Stories: Horror Movie - CE,Steam,1777090
 Halls of Torment,Steam,2218750
 Halt,Indiegala,a101896c-c874-46f5-8cec-908dadf93e57
 Halt,Steam,2206680
@@ -1527,15 +1537,6 @@ Hellpoint: The Thespian Feast,GOG,1719140891
 Hellpoint: The Thespian Feast,Steam,1243140
 Hellslave,GOG,1856724519
 Hellslave,Steam,1608450
-Hentai Hexa Mosaic,Indiegala,e805de0a-5afa-494e-9320-b3ed0f195c56
-Hentai Mosaique Fix-IT Shopp,Indiegala,01515aee-83cf-4936-964e-5f30976c9a8f
-Hentai Mosaique Neko Waifus,Indiegala,48646bbd-b710-4601-b240-5441a14deb94
-Hentai Mosaique Puzzle,Indiegala,1d1cba41-e592-4dc7-b3f0-24043885e05c
-Hentai Mosaique Puzzle,Steam,993740
-Hentai Mosaique Vip Room,Indiegala,1776baae-81a3-44e9-b7a1-5c0d25ce27ad
-Hentai Mosaique Vip Room,Steam,1035610
-Hentai XXX Plus: Jigsaws Vol 1,Indiegala,8ec51331-06c3-4199-bd20-dbe96bd4505f
-Hentai XXX Plus: Jigsaws Vol 2,Indiegala,f264b60d-d75b-49ec-8e5c-003cfeea7272
 Here Comes Niko!,Steam,925950
 Heretic's Fork,Steam,2181610
 Hermes: Sibyls' Prophecy,Steam,1388330
@@ -1574,7 +1575,7 @@ Higurashi When They Cry Hou - Ch.1 Onikakushi,Steam,310360
 Hillsfar,GOG,1432640506
 Hillsfar,Steam,1904525
 Hitman: Absolution,GOG,1757179626
-Hitman: Absolution™,Steam,203140
+Hitman: Absolution,Steam,203140
 Hive Jump 2: Survivors,GOG,1577460220
 Hive Jump 2: Survivors,Steam,2545740
 Hogwarts Legacy,Epic,fa4240e57a3c46b39f169041b7811293
@@ -1619,18 +1620,19 @@ Hue,Steam,383270
 Human-powered Spacecraft,Steam,699180
 Hunchback's Dungeon,Steam,2369520
 Hundred Days,Amazon,amzn1.adg.product.c1cd3750-55cc-47d5-b137-db9a8dde1617
+Hundred Days,Steam,5134380
 Hunt: Showdown 1896 (Test Server),Steam,770720
 Hunt: Showdown 1896,Steam,594650
 Hyper Echelon,Epic,4c94a9ec733d40ccb0da37f43f0f9592
 Hyper Echelon,Steam,953330
 Hypnospace Outlaw,GOG,1939715083
 Hypnospace Outlaw,Steam,844590
-I Am Fish,Steam,1472560
 I Love Finding Cats and Pups,Legacy Games,5971fc1c-e4c8-4c9c-8304-4ac02d54b9c1
 I Love Finding Cats and Pups,Steam,2463710
 I Love Finding Wild Friends,Legacy Games,2b556924-fc35-464e-b60b-24ea3548a317
 I Love Finding Wild Friends,Steam,2589340
 I am Fish,Amazon,amzn1.adg.product.63df2659-db6c-4841-8ef0-f828c7c2ab2c
+I am Fish,Steam,1472560
 I am Not a Monster: First Contact,Steam,826600
 I'm Not Crazy,Steam,3109000
 ICBM,Steam,1178220
@@ -1651,10 +1653,11 @@ Idle Wasteland,Steam,1658620
 IdleOn MMO,Steam,1476970
 Ikonei Island: An Earthlock Adventure,Steam,1550730
 Illie,Indiegala,39b751d2-bb25-4358-888e-d10d9d622319
+Illie,Steam,740570
 Imagine Earth,Steam,280720
 Immortal Life,Steam,1201230
 Immortals of Aveum,EA app,Origin.OFR.50.0005021
-Immortals of Aveum™,Steam,2009100
+Immortals of Aveum,Steam,2009100
 Imp of the Sun,Steam,1535780
 Impulsion,Steam,811270
 In Other Waters,Amazon,amzn1.adg.product.5a2dea57-7759-4312-8cd4-986ac1c46a45
@@ -1664,7 +1667,7 @@ In Sound Mind,Steam,1119980
 Incarnation,Steam,2680810
 Incredible Dracula: Witches' Curse,Steam,1187830
 Indiana Jones and the Last Crusade,Amazon,amzn1.adg.product.7205721a-e8b0-4c7b-8bb2-ff22c4362baf
-Indiana Jones® and the Last Crusade™,Steam,32310
+Indiana Jones and the Last Crusade,Steam,32310
 Infinifactory,Epic,c7b3c16f56cb45abbfd915d59fd39689
 Infinifactory,Steam,300570
 Infinite Ruins,Steam,4317900
@@ -1727,10 +1730,8 @@ Jusant,Steam,1977170
 Just Die Already,Epic,06621054d7d24f44bf13e3c31c9ec05d
 Just Die Already,Steam,979070
 Just King,Steam,1059980
-KIBORG,Steam,2405060
 KILL IT WITH FIRE! 2,Steam,2357000
 KILLRUN,Steam,1442170
-KIZUNA ENCOUNTER: SUPER TAG BATTLE,Steam,3359910
 Kabounce,Amazon,56df4fcf-d9a1-485d-8ae2-495ff6d6ae4b
 Kabounce,Steam,431930
 Kaiju Wars,Steam,1508400
@@ -1756,6 +1757,7 @@ KeyWe,Steam,1242980
 Keylocker | Turn Based Cyberpunk Action,Epic,f976812fbda048fab62b072c44ff2521
 Keylocker | Turn Based Cyberpunk Action,Steam,1325040
 Kiborg,Amazon,amzn1.adg.product.dfd0ec0a-b2f5-421d-a94a-780431cc730f
+Kiborg,Steam,2405060
 Killer Frequency,Steam,1903620
 Killing Floor 2,Epic,Finch
 Killing Floor 2,Steam,232090
@@ -1788,6 +1790,7 @@ KinnikuNeko: SUPER MUSCLE CAT,Steam,1332950
 Kitaria Fables,Steam,1356280
 Kiwi Clicker,Steam,1980530
 Kizuna Encounter: Super Tag Battle,Amazon,amzn1.adg.product.9ed3e5d8-6c6c-464f-9541-ea745d071f0d
+Kizuna Encounter: Super Tag Battle,Steam,3359910
 Knight Overloaded,Steam,2447310
 Knightica,Epic,ddfb6dd47850494e8d4c6378f9a88d0b
 Knightica,Steam,3093400
@@ -1805,15 +1808,15 @@ LEGO Bricktales,Steam,1898290
 LEGO Builder's Journey,Epic,806f3b7734764e2498962ce7b55c0dda
 LEGO Builder's Journey,Steam,1544360
 LEGO Indiana Jones: The Original Adventures,Amazon,amzn1.adg.product.8a584db6-f8e5-4bfa-87a8-256a9d3506c4
+LEGO Indiana Jones: The Original Adventures,Steam,32330
 LEGO Star Wars - The Complete Saga,GOG,1731318270
+LEGO Star Wars - The Complete Saga,Steam,32440
 LEGO Star Wars III - The Clone Wars,GOG,2119193622
+LEGO Star Wars III - The Clone Wars,Steam,32510
 LEGO The Hobbit,GOG,1753068551
+LEGO The Hobbit,Steam,285160
 LEGO The Lord of the Rings,GOG,2095741221
-LEGO® Indiana Jones™: The Original Adventures,Steam,32330
-LEGO® Star Wars™ - The Complete Saga,Steam,32440
-LEGO® Star Wars™ III - The Clone Wars™,Steam,32510
-LEGO® The Hobbit™,Steam,285160
-LEGO® The Lord of the Rings™,Steam,214510
+LEGO The Lord of the Rings,Steam,214510
 LISA,Steam,335670
 LISA: The Joyful - Definitive Edition,Epic,a42a95a46dc942318350cd4d0ee3163b
 LISA: The Joyful - Definitive Edition,Steam,379310
@@ -1821,7 +1824,6 @@ LISA: The Painful - Definitive Edition,Epic,ee6a6b5ad66e4d94abe462ba331ddc4b
 LISA: The Painful - Definitive Edition,Steam,335670
 LONESTAR,Epic,c91d192d42e84c37b2035c8a0b799313
 LONESTAR,Steam,2056210
-LOOM™,Steam,32340
 LOUD,Steam,1838290
 LOVE,Epic,f99d3d6da3454662913621222037417d
 LOVE,Steam,269270
@@ -1832,14 +1834,13 @@ Labyrinth of Zangetsu,Steam,1922960
 Labyronia Elements,Steam,750770
 Lacuna: A Sci-Fi Noir Adventure,GOG,1139279216
 Lacuna: A Sci-Fi Noir Adventure,Steam,1364100
-Lady's Hentai Mosaic,Indiegala,5155a0e8-767b-4d95-90c5-b123e6562b00
 Lair Land Story,Steam,1268140
 Lake,Amazon,amzn1.adg.product.9d883273-8960-4ada-a67f-967d2141449c
 Lake,Steam,1118240
 Lamentum,Steam,1033950
 Lamp Head,Indiegala,94142e5b-0908-431b-83a7-4e4bf72a0868
 Land It Rocket,Indiegala,81c0b046-8b98-4a62-a6c0-e3371b7451ec
-Land it Rocket,Steam,449160
+Land It Rocket,Steam,449160
 Landlord's Super,Steam,1127840
 Lara Croft and the Guardian of Light,Steam,35130
 Last Call BBS,Steam,1511780
@@ -1866,6 +1867,7 @@ Learn Japanese To Survive! Kanji Combat,Steam,759440
 Learn Japanese To Survive! Katakana War,Steam,554600
 Legacy of Kain Soul Reaver 1&2 Remastered,Steam,2521380
 Legacy of Kain: Blood Omen 2,GOG,1207659101
+Legacy of Kain: Blood Omen 2,Steam,242960
 Legacy of Kain: Defiance,GOG,1207659088
 Legend of Keepers,Steam,978520
 Legends of Kingdom Rush,Steam,1904860
@@ -1918,17 +1920,18 @@ Little League World Series Baseball 2022,Steam,1681890
 Live by the Sword: Tactics,Steam,1363210
 Living Legends: Fallen Sky,Amazon,amzn1.adg.product.61fb5109-87ca-4b39-85fa-ef9b2dd785dc
 Living Legends: The Crystal Tear - CE,Amazon,amzn1.adg.product.b2870bbe-7dd9-47a9-a4e1-64094bee9305
+Living Legends: The Crystal Tear - CE,Steam,1236960
 Lobby Loitering,Steam,2340300
 Lock's Quest,Steam,490080
 Loddlenaut,Steam,1644940
 Lone Fungus,Steam,1674780
 Lone Ruin,Steam,1452070
 Longvinter,Steam,1635450
-Look Inside,Steam,2801620
 Looking for Aliens,Legacy Games,88e3219c-13d1-4fbd-a357-f418a5174305
 Looking for Aliens,Steam,1733500
 Looking for Heals,Steam,1037750
 Loom,Amazon,amzn1.adg.product.52e7d981-3b76-4ece-b8b7-b998e13b935f
+Loom,Steam,32340
 Loop Hero,Epic,f7a0ebb44f93430fb1c4388a395eba96
 Loop Hero,Steam,1282730
 Lord of the Click 3,Steam,1916350
@@ -1970,15 +1973,11 @@ Lure of the Temptress,GOG,1207658694
 Lynked: Banner of the Spark,Steam,3159570
 Lysfanga: The Time Shift Warrior,Epic,f3208566bd004bbfb1a7a4d40fbf8ea4
 Lysfanga: The Time Shift Warrior,Steam,2161620
-METAL SLUG 2,Steam,366260
-METAL SLUG 3,Steam,250180
-METAL SLUG X,Steam,312610
-METAL SLUG,Steam,366250
 MONSTER HUNTER RISE,Steam,1446780
 MORDHAU,Epic,2e26af55c1a146e7a939dcc1014fc9fd
 MORDHAU,Steam,629760
-Mable & The Wood,Steam,568070
 Mable and the Wood,Amazon,da00f127-423b-4b3c-8099-2e3480c2faad
+Mable and the Wood,Steam,568070
 Machinarium,Epic,ce3fb6fe8fdf4c9ba649abc3e407debf
 Machinarium,Steam,40700
 Mad Experiments: Escape Room,Steam,1201550
@@ -2005,6 +2004,7 @@ Maid of Sker,Epic,e25566912b57452b929cf8c333a16ca8
 Maid of Sker,Steam,826940
 Maiden & Spell,Steam,1004770
 Mail Mole + 'Xpress Deliveries,Amazon,amzn1.adg.product.a0be5d19-cccb-4afa-a79f-1ac6f1e41444
+Mail Mole + 'Xpress Deliveries,Steam,1273540
 Mail Time,GOG,1937407919
 Mail Time,Steam,1607240
 Main Assembly,Steam,1078920
@@ -2064,11 +2064,15 @@ Menzoberranzan,Steam,1904550
 MetaPhysical,Steam,1568620
 Metal Max Xeno Reborn,Steam,1637230
 Metal Slug 2,Amazon,fbcc4aaa-a6f1-469c-b34e-dc65756f7141
+Metal Slug 2,Steam,366260
 Metal Slug 3,Amazon,amzn1.adg.product.f6ba026c-693e-4833-9c83-318b569ef454
+Metal Slug 3,Steam,250180
 Metal Slug 4,Amazon,amzn1.adg.product.c87cc6c3-cb97-4ca9-802e-6ea58470b973
 Metal Slug Tactics,Steam,1590760
 Metal Slug X,Amazon,amzn1.adg.product.21ead428-3fd5-4e96-a48d-416ba2200318
+Metal Slug X,Steam,312610
 Metal Slug,Amazon,amzn1.adg.product.a9660e7a-8760-4d78-888d-226e4ad04ecf
+Metal Slug,Steam,366250
 Metal Unit,Amazon,amzn1.adg.product.16da152f-0092-4b62-8cfe-374b7b8787b3
 Metal Unit,Steam,1173200
 Metal: Hellsinger,Steam,1061910
@@ -2083,14 +2087,15 @@ Microsoft Mahjong,Xbox,Microsoft.MicrosoftMahjong_8wekyb3d8bbwe
 Microsoft Solitaire Collection,Xbox,Microsoft.MicrosoftSolitaireCollection_8wekyb3d8bbwe
 Microsoft Treasure Hunt,Xbox,Microsoft.MicrosoftTreasureHunt_8wekyb3d8bbwe
 Middle-earth: Shadow of Mordor Game of the Year Edition,GOG,1213504814
+Middle-earth: Shadow of Mordor Game of the Year Edition,Steam,241930
 Middle-earth: Shadow of War,Steam,356190
 Midnight Fight Express,GOG,2024445598
 Midnight Fight Express,Steam,1390410
 Midnight Ghost Hunt,Epic,456f53b28c384f02865874299f956501
 Midnight Ghost Hunt,Steam,915810
 Midnight Protocol,Steam,1162700
+Might & Magic Heroes VI,Steam,48220
 Might & Magic Heroes VI,Ubisoft Connect,5042
-Might & Magic: Heroes VI,Steam,48220
 Might and Magic - Swords of Xeen,GOG,1207661243
 Might and Magic 2 - Gates to Another World,GOG,1207661213
 Might and Magic 3 - Isles of Terra,GOG,1207661223
@@ -2100,8 +2105,8 @@ Mighty Fight Federation,Epic,c9a6ab84f1ea48afb2317a9429a0da9a
 Mighty Fight Federation,Steam,1096690
 Mika and The Witch's Mountain,Steam,1819460
 Million Monster Militia,Steam,2358770
-Minabo - A walk through life,Steam,1822560
 Minabo – A Walk Through Life,Amazon,amzn1.adg.product.57a56b9b-210d-4346-aa9a-3985b3d9a982
+Minabo – A Walk Through Life,Steam,1822560
 Mindustry,Steam,1127400
 Minecraft Dungeons,Steam,1672970
 Minecraft Dungeons,Xbox,Microsoft.Lovika_8wekyb3d8bbwe
@@ -2162,8 +2167,6 @@ Morkredd,Amazon,amzn1.adg.product.9c1b385e-9a72-48bc-9700-c5d72b678972
 Morkredd,Steam,1331910
 Mortal Shell,Epic,0055e45ce7654c55aade646467349e83
 Mortal Shell,Steam,1110910
-Mosaique Neko Waifus 2,Indiegala,eec8b63e-672a-41c7-97e6-62d18215d66a
-Mosaique Neko Waifus 2,Steam,1299120
 Mountain Taxi Driver,Indiegala,dcb96207-146f-44d2-90d9-0d624b918999
 Mountain Taxi Driver,Steam,1092980
 Mountaincore,Steam,2370310
@@ -2176,6 +2179,7 @@ Mr.Brocco & Co,Indiegala,23d2ad9f-ce20-4049-9544-87b781aac366
 Mr.Brocco & Co,Steam,2074560
 Mr.Mine,Steam,1397920
 Ms. Holmes: The Case of the Dancing Men - CE,Amazon,amzn1.adg.product.8137448c-ef54-42a6-ad94-bace2a7df5cb
+Ms. Holmes: The Case of the Dancing Men - CE,Steam,2402760
 Mugsters,Amazon,ea502fa9-4b6e-4676-aaee-432e46807ec1
 Mugsters,Steam,712180
 Mumps,Indiegala,0ddb6306-d5d6-476c-857d-27300968d59e
@@ -2193,13 +2197,15 @@ My Little Universe,Steam,2328750
 My Time At Portia,Steam,666140
 My Time at Sandrock,Steam,1084600
 Myrne : The Quest,Indiegala,56ca99fc-3d8b-419c-ad8d-e9c09b38edc1
-Myrne: The Quest,Steam,589470
+Myrne : The Quest,Steam,589470
 Mysterious House,Indiegala,62c65ee3-66a0-4d23-92dd-1a5162208eb7
 Mysterious House,Steam,1848150
 Mystery Box: Hidden Secrets,Legacy Games,95b2b77b-6852-45f7-b9c1-ae7d269ea2ad
 Mystery Box: Hidden Secrets,Steam,1735790
 Mystery Case Files: Black Crown,Amazon,amzn1.adg.product.b934e8d0-723a-45a5-8de3-f8e9cf30ef68
+Mystery Case Files: Black Crown,Steam,1196400
 Mystery Case Files: Moths to a Flame,Amazon,amzn1.adg.product.c5811546-a456-4ba3-b810-3caeb100808e
+Mystery Case Files: Moths to a Flame,Steam,1145450
 Mystery Case Files: The Dalimar Legacy - CE,Amazon,amzn1.adg.product.1084db5c-5c43-4293-bfa3-eb71be469c02
 Mystery Digger,Steam,4255250
 Mystical Riddles: Ghostly Park,Legacy Games,bbadae68-32aa-415a-ad6c-e6d9155707b1
@@ -2210,7 +2216,6 @@ Mythic Ocean,Steam,814360
 NAIRI: Tower of Shirin,Amazon,amzn1.adg.product.348da014-c2ff-44e7-8ea6-c8bb3e82b25c
 NAIRI: Tower of Shirin,Steam,802450
 NENA,Steam,1404980
-NINJA MASTER'S,Steam,3822230
 NORTH,Indiegala,39b2b138-b477-440f-b6ed-d4998715f17c
 NUTS,Steam,768450
 Naheulbeuk's Dungeon Master,Amazon,amzn1.adg.product.09d91dff-0b7d-4aa8-b2e6-c4477254e8ca
@@ -2238,8 +2243,8 @@ Neon Sundown,Steam,1721870
 Neon White,Steam,1533420
 Neophyte,Steam,1409530
 Netherguild,Steam,1464220
-Neurodeck : Psychological Deckbuilder,Steam,1253860
 Neurodeck: Psychological Deckbuilder,GOG,1739122581
+Neurodeck: Psychological Deckbuilder,Steam,1253860
 Neurose Neurones,Steam,2955040
 Neva,Steam,2420660
 Never Alone (Kisima Ingitchuna),Epic,f38de9fa4c6d43eabac080942cb394a1
@@ -2266,6 +2271,7 @@ Nine Witches: Family Disruption,Amazon,amzn1.adg.product.da5419c8-9fba-477b-ad20
 Nine Witches: Family Disruption,Steam,1272580
 Ninja Commando,Amazon,amzn1.adg.product.588ce979-f6b0-44cc-9ff3-7ce8905c3f64
 Ninja Master's,Amazon,amzn1.adg.product.b32d0377-579e-4d1e-8658-4e962b1b6364
+Ninja Master's,Steam,3822230
 Ninja Village,Steam,1918520
 Nioh 2 – The Complete Edition,Steam,1325200
 Nippon Marathon,Steam,746940
@@ -2334,8 +2340,8 @@ OrbiTank,Steam,2074500
 Orbital Bullet,Steam,1167680
 Orcs Must Die! 3,Epic,3047a2d268da49588bbd22c806cde4de
 Orcs Must Die! 3,Steam,1522820
-Orten Was The Case,Steam,1785420
 Orten was the Case,Amazon,amzn1.adg.product.106f5733-b5b7-4975-be84-e83dd2b75d92
+Orten was the Case,Steam,1785420
 Orwell: Keeping an Eye on You,Epic,8dac074a82a6492ba969bd38df266e58
 Orwell: Keeping an Eye on You,Steam,491950
 Osteoblasts,Steam,1450650
@@ -2365,7 +2371,6 @@ PAYDAY 2,Epic,7d6b8784bab94d6cac5fea5ab7bb07a4
 PAYDAY 2,Steam,218620
 PEAK,Steam,3527290
 POSTAL: Classic and Uncut,GOG,1207658754
-PUMPKIN PANIC,Steam,3177920
 Pacific Drive,Steam,1458140
 Packed Train,Indiegala,e0a69cc0-e25d-4cf2-bdff-b92ec79c5d88
 Packed Train,Steam,821400
@@ -2435,7 +2440,6 @@ Pink Heaven,Steam,409690
 Pink Hour,Steam,409670
 Pixel Cafe,Amazon,amzn1.adg.product.366e1c6d-2eb3-4773-b818-e7237e617d89
 Pixel Cafe,Steam,2409360
-Pixel Hentai Mosaic,Indiegala,25aea0e7-4510-4f6d-b31d-40126ed41dad
 Pixel Heroes: Byte & Magic,Steam,338320
 Pixel Puzzles 2: Anime,Indiegala,a5b7c236-b0b9-461a-9cf1-5bd149c0c52b
 Pixel Puzzles 2: Anime,Steam,350810
@@ -2449,7 +2453,7 @@ Pixelshire,Steam,1846720
 Pizza Possum,Steam,1951230
 Plague Inc: Evolved,Steam,246620
 Planescape Torment: Enhanced Edition,Amazon,amzn1.adg.product.93c268bc-c898-4e7c-b866-ea9c93c781b0
-Planescape: Torment: Enhanced Edition,Steam,466300
+Planescape Torment: Enhanced Edition,Steam,466300
 Planet of Lana,GOG,1812138501
 Planet of Lana,Steam,1608230
 Planetary Dustoff,Steam,840430
@@ -2513,6 +2517,7 @@ Pumped BMX Pro,Amazon,eeb2fd4c-e7aa-4e73-a1d4-071b90e1060d
 Pumped BMX Pro,Steam,966720
 Pumpkin Jack,GOG,1097498205
 Pumpkin Jack,Steam,1186640
+Pumpkin Panic,Steam,3177920
 Pumpkin Panic,itch.io,2129205
 Punch Club 2: Fast Forward,Steam,1161590
 Punch Line,Steam,766680
@@ -2530,6 +2535,7 @@ Q.U.B.E: Director's Cut,Steam,239430
 Quadroids,Steam,2419690
 Quake 4,Steam,2210
 Quake II (Original),GOG,1441704824
+Quake II (Original),Steam,2320
 Quake II RTX,GOG,1825786806
 Quake II RTX,Steam,1089130
 Quake II,GOG,1947927225
@@ -2759,34 +2765,6 @@ Saints Row: Gat out of Hell,GOG,1978178686
 Saints Row: Gat out of Hell,Steam,301910
 Saints Row: The Third,GOG,1435738629
 Saints Row: The Third,Steam,978300
-Sakura Alien 2,Steam,2021690
-Sakura Alien,Steam,1592640
-Sakura Bunny Girls 2,Steam,2788160
-Sakura Bunny Girls,Steam,2375080
-Sakura Dungeon,Steam,407330
-Sakura Forest Girls 2,Steam,1630490
-Sakura Forest Girls 3,Steam,1665210
-Sakura Forest Girls,Steam,1524650
-Sakura Gym Girls,Steam,2017640
-Sakura Isekai Adventure 2,Steam,2832790
-Sakura Isekai Adventure 3,Steam,3240500
-Sakura Isekai Adventure,Steam,2646050
-Sakura Knight 2,Steam,1296260
-Sakura Knight 3,Steam,1351370
-Sakura MMO 2,Steam,968950
-Sakura MMO 3,Steam,1064130
-Sakura MMO Extra,Steam,1466680
-Sakura MMO,Steam,935070
-Sakura Succubus 2,Steam,1326000
-Sakura Succubus 3,Steam,1406020
-Sakura Succubus 4,Steam,1466690
-Sakura Succubus 5,Steam,1795430
-Sakura Succubus 6,Steam,1961390
-Sakura Succubus 7,Steam,2021710
-Sakura Succubus 8,Steam,2487490
-Sakura Succubus 9,Steam,2788150
-Sakura Succubus,Steam,1202310
-Sakura Swim Club,Steam,402180
 Samorost 1,GOG,2006298293
 Samorost 1,Steam,1580970
 Samorost 2,Epic,347bdce2b3664b309399f611ffc8b2a9
@@ -3363,7 +3341,6 @@ The Gunk,GOG,1198537397
 The Gunk,Steam,1087760
 The Hex,Steam,510420
 The Holy Gosh Darn,Steam,1466230
-The Hundred Days,Steam,5134380
 The Inner World,Steam,251430
 The Invincible,Steam,731040
 The Invisible Hand,Amazon,amzn1.adg.product.1509ede6-ce29-4066-89cb-addbe88ed5e9
@@ -3405,7 +3382,6 @@ The Lost Ashford Ring,Legacy Games,ae3f9477-f812-42d5-85c4-cec8bd90981f
 The Lost Ashford Ring,Steam,2223300
 The Lullaby of Life,GOG,1213371691
 The Lullaby of Life,Steam,2493180
-The Lure,Steam,4852580
 The Manga Works,Steam,1921770
 The Metronomicon,Amazon,e778b2fe-5847-41ce-947e-c1539e1f81d3
 The Metronomicon: Slay The Dance Floor,Steam,416790
@@ -3541,8 +3517,8 @@ Tiny Witch,Steam,1740310
 Tinykin,Steam,1599020
 Tinytopia,Steam,968550
 To Pixelia,Steam,1954160
-To The Rescue!,Steam,946720
 To The Rescue,Epic,b52629f0e26f42adb0ee85573bb7fc87
+To The Rescue,Steam,946720
 To the Core,Steam,874030
 Toadomination,Steam,1687040
 Toads of the Bayou,Steam,2190400
@@ -3576,7 +3552,6 @@ Toodee and Topdee,Steam,1303950
 Top Burger,Indiegala,119236b7-99db-4404-bddc-c3734c0f4606
 Top Burger,Steam,1058930
 Top Hunter: Roddy & Cathy,Amazon,amzn1.adg.product.12af4304-0d87-407f-ac10-ca8d2ddaed3c
-Topless Hentai Mosaic,Indiegala,e7137d57-fd21-4ffc-a8a1-f9483cc09503
 Torchlight,Steam,41500
 Torchlight: Infinite,Steam,1974050
 Tormented Souls,Amazon,amzn1.adg.product.97b53157-8867-4e2b-9936-e1425b8b5dea
@@ -3958,8 +3933,9 @@ Zombies Killer Machine,Indiegala,994d0610-00a7-4c86-9c0e-ffbc73eed1b2
 Zorbus,Steam,2125420
 Zoria: Age of Shattering,GOG,1976780992
 Zoria: Age of Shattering,Steam,1159090
-illie,Steam,740570
 looK INside,Amazon,amzn1.adg.product.33c7e483-297f-48ef-95ba-411ff59ca701
+looK INside,Steam,2801620
+lure,Steam,4852580
 lure,itch.io,1257707
 malViolence,Steam,2403570
 shapez,Epic,e87a43f695bc409ca8858206678ac7e7
