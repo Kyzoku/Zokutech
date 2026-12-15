@@ -366,6 +366,16 @@ namespace PlayniteToolkit
             return game.Categories != null && game.Categories.Any(c => Regex.IsMatch(c.Name ?? string.Empty, @"Apps \((.+)\)"));
         }
 
+        /// <summary>The numbers shown on the Toolkit's Home page.</summary>
+        public void Summary(out int found, out int manual, out int installers, out DateTime? lastCheck)
+        {
+            var state = Load();
+            found = state.Pending.Count;
+            manual = state.Sources.Count == 0 ? 0 : Due(state).Count;
+            installers = state.Queue.Union(OutOfDate(state)).Count(id => api.Database.Games.Get(id) != null);
+            lastCheck = state.LastCheck;
+        }
+
         /// <summary>Once per calendar month, quietly; a notification says if there is something to review.</summary>
         public void RunIfDue()
         {

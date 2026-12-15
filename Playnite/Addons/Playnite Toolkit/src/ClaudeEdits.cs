@@ -436,6 +436,11 @@ namespace PlayniteToolkit
     </StackPanel>
 </StackPanel>";
 
+        public int UnfinishedCount()
+        {
+            return api.Database.Games.ToList().Count(g => !AppUpdates.IsApp(g) && !IsFinished(g) && !IsInReview(g));
+        }
+
         public void ExportUnfinished()
         {
             var all = api.Database.Games.ToList();

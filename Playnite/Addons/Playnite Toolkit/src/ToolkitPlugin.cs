@@ -221,14 +221,14 @@ namespace PlayniteToolkit
 
         private void OpenToolkit()
         {
-            const string transfer = "Transfer & cleanup";
+            const string transfer = "Transfer and backup";
             const string edits = "Claude edits";
             const string list = "Owned games";
-            const string library = "Library check";
-            const string setup = "Setup";
+            const string library = "Release check";
+            const string setup = "Settings";
             const string steam = "Steam Guides";
             const string apps = "Apps";
-            ToolkitWindow.Show(PlayniteApi, new[]
+            var tools = new[]
             {
                 new ToolEntry(transfer, "Import game(s)...", "Adds games exported from another Playnite.", games.Import),
                 new ToolEntry(transfer, "Pack theme & settings...", "Saves your theme, layout and settings, plus any add-ons and add-on data you tick, to one file for another Playnite.", pack.Pack),
@@ -259,7 +259,77 @@ namespace PlayniteToolkit
                 new ToolEntry(setup, "Change export folder for Claude...", "Where game exports for Claude are saved. Pick a folder your Playnite Edits project can reach, outside your GitHub folder.", claude.ChooseFolder),
                 new ToolEntry(setup, "Window icon & name...", "Gives this Playnite's window its own icon and name, to tell it apart from another one.", identity.Choose),
                 new ToolEntry(setup, "Reset window icon & name", "Goes back to Playnite's own icon and name after a restart.", identity.Reset)
+            };
+
+            // Unpack ends with "now exit Playnite", so the window mustn't come back over it
+            tools.First(t => t.Name == "Unpack theme & settings...").StayClosed = true;
+
+            var groups = new[] { ToolkitWindow.Home, "LIBRARY", apps, steam, edits, library, list, "MAINTENANCE", transfer, setup };
+            ToolkitWindow.Show(PlayniteApi, groups, tools, () => HomePage(tools), Run);
+        }
+
+        private HomeData HomePage(ToolEntry[] tools)
+        {
+            Func<string, ToolEntry> tool = name => tools.First(t => t.Name == name);
+            var home = new HomeData();
+            int found = 0, manual = 0, installers = 0, unfinished = 0;
+            DateTime? lastCheck = null;
+            try
+            {
+                updates.Summary(out found, out manual, out installers, out lastCheck);
+                unfinished = claude.UnfinishedCount();
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't fill the Home page");
+            }
+
+            home.Cards.Add(new HomeCard
+            {
+                Count = found,
+                Title = "App updates found",
+                Help = "Waiting for you to apply them",
+                Button = "Review",
+                Color = System.Windows.Media.Color.FromRgb(0x5F, 0xC9, 0x7A),
+                Tool = tool("Review found updates...")
             });
+            home.Cards.Add(new HomeCard
+            {
+                Count = manual,
+                Title = "Manual checks due",
+                Help = "Apps you check yourself",
+                Button = "Open list",
+                Color = System.Windows.Media.Color.FromRgb(0xE3, 0xC0, 0x3A),
+                Tool = tool("Manual checks due...")
+            });
+            home.Cards.Add(new HomeCard
+            {
+                Count = installers,
+                Title = "Installers to download",
+                Help = "Updated apps, or a saved copy older than the release",
+                Button = "Download",
+                Color = System.Windows.Media.Color.FromRgb(0xF0, 0x7F, 0x6A),
+                Tool = tool("Download installers...")
+            });
+
+            home.Quick.Add(new QuickAction
+            {
+                Tool = tool("Check for app updates"),
+                Note = lastCheck.HasValue
+                    ? "Last checked " + lastCheck.Value.ToString("MMM d, yyyy") + ". Also runs by itself each month."
+                    : "Not checked yet."
+            });
+            home.Quick.Add(new QuickAction
+            {
+                Tool = tool("Export unfinished games..."),
+                Note = unfinished + (unfinished == 1 ? " game" : " games") + " not finished yet."
+            });
+            home.Quick.Add(new QuickAction
+            {
+                Tool = tool("Apply edits from Claude..."),
+                Note = "Preview, then apply what you tick."
+            });
+            return home;
         }
 
         private void Run(Action action)
