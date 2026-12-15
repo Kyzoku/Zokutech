@@ -50,6 +50,7 @@ namespace PlayniteToolkit
             public double HeaderLogo = 1;
             public double CoverLogo = 1;
             public string Note;
+            public bool Skip; // unticked in the preview, kept over a redraw
             public BitmapSource[] Headers;
             public BitmapSource Cover;
             public BitmapSource Background;
@@ -184,7 +185,7 @@ namespace PlayniteToolkit
                     var current = row;
                     var tick = new CheckBox
                     {
-                        IsChecked = true,
+                        IsChecked = !row.Skip,
                         Content = row.Game.Name + (row.Note == null ? string.Empty : "   (" + row.Note + ")")
                     };
                     tick.SetResourceReference(Control.ForegroundProperty, "TextBrush");
@@ -243,10 +244,15 @@ namespace PlayniteToolkit
                 var apply = Window("App artwork - " + rows.Count + " ready",
                     "Ticked apps get these images. Your current ones are backed up first. To change a logo style, or a " +
                     "color (#RRGGBB), set it above the app's name and click Redraw. Click a picture to enlarge it.",
-                    list, "Apply ticked", "Redraw", () => redraw = true, true);
+                    list, "Apply ticked", "Redraw", () => redraw = true, true, ticks);
                 refresh(); // a slider moved just before the button was pressed
                 if (redraw)
                 {
+                    for (var i = 0; i < rows.Count; i++)
+                    {
+                        rows[i].Skip = ticks[i].IsChecked != true;
+                    }
+
                     for (var i = 0; i < rows.Count; i++)
                     {
                         var wanted = colors[i].Text.Trim();

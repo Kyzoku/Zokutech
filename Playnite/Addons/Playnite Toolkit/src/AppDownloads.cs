@@ -38,7 +38,7 @@ namespace PlayniteToolkit
             if (games.Count == 0)
             {
                 api.Dialogs.ShowMessage("No installers are waiting or out of date. To fetch one anyway, right-click the game(s) > " +
-                    "Playnite Toolkit > Apps > Download installer...", ToolkitPlugin.Title);
+                    "Playnite Toolkit > Download installer...", ToolkitPlugin.Title);
                 return;
             }
 
@@ -143,7 +143,7 @@ namespace PlayniteToolkit
 
             if (!Window("Download installers - " + downloads.Count,
                 "The installer being replaced moves to Extras\\Old Version, over the previous old one. Files that haven't changed are left alone.",
-                list, "Download ticked", null, null))
+                list, "Download ticked", null, null, false, ticks))
             {
                 return;
             }

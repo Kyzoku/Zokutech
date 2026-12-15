@@ -71,7 +71,7 @@ namespace PlayniteToolkit
 
             var note = new TextBlock
             {
-                Text = "Tools for particular games (images, export) are in the game's right-click menu.",
+                Text = "Tools for particular games (images, artwork, export) are in the game's right-click menu.",
                 Margin = new Thickness(14, 0, 14, 12),
                 Opacity = 0.7,
                 TextWrapping = TextWrapping.Wrap

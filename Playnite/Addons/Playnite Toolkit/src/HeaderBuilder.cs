@@ -64,6 +64,7 @@ namespace PlayniteToolkit
 
             BitmapSource back = currentBackground;
             BitmapSource logo = null;
+            var noLogo = false; // "No logo": the header is the background alone
             var backCenter = new Point(Width / 2, Height / 2);
             var logoCenter = new Point(Width / 2, Height / 2);
             var backImage = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll };
@@ -109,7 +110,9 @@ namespace PlayniteToolkit
             {
                 place(backImage, back, backRect);
                 place(logoImage, logo, logoRect);
-                ok.IsEnabled = back != null && logo != null;
+                logoImage.Visibility = logo == null ? Visibility.Collapsed : Visibility.Visible;
+                logoSize.IsEnabled = logo != null;
+                ok.IsEnabled = back != null && (logo != null || noLogo);
             };
 
             var dragging = false;
@@ -172,6 +175,7 @@ namespace PlayniteToolkit
                         if (panelName == "pnlLogo")
                         {
                             logo = picture;
+                            noLogo = false;
                             logoCenter = new Point(Width / 2, Height / 2);
                         }
                         else
@@ -218,6 +222,14 @@ namespace PlayniteToolkit
             add("pnlLogo", "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo));
             add("pnlLogo", "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Logo));
             add("pnlLogo", "A file...", fromFile);
+            var none = new Button { Content = "No logo", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 8, 0) };
+            none.Click += delegate
+            {
+                logo = null;
+                noLogo = true;
+                draw();
+            };
+            ((WrapPanel)content.FindName("pnlLogo")).Children.Add(none);
 
             string result = null;
             ok.Click += delegate
@@ -226,7 +238,11 @@ namespace PlayniteToolkit
                 var group = new DrawingGroup();
                 RenderOptions.SetBitmapScalingMode(group, BitmapScalingMode.HighQuality);
                 group.Children.Add(new ImageDrawing(back, backRect()));
-                group.Children.Add(new ImageDrawing(logo, logoRect()));
+                if (logo != null)
+                {
+                    group.Children.Add(new ImageDrawing(logo, logoRect()));
+                }
+
                 using (var dc = visual.RenderOpen())
                 {
                     dc.PushClip(new RectangleGeometry(new Rect(0, 0, Width, Height)));

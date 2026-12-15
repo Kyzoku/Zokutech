@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Data;
 using Playnite.SDK;
 using Playnite.SDK.Events;
@@ -152,82 +153,64 @@ namespace PlayniteToolkit
 
         public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
         {
-            var images = Title + "|Images"; // "|" makes a submenu
-            if (args.Games.Count == 1)
+            var selected = args.Games;
+            var anyApp = selected.Any(AppUpdates.IsApp);
+            var anyGame = selected.Any(g => !AppUpdates.IsApp(g));
+            var single = selected.Count == 1;
+            var more = Title + "|More images"; // "|" makes a submenu
+            var steam = Title + "|Steam Guides";
+
+            if (single)
             {
-                yield return new GameMenuItem
-                {
-                    MenuSection = images,
-                    Description = "Set image...",
-                    Action = a => Run(() => borders.SetImage(a.Games[0]))
-                };
-                yield return new GameMenuItem
-                {
-                    MenuSection = images,
-                    Description = "Copy images to other copies...",
-                    Action = a => Run(() => borders.CopyImages(a.Games[0]))
-                };
+                yield return Item(Title, "Set image...", () => borders.SetImage(selected[0]));
             }
 
-            yield return new GameMenuItem
+            if (anyGame)
             {
-                MenuSection = images,
-                Description = "Get images for selected games...",
-                Action = a => Run(() => borders.GetImages(a.Games))
-            };
-            yield return new GameMenuItem
-            {
-                MenuSection = images,
-                Description = "Add or fix image borders...",
-                Action = a => Run(() => borders.FixCurrent(a.Games))
-            };
-            var export = Title + "|Export";
-            var links = Title + "|Check Links";
-            yield return new GameMenuItem
-            {
-                MenuSection = Title + "|Apps",
-                Description = "Download installer...",
-                Action = a => Run(() => updates.DownloadFor(a.Games))
-            };
-            yield return new GameMenuItem
-            {
-                MenuSection = Title + "|Apps",
-                Description = "Create artwork...",
-                Action = a => Run(() => updates.CreateArt(a.Games))
-            };
-            yield return new GameMenuItem
-            {
-                MenuSection = Title + "|Apps",
-                Description = "Restore previous artwork",
-                Action = a => Run(() => updates.RestoreArt(a.Games))
-            };
-            yield return new GameMenuItem
-            {
-                MenuSection = export,
-                Description = "Export for Claude...",
-                Action = a => Run(() => claude.ExportSelected(a.Games))
-            };
+                yield return Item(Title, "Get images...", () => borders.GetImages(selected));
+                if (single)
+                {
+                    yield return Item(more, "Copy images to other copies...", () => borders.CopyImages(selected[0]));
+                }
 
-            yield return new GameMenuItem
-            {
-                MenuSection = export,
-                Description = "Export for another Playnite...",
-                Action = a => Run(() => games.Export(a.Games))
-            };
+                yield return Item(more, "Add or fix image borders...", () => borders.FixCurrent(selected));
+            }
 
-            yield return new GameMenuItem
+            if (anyApp)
             {
-                MenuSection = links,
-                Description = "Check Steam Guides links",
-                Action = a => Run(() => guides.CheckSelected(a.Games))
-            };
+                yield return Item(Title, "Create artwork...", () => updates.CreateArt(selected));
+                yield return Item(Title, "Restore previous artwork", () => updates.RestoreArt(selected));
+                yield return Item(Title, "-", null);
+                yield return Item(Title, "Check for update", () => updates.CheckSelected(selected));
+                yield return Item(Title, "Download installer...", () => updates.DownloadFor(selected));
+                if (!anyGame)
+                {
+                    yield return Item(more, "Get images...", () => borders.GetImages(selected));
+                    yield return Item(more, "Add or fix image borders...", () => borders.FixCurrent(selected));
+                }
+            }
 
-            yield return new GameMenuItem
+            yield return Item(Title, "-", null);
+            yield return Item(Title, "Export for Claude...", () => claude.ExportSelected(selected));
+            yield return Item(Title, "Export for another Playnite...", () => games.Export(selected));
+
+            if (anyGame)
             {
-                MenuSection = links,
-                Description = "Add missing Steam Guides links...",
-                Action = a => Run(() => guides.AddToSelected(a.Games))
-            };
+                yield return Item(Title, "-", null);
+                yield return Item(steam, "Check Steam Guides links", () => guides.CheckSelected(selected));
+                yield return Item(steam, "Add missing Steam Guides links...", () => guides.AddToSelected(selected));
+            }
+        }
+
+        private GameMenuItem Item(string section, string text, Action action)
+        {
+            var item = new GameMenuItem { MenuSection = section, Description = text };
+            if (action != null)
+            {
+                item.Action = a => Run(action);
+            }
+
+            return item;
         }
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)

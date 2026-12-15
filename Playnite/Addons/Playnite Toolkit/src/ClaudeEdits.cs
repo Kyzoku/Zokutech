@@ -429,7 +429,7 @@ namespace PlayniteToolkit
     <CheckBox x:Name=""chkInstalled"" Margin=""0,8,0,3"" Content=""Installed games only""/>
     <CheckBox x:Name=""chkHidden"" Margin=""0,3"" Content=""Include hidden games""/>
     <TextBlock Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" TextWrapping=""Wrap"" MaxWidth=""420"" Margin=""0,8,0,0""
-               Text=""Games are taken in alphabetical order (by sorting name). Games already in a finished Games category or in the review category are skipped.""/>
+               Text=""Games are taken in alphabetical order (by sorting name). Games already in a finished Games category or in the review category are skipped, and so are app entries.""/>
     <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,20,0,0"">
         <Button x:Name=""btnOk"" Content=""Export"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
         <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
@@ -439,10 +439,11 @@ namespace PlayniteToolkit
         public void ExportUnfinished()
         {
             var all = api.Database.Games.ToList();
-            var open = all.Where(g => !IsFinished(g) && !IsInReview(g)).ToList();
+            var games = all.Where(g => !AppUpdates.IsApp(g)).ToList(); // app entries have their own tools
+            var open = games.Where(g => !IsFinished(g) && !IsInReview(g)).ToList();
             var content = Util.ShowXamlDialog(api, Title, UnfinishedXaml, c =>
             {
-                ((TextBlock)c.FindName("txtInfo")).Text = open.Count + " of " + all.Count + " games aren't finished or waiting for review yet.";
+                ((TextBlock)c.FindName("txtInfo")).Text = open.Count + " of " + games.Count + " games aren't finished or waiting for review yet.";
             });
             if (content == null)
             {

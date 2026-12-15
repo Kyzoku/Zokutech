@@ -101,7 +101,10 @@ namespace PlayniteToolkit
               <ScrollViewer MaxHeight=""260"" VerticalScrollBarVisibility=""Auto"" Margin=""0,6,0,12"">
                 <StackPanel x:Name=""sources""/>
               </ScrollViewer>
-              <Button x:Name=""btnOk"" Content=""Save and update now"" HorizontalAlignment=""Right"" IsDefault=""True""/>
+              <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"">
+                <Button x:Name=""btnOk"" Content=""Save and update now"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
+                <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
+              </StackPanel>
             </StackPanel>";
 
             var result = Util.ShowXamlDialog(api, ToolkitPlugin.Title, xaml, root =>

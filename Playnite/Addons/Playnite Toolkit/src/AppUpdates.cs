@@ -11,6 +11,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Playnite.SDK;
@@ -307,6 +308,62 @@ namespace PlayniteToolkit
 
             Save(state);
             Review(problems);
+        }
+
+        /// <summary>Right-click: check only the selected apps, then review.</summary>
+        public void CheckSelected(List<Game> games)
+        {
+            var state = Load();
+            var ids = new HashSet<Guid>(games.Select(g => g.Id));
+            var apps = Apps(state).Where(a => ids.Contains(a.Id) && Checkable(a)).ToList();
+            if (apps.Count == 0)
+            {
+                api.Dialogs.ShowMessage("None of these can be checked automatically. Set a source in \"App update sources...\"; " +
+                    "ones marked manual are listed in \"Manual checks due...\".", ToolkitPlugin.Title);
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref busy, 1, 0) != 0)
+            {
+                api.Dialogs.ShowMessage("A check is already running. Try again in a while.", ToolkitPlugin.Title);
+                return;
+            }
+
+            var found = new List<Found>();
+            var problems = new List<string>();
+            try
+            {
+                api.Dialogs.ActivateGlobalProgress(progress =>
+                {
+                    progress.ProgressMaxValue = apps.Count;
+                    Check(apps, found, problems, progress.CancelToken, name =>
+                    {
+                        progress.Text = "Checking " + name + "...";
+                        progress.CurrentProgressValue++;
+                    });
+                }, new GlobalProgressOptions("Checking for app updates...", true) { IsIndeterminate = false });
+            }
+            finally
+            {
+                Interlocked.Exchange(ref busy, 0);
+            }
+
+            state = Load();
+            state.Pending = found.Concat(state.Pending.Where(p => found.All(f => f.Id != p.Id))).ToList();
+            Save(state);
+            if (found.Count == 0 && problems.Count == 0)
+            {
+                api.Dialogs.ShowMessage("No newer version found for the selected app(s).", ToolkitPlugin.Title);
+                return;
+            }
+
+            Review(problems);
+        }
+
+        /// <summary>True for entries in an "Apps (...)" category.</summary>
+        public static bool IsApp(Game game)
+        {
+            return game.Categories != null && game.Categories.Any(c => Regex.IsMatch(c.Name ?? string.Empty, @"Apps \((.+)\)"));
         }
 
         /// <summary>Once per calendar month, quietly; a notification says if there is something to review.</summary>
@@ -711,7 +768,7 @@ namespace PlayniteToolkit
                 right.Children.Add(date);
                 if (found.Page != null && Util.IsUrl(found.Page))
                 {
-                    var page = new Button { Content = "Page", Margin = new Thickness(6, 0, 0, 0) };
+                    var page = new Button { Content = "Page", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0) };
                     var url = found.Page;
                     page.Click += delegate { Process.Start(url); };
                     right.Children.Add(page);
@@ -738,22 +795,20 @@ namespace PlayniteToolkit
 
             if (!Window("App updates - " + rows.Count + " found",
                 "Tick the ones to write to the library. The date can be corrected first. Unticked ones are offered again next check.",
-                list, "Apply ticked", null, null))
+                list, "Apply ticked", null, null, false, rows.Select(r => r.Item2).ToList(),
+                () => BadDates(rows.Where(r => r.Item2.IsChecked == true).Select(r => Tuple.Create(r.Item1.Name, r.Item3)))))
             {
                 return;
             }
 
             var applied = new List<Guid>();
-            var badDates = new List<string>();
             using (api.Database.BufferedUpdate())
             {
                 foreach (var row in rows.Where(r => r.Item2.IsChecked == true))
                 {
                     DateTime date;
-                    if (!DateTime.TryParseExact(row.Item3.Text.Trim(), "yyyy-MM-dd",
-                        CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+                    if (!ParseDay(row.Item3.Text, out date))
                     {
-                        badDates.Add(row.Item1.Name);
                         continue;
                     }
 
@@ -778,12 +833,6 @@ namespace PlayniteToolkit
             state.Queue = state.Queue.Union(winget).ToList();
             Save(state);
             ages.RunIfOn();
-            if (badDates.Count > 0)
-            {
-                api.Dialogs.ShowMessage("Not applied, the date must look like 2026-12-31:\n" +
-                    string.Join("\n", badDates.ToArray()), ToolkitPlugin.Title);
-            }
-
             if (winget.Count > 0)
             {
                 DownloadQueued();
@@ -840,7 +889,7 @@ namespace PlayniteToolkit
                 right.Children.Add(version);
                 right.Children.Add(date);
                 var url = app.Page;
-                var page = new Button { Content = "Page", Margin = new Thickness(6, 0, 0, 0), IsEnabled = url != null };
+                var page = new Button { Content = "Page", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0), IsEnabled = url != null };
                 page.Click += delegate { Process.Start(url); };
                 right.Children.Add(page);
 
@@ -855,12 +904,13 @@ namespace PlayniteToolkit
             if (!Window("Manual checks due - " + due.Count,
                 "Open each page. If there is a newer version, type it and its date (2026-12-31) over the old ones. " +
                 "If not, just tick the box. Then click Save; the rest stay on this list.",
-                list, "Save", null, null))
+                list, "Save", null, null, false, rows.Select(r => r.Item2).ToList(),
+                () => BadDates(rows.Where(r => r.Item4.Text.Trim() != Day(r.Item1.Date))
+                    .Select(r => Tuple.Create(r.Item1.Name, r.Item4)))))
             {
                 return;
             }
 
-            var badDates = new List<string>();
             using (api.Database.BufferedUpdate())
             {
                 foreach (var row in rows)
@@ -876,10 +926,8 @@ namespace PlayniteToolkit
                     }
 
                     var date = DateTime.MinValue;
-                    if (newDate && !DateTime.TryParseExact(text, "yyyy-MM-dd",
-                        CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+                    if (newDate && !ParseDay(text, out date))
                     {
-                        badDates.Add(app.Name);
                         continue;
                     }
 
@@ -910,11 +958,6 @@ namespace PlayniteToolkit
 
             Save(state);
             ages.RunIfOn();
-            if (badDates.Count > 0)
-            {
-                api.Dialogs.ShowMessage("Not saved, the date must look like 2026-12-31:\n" +
-                    string.Join("\n", badDates.ToArray()), ToolkitPlugin.Title);
-            }
         }
 
         /// <summary>A reminder, at most once a month.</summary>
@@ -946,6 +989,33 @@ namespace PlayniteToolkit
         }
 
         // ------------------------------------------------------------ helpers
+
+        private static bool ParseDay(string text, out DateTime date)
+        {
+            return DateTime.TryParseExact(text.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
+        }
+
+        /// <summary>Outlines unreadable dates in red and says which; null when all are fine.</summary>
+        private static string BadDates(IEnumerable<Tuple<string, TextBox>> boxes)
+        {
+            var bad = new List<string>();
+            foreach (var pair in boxes)
+            {
+                DateTime date;
+                if (ParseDay(pair.Item2.Text, out date))
+                {
+                    pair.Item2.ClearValue(Control.BorderBrushProperty);
+                }
+                else
+                {
+                    pair.Item2.BorderBrush = Brushes.Red;
+                    bad.Add(pair.Item1);
+                }
+            }
+
+            return bad.Count == 0 ? null
+                : "Please fix the date (like 2026-12-31) for:\n" + string.Join("\n", bad.ToArray());
+        }
 
         private List<App> Apps(State state)
         {
@@ -1005,8 +1075,14 @@ namespace PlayniteToolkit
             return row;
         }
 
+        private static Button DialogButton(string text)
+        {
+            return new Button { Content = text, Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 8, 0) };
+        }
+
         /// <summary>A scrolling list with OK, Cancel and an optional extra button. True if OK was clicked.</summary>
-        private bool Window(string title, string help, UIElement list, string okText, string extraText, Action extra, bool large = false)
+        private bool Window(string title, string help, UIElement list, string okText, string extraText, Action extra, bool large = false,
+            List<CheckBox> ticks = null, Func<string> check = null)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false });
             var ok = false;
@@ -1019,23 +1095,58 @@ namespace PlayniteToolkit
             };
             if (extraText != null)
             {
-                var more = new Button { Content = extraText, Margin = new Thickness(0, 0, 8, 0) };
+                var more = DialogButton(extraText);
                 more.Click += delegate { extra(); window.Close(); };
                 buttons.Children.Add(more);
             }
 
-            var yes = new Button { Content = okText, Margin = new Thickness(0, 0, 8, 0) };
-            yes.Click += delegate { ok = true; window.Close(); };
+            var yes = DialogButton(okText);
+            yes.Click += delegate
+            {
+                var problem = check == null ? null : check();
+                if (problem != null)
+                {
+                    api.Dialogs.ShowMessage(problem, ToolkitPlugin.Title);
+                    return;
+                }
+
+                ok = true;
+                window.Close();
+            };
             buttons.Children.Add(yes);
-            buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true });
+            var cancel = DialogButton("Cancel");
+            cancel.IsCancel = true;
+            cancel.Margin = new Thickness(0);
+            buttons.Children.Add(cancel);
+
+            var bottom = new DockPanel();
+            DockPanel.SetDock(buttons, Dock.Right);
+            bottom.Children.Add(buttons);
+            var select = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 10, 0, 0)
+            };
+            if (ticks != null && ticks.Count > 1)
+            {
+                var all = DialogButton("Select all");
+                all.Click += delegate { ticks.ForEach(t => t.IsChecked = true); };
+                var none = DialogButton("Deselect all");
+                none.Click += delegate { ticks.ForEach(t => t.IsChecked = false); };
+                select.Children.Add(all);
+                select.Children.Add(none);
+            }
+
+            bottom.Children.Add(select);
 
             var top = Note(help);
             top.Margin = new Thickness(0, 0, 0, 8);
             var panel = new DockPanel { Margin = new Thickness(12) };
             DockPanel.SetDock(top, Dock.Top);
-            DockPanel.SetDock(buttons, Dock.Bottom);
+            DockPanel.SetDock(bottom, Dock.Bottom);
             panel.Children.Add(top);
-            panel.Children.Add(buttons);
+            panel.Children.Add(bottom);
             panel.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
 
             window.Title = title;
