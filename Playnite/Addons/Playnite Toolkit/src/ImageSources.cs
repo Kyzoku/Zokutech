@@ -112,8 +112,7 @@ namespace PlayniteToolkit
         {
             if (site == ImageSite.LaunchBox)
             {
-                api.Dialogs.ShowMessage("No LaunchBox database was found. The LaunchBox source reads the " + LaunchBox.FileName +
-                                        " file that the LaunchBox Metadata add-on keeps in its data folder. Let that add-on download its database first.", Title);
+                api.Dialogs.ShowMessage("No LaunchBox database was found. Open Toolkit, Setup, LaunchBox Database to download one.", Title);
                 return;
             }
 

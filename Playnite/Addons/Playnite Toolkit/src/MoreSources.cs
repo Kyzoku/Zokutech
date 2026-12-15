@@ -193,11 +193,22 @@ namespace PlayniteToolkit
             return withEnd;
         }
 
-        public SqliteReader(string path)
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int sqlite3_reset(IntPtr statement);
+
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        private static extern int sqlite3_bind_null(IntPtr statement, int index);
+
+        public SqliteReader(string path) : this(path, false)
+        {
+        }
+
+        /// <summary>Opens the file; with "write" a missing file is created and can be changed.</summary>
+        public SqliteReader(string path, bool write)
         {
             try
             {
-                var code = sqlite3_open_v2(Utf8(path, true), out db, 1, IntPtr.Zero); // 1 = read only
+                var code = sqlite3_open_v2(Utf8(path, true), out db, write ? 6 : 1, IntPtr.Zero); // 1 = read only, 6 = read, write and create
                 if (code != 0)
                 {
                     throw new Exception("The LaunchBox database couldn't be opened (SQLite code " + code + ").");
@@ -207,6 +218,64 @@ namespace PlayniteToolkit
             {
                 throw new Exception("This Windows has no winsqlite3.dll, which the LaunchBox source needs.");
             }
+        }
+
+        /// <summary>Runs one statement that gives no rows (CREATE, UPDATE, BEGIN ...).</summary>
+        public void Execute(string sql)
+        {
+            var statement = Prepare(sql);
+            try
+            {
+                Run(statement);
+            }
+            finally
+            {
+                Finish(statement);
+            }
+        }
+
+        public IntPtr Prepare(string sql)
+        {
+            IntPtr statement;
+            if (sqlite3_prepare_v2(db, Utf8(sql, true), -1, out statement, IntPtr.Zero) != 0)
+            {
+                throw new Exception("SQLite: " + Marshal.PtrToStringAnsi(sqlite3_errmsg(db)));
+            }
+
+            return statement;
+        }
+
+        /// <summary>Runs a prepared statement once with these arguments (long, string or null).</summary>
+        public void Run(IntPtr statement, params object[] args)
+        {
+            sqlite3_reset(statement);
+            for (var i = 0; i < args.Length; i++)
+            {
+                if (args[i] == null)
+                {
+                    sqlite3_bind_null(statement, i + 1);
+                }
+                else if (args[i] is long)
+                {
+                    sqlite3_bind_int64(statement, i + 1, (long)args[i]);
+                }
+                else
+                {
+                    var bytes = Utf8((string)args[i], false);
+                    sqlite3_bind_text(statement, i + 1, bytes, bytes.Length, new IntPtr(-1));
+                }
+            }
+
+            var code = sqlite3_step(statement);
+            if (code != 100 && code != 101) // a row, or done
+            {
+                throw new Exception("SQLite: " + Marshal.PtrToStringAnsi(sqlite3_errmsg(db)));
+            }
+        }
+
+        public void Finish(IntPtr statement)
+        {
+            sqlite3_finalize(statement);
         }
 
         /// <summary>Every row of the query as text; arguments are text (string) or numbers (long).</summary>
