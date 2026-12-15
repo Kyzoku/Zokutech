@@ -716,9 +716,9 @@ Crumble,Steam,1061180
 Crusader Kings II,GOG,1137712636
 Crusader Kings II,Steam,203770
 Crusader: No Regret,GOG,1207658982
-Crusader: No Regret™,Steam,3066900
+Crusader: No Regret,Steam,3066900
 Crusader: No Remorse,GOG,1207658933
-Crusader: No Remorse™,Steam,3066890
+Crusader: No Remorse,Steam,3066890
 Cry of Fear,Steam,223710
 CryoFall,Steam,829590
 Cryptmaster,Steam,1885110
@@ -768,14 +768,16 @@ Dandara,Amazon,b0601d8b-40fd-436c-b819-e182636a362d
 Dandara,Steam,612390
 Dandy Ace,Steam,1037130
 Danger Scavenger,Steam,1169740
-Dangerous Lands - Magic and RPG,Steam,913710
 Dangerous Lands: Magic and RPG,Indiegala,e5cd3ee0-35bb-4b91-8d57-7f40b6cf4143
+Dangerous Lands: Magic and RPG,Steam,913710
 Dark City: International Intrigue,Amazon,amzn1.adg.product.49834951-7f6d-417f-ab40-1b9ca8ee624b
 Dark City: International Intrigue,Steam,2338600
 Dark City: Kyiv - CE,Amazon,amzn1.adg.product.58689e74-9689-4c62-b241-bfd0171aa32b
+Dark City: Kyiv - CE,Steam,2601690
 Dark Deity,Epic,e21be436768f4add87d4935a180b4932
 Dark Deity,Steam,1374840
 Dark Deity: Complete Edition,GOG,1084829247
+Dark Deity: Complete Edition,Steam,1374840
 Dark Devotion,Steam,718590
 Dark Envoy,GOG,1459769749
 Dark Envoy,Steam,945770
@@ -881,16 +883,17 @@ Detective Agency: Gray Tie,Steam,2179350
 Deus Ex 2: Invisible War,GOG,1207659068
 Deus Ex,GOG,1207658995
 Deus Ex,Steam,6910
-Deus Ex: Human Revolution - Director's Cut,Steam,238010
 Deus Ex: Human Revolution - Director’s Cut,GOG,1370227705
+Deus Ex: Human Revolution - Director’s Cut,Steam,238010
 Deus Ex: Mankind Divided,Epic,2eaba703e63e4ed8bd2919ed552021d6
 Deus Ex: Mankind Divided,GOG,1296690054
 Deus Ex: Mankind Divided,Steam,337000
 Devil May Cry HD Collection,Steam,631510
 Dexter Stardust : Adventures in Outer Space,Steam,1647390
 Dexter Stardust: Adventures in Outer Space,Amazon,amzn1.adg.product.0d9fd292-f386-406f-895b-a9385d3dfcb5
+Dexter Stardust: Adventures in Outer Space,Steam,1647390
 Diablo IV,Battle.net,Fen
-Diablo® IV,Steam,2344520
+Diablo IV,Steam,2344520
 Dicefolk,Steam,1996430
 Die Young,Indiegala,4e318d89-4845-41bb-9481-8a81f062ad0a
 Die Young,Steam,433170
@@ -955,12 +958,13 @@ Dragon Fantasy: The Black Tome of Ice,Steam,328000
 Dragon Fantasy: The Volumes of Westeria,Steam,327980
 Dragon Sinker,Steam,745830
 DragonSphere,GOG,1207658927
+DragonSphere,Steam,327940
 DragonStrike,GOG,2085685147
 DragonStrike,Steam,2350520
 Dragons of Flame,GOG,1321890219
 Dragons of Flame,Steam,2350512
-Dragonsphere,Steam,327940
 Drawn: Trail of Shadows,Amazon,amzn1.adg.product.52fe2d32-210a-4776-9773-88bfda84b756
+Drawn: Trail of Shadows,Steam,567240
 Dread Templar,Amazon,amzn1.adg.product.ad2df02e-142e-48ac-95ce-51b7e75b065e
 Dread Templar,Steam,1334730
 DreadOut 2,Amazon,amzn1.adg.product.c2f04483-a8a8-496d-88df-80831dd2bbb6
@@ -992,10 +996,12 @@ Dungeon Drafters,Steam,1824580
 Dungeon Hack,GOG,1432579019
 Dungeon Hack,Steam,1904551
 Dungeon Keeper,GOG,1207658934
+Dungeon Keeper,Steam,3946420
 Dungeon Tycoon,Steam,2400770
 Dungeon Warfare 2,Steam,698540
 Dungeon Warfare,Steam,355980
 Dungeon of the ENDLESS - Definitive Edition,Amazon,amzn1.adg.product.e9b762cd-e130-4c5b-aaf5-070d785d1cd2
+Dungeon of the ENDLESS - Definitive Edition,Steam,249050
 Dungeon of the ENDLESS,Steam,249050
 Dungeons & Degenerate Gamblers,Steam,2400510
 Dungeons of Aether,Steam,1668290
@@ -1020,9 +1026,11 @@ ELEX II,Steam,900040
 EMPTY SHELL,GOG,1832934376
 EMPTY SHELL,Steam,2243110
 ENDLESS Legend Definitive Edition,Amazon,amzn1.adg.product.6d93b0e4-54dd-4046-9363-d72d877ef6fd
+ENDLESS Legend Definitive Edition,Steam,289130
 ENDLESS Space - Definitive Edition,Amazon,amzn1.adg.product.e07cb84b-ff12-4c09-b1f8-867147135357
+ENDLESS Space - Definitive Edition,Steam,208140
 ENDLESS Space 2 - Definitive Edition,Amazon,amzn1.adg.product.7799093d-36ad-4766-9eba-bb3fce5a1ba5
-ENDLESS Space™ - Definitive Edition,Steam,208140
+ENDLESS Space 2 - Definitive Edition,Steam,392110
 Earth Muncher,Indiegala,00989ae4-5c71-41c4-9345-595e0cef6ea4
 Earth Muncher,Steam,809460
 Earthlock,Amazon,fca4cb06-9ea9-4dab-98fd-b2bdcd2c51c2
@@ -1183,6 +1191,7 @@ Fallout,GOG,1440148836
 Fallout,Steam,38400
 Fallout: London,GOG,1491728574
 Fallout: New Vegas Ultimate Edition,GOG,1454587428
+Fallout: New Vegas Ultimate Edition,Steam,22380
 Fallout: New Vegas,Epic,5daeb974a22a435988892319b3a4f476
 Fallout: New Vegas,Steam,22380
 False Shelter,Indiegala,9d0088c6-c365-4dc5-af1b-ea7cc0b83f8d
@@ -1230,6 +1239,7 @@ Five Nights at Freddy's: Into the Pit,Steam,2638370
 FixFox,Steam,1696220
 Flame Keeper,Steam,1374230
 Flashout 3D,GOG,2121564020
+Flashout 3D,Steam,2022780
 Flight of the Amazon Queen,GOG,1207659723
 Flipper Volcano,Steam,1413350
 Floppy Knights,Epic,ef041e69837d410ea851934ef879ba7b
@@ -1290,7 +1300,6 @@ GRAPPIN,Steam,1708320
 GRAVEN,Steam,1371690
 GRIP: Combat Racing,GOG,1342466874
 GRIP: Combat Racing,Steam,396900
-GRUNND,Steam,1449920
 GUNTOUCHABLES,Steam,2543510
 GYLT,Amazon,amzn1.adg.product.35054121-1014-4c44-a19e-4ab829f8ea86
 GYLT,Steam,2206210
@@ -1442,6 +1451,7 @@ Grotesque Tactics 2: Dungeons and Donuts,Steam,46570
 Grotesque Tactics: Evil Heroes,Steam,46450
 Growbot,Steam,661680
 Grunnd,Amazon,amzn1.adg.product.e64b7adf-c277-41d4-b425-c70205bf6fe3
+Grunnd,Steam,1449920
 Guacamelee! 2,Epic,fab83c3bf3d449718e042d44369e7fb6
 Guacamelee! 2,Steam,534550
 Guacamelee! Super Turbo Championship Edition,Epic,25b902f42cf04b17bc8a3db2f7292d58
