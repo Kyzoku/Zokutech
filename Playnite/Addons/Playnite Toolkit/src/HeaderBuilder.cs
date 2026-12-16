@@ -90,14 +90,16 @@ namespace PlayniteToolkit
             <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtDarkSize"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
             <Slider x:Name=""sldDarkSize"" Minimum=""0"" Maximum=""1"" Value=""0.3""/>
         </DockPanel>
-        <DockPanel Margin=""0,4,0,0"">
+        <DockPanel Margin=""0,4,0,0"" LastChildFill=""False"">
             <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo edge"" Width=""140"" VerticalAlignment=""Center""/>
-            <ComboBox x:Name=""cmbEdge"" Width=""130"" HorizontalAlignment=""Left"" SelectedIndex=""0"">
+            <ComboBox x:Name=""cmbEdge"" Width=""130"" SelectedIndex=""0"">
                 <ComboBoxItem Content=""None""/>
                 <ComboBoxItem Content=""Shadow""/>
                 <ComboBoxItem Content=""Outline""/>
                 <ComboBoxItem Content=""Glow""/>
             </ComboBox>
+            <Button x:Name=""btnEdgeColor"" Content=""Color..."" Padding=""10,3"" Margin=""8,0,0,0""/>
+            <Button x:Name=""btnEdgeAuto"" Content=""Auto Color"" Padding=""10,3"" Margin=""6,0,0,0""/>
         </DockPanel>
         <DockPanel Margin=""0,4,0,0"">
             <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Edge strength"" Width=""140""/>
@@ -304,6 +306,8 @@ namespace PlayniteToolkit
             var darken = (Slider)content.FindName("sldDark");
             var edge = (ComboBox)content.FindName("cmbEdge");
             var edgeStrength = (Slider)content.FindName("sldEdge");
+            var edgeButton = (Button)content.FindName("btnEdgeColor");
+            var edgeAuto = (Button)content.FindName("btnEdgeAuto");
             var ok = (Button)content.FindName("btnOk");
             var darkShape = (ComboBox)content.FindName("cmbDark");
             var darkButton = (Button)content.FindName("btnDarkColor");
@@ -354,6 +358,7 @@ namespace PlayniteToolkit
                 return new Rect(r.X + r.Width / 2 - rx, r.Y + r.Height / 2 - ry, rx * 2, ry * 2);
             };
 
+            Color? edgeColor = null; // null = black for a shadow; black or white, to suit the logo, for an outline or glow
             Color? darkColor = null; // null = black behind a light logo, white behind a dark one
             Color? fillColor = null; // null = taken from the picture's edges
             BackFill.Picture backPicture = null;
@@ -550,21 +555,22 @@ namespace PlayniteToolkit
                 var style = edge.SelectedIndex;
                 var strength = edgeStrength.Value;
                 var dark = lightLogo; // a light logo gets a dark edge
+                var rim = edgeColor ?? (dark ? Colors.Black : Colors.White);
                 Effect effect = null;
                 var layers = 1.0; // copies of the logo; a part copy is drawn faded, so the edge grows smoothly
                 if (style == 1)
                 {
-                    effect = new DropShadowEffect { Color = Colors.Black, Direction = 270, ShadowDepth = (2 + 4 * strength) * k, BlurRadius = (4 + 14 * strength) * k, Opacity = 0.55 + 0.4 * strength };
+                    effect = new DropShadowEffect { Color = edgeColor ?? Colors.Black, Direction = 270, ShadowDepth = (2 + 4 * strength) * k, BlurRadius = (4 + 14 * strength) * k, Opacity = 0.55 + 0.4 * strength };
                     layers = 1 + strength;
                 }
                 else if (style == 2)
                 {
-                    effect = new DropShadowEffect { Color = dark ? Colors.Black : Colors.White, ShadowDepth = 0, BlurRadius = (2 + 2 * strength) * k, Opacity = 1 };
+                    effect = new DropShadowEffect { Color = rim, ShadowDepth = 0, BlurRadius = (2 + 2 * strength) * k, Opacity = 1 };
                     layers = 1 + strength * 2;
                 }
                 else if (style == 3)
                 {
-                    effect = new DropShadowEffect { Color = dark ? Colors.Black : Colors.White, ShadowDepth = 0, BlurRadius = (8 + 20 * strength) * k, Opacity = 0.7 + 0.3 * strength };
+                    effect = new DropShadowEffect { Color = rim, ShadowDepth = 0, BlurRadius = (8 + 20 * strength) * k, Opacity = 0.7 + 0.3 * strength };
                     layers = 1 + strength;
                 }
 
@@ -678,6 +684,8 @@ namespace PlayniteToolkit
                 darken.IsEnabled = logo != null;
                 edge.IsEnabled = logo != null;
                 edgeStrength.IsEnabled = logo != null && edge.SelectedIndex > 0;
+                edgeButton.IsEnabled = edgeStrength.IsEnabled;
+                edgeAuto.IsEnabled = edgeStrength.IsEnabled && edgeColor != null;
                 ok.IsEnabled = back != null && (logo != null || noLogo);
             };
 
@@ -754,6 +762,21 @@ namespace PlayniteToolkit
 
                     draw();
                 }
+            };
+            edgeButton.Click += delegate
+            {
+                var start = edgeColor ?? (edge.SelectedIndex == 1 || lightLogo ? Colors.Black : Colors.White);
+                var chosenEdge = ColorDialog(api, start);
+                if (chosenEdge != null)
+                {
+                    edgeColor = chosenEdge;
+                    draw();
+                }
+            };
+            edgeAuto.Click += delegate
+            {
+                edgeColor = null;
+                draw();
             };
             darkAuto.Click += delegate
             {
