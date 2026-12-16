@@ -126,7 +126,24 @@ namespace PlayniteToolkit
                 filterRow.Children.Add(button);
             }
 
+            // tools that work on the whole library, so they need no ticks
+            var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+            Action<string, Action> tool = (text, run) =>
+            {
+                var button = new Button { Content = text, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 6) };
+                button.Click += delegate { pick(new ToolEntry("Apps", text, string.Empty, run)); };
+                tools.Children.Add(button);
+            };
+            tool("Check All for Updates", CheckNow);
+            tool("Review Found Updates", ReviewPending);
+            tool("Manual Checks Due", ShowManual);
+            tool("Download Waiting Installers", DownloadQueued);
+            tool("All Update Sources", EditSources);
+            tool("Update App Ages", ages.UpdateNow);
+            tool("Open Logos Folder", OpenLogos);
+
             var top = new StackPanel();
+            top.Children.Add(tools);
             top.Children.Add(searchRow);
             top.Children.Add(filterRow);
 
@@ -291,7 +308,7 @@ namespace PlayniteToolkit
                         : string.Empty;
                     if (message.Text.Length == 0)
                     {
-                        pick(new ToolEntry("Apps (new)", text, string.Empty, make(games)));
+                        pick(new ToolEntry("Apps", text, string.Empty, make(games)));
                     }
                 };
                 buttons.Children.Add(button);

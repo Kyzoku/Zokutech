@@ -110,6 +110,7 @@ namespace PlayniteToolkit
             var result = Util.ShowXamlDialog(api, ToolkitPlugin.Title, xaml, root =>
             {
                 box = (PasswordBox)root.FindName("token");
+                SavedHint.Add(box, !string.IsNullOrEmpty(settings.Token) && IsThisPlaynite(settings) ? SavedHint.Saved : SavedHint.NotSet);
                 list = (StackPanel)root.FindName("sources");
                 foreach (var name in sources)
                 {

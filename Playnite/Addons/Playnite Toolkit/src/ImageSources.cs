@@ -92,7 +92,18 @@ namespace PlayniteToolkit
 
         public void Setup()
         {
-            var content = Util.ShowXamlDialog(api, Title, SetupXaml, null);
+            var saved = Load();
+            var content = Util.ShowXamlDialog(api, Title, SetupXaml, root =>
+            {
+                Action<string, string> hint = (box, value) => SavedHint.Add((PasswordBox)root.FindName(box),
+                    string.IsNullOrEmpty(value) ? SavedHint.NotSet
+                        : Open(value) == null ? "Saved on another PC or account - paste it again"
+                        : SavedHint.Saved);
+                hint("boxSgdb", saved.SteamGridDb);
+                hint("boxRawg", saved.Rawg);
+                hint("boxId", saved.TwitchId);
+                hint("boxSecret", saved.TwitchSecret);
+            });
             if (content == null)
             {
                 return;

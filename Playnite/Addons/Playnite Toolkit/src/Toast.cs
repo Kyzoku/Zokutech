@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -24,15 +25,20 @@ namespace PlayniteToolkit
 
         public static void Show(IPlayniteAPI api, string message, string folder = null)
         {
-            try
+            // Waits until Playnite is idle: if the Toolkit window is coming back after a tool, the notice
+            // is then made after it, so it sits on top and can still be clicked.
+            Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
-                Open(api, message, folder);
-            }
-            catch (Exception ex)
-            {
-                LogManager.GetLogger().Error(ex, "Playnite Toolkit: couldn't show a notice");
-                api.Dialogs.ShowMessage(message, ToolkitPlugin.Title);
-            }
+                try
+                {
+                    Open(api, message, folder);
+                }
+                catch (Exception ex)
+                {
+                    LogManager.GetLogger().Error(ex, "Playnite Toolkit: couldn't show a notice");
+                    api.Dialogs.ShowMessage(message, ToolkitPlugin.Title);
+                }
+            }));
         }
 
         private static void Open(IPlayniteAPI api, string message, string folder)
@@ -96,12 +102,26 @@ namespace PlayniteToolkit
                 WindowStartupLocation = WindowStartupLocation.Manual,
                 Opacity = 0
             };
-            var owner = api.Dialogs.GetCurrentAppWindow();
-            window.Owner = owner;
-            if (owner != null)
+            // No Owner on purpose: Playnite darkens a window that owns another one, and it never
+            // notices a plain window like this closing, so the darkening would stay until a restart.
+            var app = Application.Current;
+            var main = app.MainWindow;
+            if (main != null)
             {
-                window.FontFamily = owner.FontFamily;
+                window.FontFamily = main.FontFamily;
             }
+
+            // On top of Playnite's windows, but not of other programs.
+            window.Topmost = app.Windows.Cast<Window>().Any(w => w.IsActive);
+            EventHandler activated = delegate { window.Topmost = true; };
+            EventHandler deactivated = delegate { window.Topmost = false; };
+            app.Activated += activated;
+            app.Deactivated += deactivated;
+            window.Closed += delegate
+            {
+                app.Activated -= activated;
+                app.Deactivated -= deactivated;
+            };
 
             frame.Background = frame.TryFindResource("PopupBackgroundBrush") as Brush
                 ?? Application.Current.TryFindResource("PopupBackgroundBrush") as Brush
@@ -128,7 +148,7 @@ namespace PlayniteToolkit
             };
             window.Loaded += delegate
             {
-                Place(window, owner);
+                Place(window, main);
                 // Fades in while dropping into place; the movement is what catches the eye.
                 var time = new Duration(TimeSpan.FromMilliseconds(350));
                 window.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, time));

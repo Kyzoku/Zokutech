@@ -167,7 +167,7 @@ namespace PlayniteToolkit
             var anyApp = selected.Any(AppUpdates.IsApp);
             var anyGame = selected.Any(g => !AppUpdates.IsApp(g));
             var single = selected.Count == 1;
-            var more = Title + "|More Images"; // "|" makes a submenu
+            var more = Title + "|Image Tools"; // "|" makes a submenu
             var steam = Title + "|Steam Guides";
 
             if (single)
@@ -234,7 +234,6 @@ namespace PlayniteToolkit
             const string transfer = "Transfer and Backup";
             const string edits = "Claude Edits";
             const string list = "Owned Games";
-            const string library = "Release Check";
             const string setup = "Settings";
             const string steam = "Steam Guides";
             const string apps = "Apps";
@@ -250,7 +249,7 @@ namespace PlayniteToolkit
                 new ToolEntry(edits, "Undo Last Claude Edits", "Puts back the values from before the last Apply.", claude.Undo),
                 new ToolEntry(list, "Update Owned Games List Now", "Uploads your owned games list to GitHub for the SteamGifts script.", owned.UpdateNow),
                 new ToolEntry(list, "Games with No Steam Match...", "Lists owned games that couldn't be matched to a Steam entry.", owned.ShowUnmatched),
-                new ToolEntry(library, "Check Release Dates and Series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show),
+                new ToolEntry(edits, "Check Release Dates and Series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show),
                 new ToolEntry(apps, "Check for App Updates", "Asks Winget and GitHub for newer versions, then you choose what to apply. Also runs by itself once a month.", updates.CheckNow),
                 new ToolEntry(apps, "Review Found Updates...", "Opens the updates still waiting from the last check.", updates.ReviewPending),
                 new ToolEntry(apps, "Download Installers...", "Downloads installers for applied or out-of-date Winget apps, keeping one old copy.", updates.DownloadQueued),
@@ -275,11 +274,10 @@ namespace PlayniteToolkit
             // Unpack ends with "now exit Playnite", so the window mustn't come back over it
             tools.First(t => t.Name == "Unpack Theme & Settings...").StayClosed = true;
 
-            var groups = new[] { ToolkitWindow.Home, "LIBRARY", apps, steam, edits, library, list, "MAINTENANCE", transfer, setup };
-            groups = groups.Take(3).Concat(new[] { "Apps (new)" }).Concat(groups.Skip(3)).ToArray(); // beside the old one to compare
+            var groups = new[] { ToolkitWindow.Home, "LIBRARY", apps, steam, edits, list, "MAINTENANCE", transfer, setup };
             ToolkitWindow.SizeFile = System.IO.Path.Combine(GetPluginUserDataPath(), "window-size.txt");
             ToolkitWindow.Show(PlayniteApi, groups, tools, () => HomePage(tools), Run,
-                new Dictionary<string, Func<Action<ToolEntry>, System.Windows.UIElement>> { { "Apps (new)", updates.AppsView } });
+                new Dictionary<string, Func<Action<ToolEntry>, System.Windows.UIElement>> { { apps, updates.AppsView } });
         }
 
         private HomeData HomePage(ToolEntry[] tools)
