@@ -233,6 +233,9 @@ namespace PlayniteToolkit
             return site == ImageSite.Steam || site == ImageSite.Gog || site == ImageSite.Others || site == ImageSite.SteamPlus || Twitch() != null;
         }
 
+        /// <summary>Set while the cover builder picks a background: SteamGridDB covers tagged "no logo" are listed first.</summary>
+        public bool TextlessFirst { get; set; }
+
         /// <summary>The parts of a window that lists several searches: site, kind of picture and heading. "skipped" gets the sites that need a key or database that is missing.</summary>
         public List<Tuple<ImageSite, ImageKind, string>> Sections(ImageSite group, ImageKind kind, List<ImageSite> skipped)
         {
@@ -445,7 +448,22 @@ namespace PlayniteToolkit
 
             if (site == ImageSite.SteamGridDb)
             {
-                return ImageParsing.SgdbImages(await Get(ImageParsing.SgdbImagesUrl(found.Id, kind), Open(Load().SteamGridDb)));
+                var key = Open(Load().SteamGridDb);
+                var url = ImageParsing.SgdbImagesUrl(found.Id, kind);
+                var all = ImageParsing.SgdbImages(await Get(url, key));
+                if (TextlessFirst && kind == ImageKind.Cover)
+                {
+                    var textless = ImageParsing.SgdbImages(await Get(url + "&styles=no_logo", key));
+                    foreach (var image in textless)
+                    {
+                        image.Label = "No Logo  " + image.Label;
+                    }
+
+                    textless.AddRange(all.Where(i => textless.All(t => t.Full != i.Full)));
+                    return textless;
+                }
+
+                return all;
             }
 
             if (kind == ImageKind.Screenshot)

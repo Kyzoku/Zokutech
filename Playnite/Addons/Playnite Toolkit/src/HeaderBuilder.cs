@@ -27,7 +27,11 @@ namespace PlayniteToolkit
         <StackPanel x:Name=""pnlLogo""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""3. ADJUST"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the logo or the background in the preview to move it."" TextWrapping=""Wrap"" Margin=""0,0,0,8""/>
-        <Button x:Name=""btnCenter"" Content=""Center Logo"" Padding=""10,3"" Margin=""0,0,0,6""/>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Center Logo"" Margin=""0,0,0,4""/>
+        <UniformGrid Columns=""2"" Margin=""0,0,0,6"">
+            <Button x:Name=""btnCenterX"" Content=""Horizontal"" Padding=""6,3"" Margin=""0,0,3,0""/>
+            <Button x:Name=""btnCenterY"" Content=""Vertical"" Padding=""6,3"" Margin=""3,0,0,0""/>
+        </UniformGrid>
         <Button x:Name=""btnReset"" Content=""Reset Sizes"" Padding=""10,3""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""4. READABILITY"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
         <Button x:Name=""btnAuto"" Content=""Auto Readability"" Padding=""10,3""/>
@@ -45,12 +49,46 @@ namespace PlayniteToolkit
         <DockPanel Margin=""0,4,0,0"">
             <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Background zoom"" Width=""140""/>
             <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtZoom"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
-            <Slider x:Name=""sldZoom"" Minimum=""1"" Maximum=""3"" Value=""1""/>
+            <Slider x:Name=""sldZoom"" Minimum=""0.2"" Maximum=""3"" Value=""1""/>
+        </DockPanel>
+        <DockPanel Margin=""0,4,0,0"" LastChildFill=""False"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Empty space"" Width=""140"" VerticalAlignment=""Center""/>
+            <ComboBox x:Name=""cmbFill"" Width=""130"" SelectedIndex=""0"">
+                <ComboBoxItem Content=""Color""/>
+                <ComboBoxItem Content=""Blur""/>
+                <ComboBoxItem Content=""Mirror""/>
+            </ComboBox>
+            <Button x:Name=""btnFill"" Content=""Fill Color..."" Padding=""10,3"" Margin=""8,0,0,0""/>
+            <Button x:Name=""btnFillAuto"" Content=""Auto Color"" Padding=""10,3"" Margin=""6,0,0,0""/>
+        </DockPanel>
+        <DockPanel Margin=""0,4,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Fade edges"" Width=""140""/>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFade"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
+            <Slider x:Name=""sldFade"" Minimum=""0"" Maximum=""1"" Value=""0""/>
+        </DockPanel>
+        <DockPanel Margin=""0,4,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Fill blur"" Width=""140""/>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtBlur"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
+            <Slider x:Name=""sldBlur"" Minimum=""0"" Maximum=""1"" Value=""0.4""/>
         </DockPanel>
         <DockPanel Margin=""0,4,0,0"">
             <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Darken behind logo"" Width=""140""/>
             <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtDark"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
             <Slider x:Name=""sldDark"" Minimum=""0"" Maximum=""0.8"" Value=""0""/>
+        </DockPanel>
+        <DockPanel Margin=""0,4,0,0"" LastChildFill=""False"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Darken shape"" Width=""140"" VerticalAlignment=""Center""/>
+            <ComboBox x:Name=""cmbDark"" Width=""130"" SelectedIndex=""0"">
+                <ComboBoxItem Content=""Oval""/>
+                <ComboBoxItem Content=""Logo Shape""/>
+            </ComboBox>
+            <Button x:Name=""btnDarkColor"" Content=""Color..."" Padding=""10,3"" Margin=""8,0,0,0""/>
+            <Button x:Name=""btnDarkAuto"" Content=""Auto Color"" Padding=""10,3"" Margin=""6,0,0,0""/>
+        </DockPanel>
+        <DockPanel Margin=""0,4,0,0"">
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Darken size"" Width=""140""/>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtDarkSize"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
+            <Slider x:Name=""sldDarkSize"" Minimum=""0"" Maximum=""1"" Value=""0.3""/>
         </DockPanel>
         <DockPanel Margin=""0,4,0,0"">
             <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo edge"" Width=""140"" VerticalAlignment=""Center""/>
@@ -94,8 +132,11 @@ namespace PlayniteToolkit
         /// <summary>Everything drawn for one header: used for the preview and again, full size, for the saved picture.</summary>
         private class Scene
         {
+            public Image Fill;
+            public Border Holder; // fades the background left and right; the picture inside fades top and bottom
             public Image Back;
             public Rectangle Patch;
+            public Image[] Halo; // copies of the logo that cast the "Logo Shape" shadow
             public Image[] Logo;
         }
 
@@ -146,7 +187,7 @@ namespace PlayniteToolkit
         private const string ColorXaml = @"
 <StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
             xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""360"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Pick a color for the background.""/>
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Pick a color.""/>
     <Border x:Name=""brdColor"" Height=""60"" Margin=""0,8,0,10"" BorderBrush=""#70FFFFFF"" BorderThickness=""1""/>
     <DockPanel>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Red"" Width=""50""/>
@@ -174,7 +215,7 @@ namespace PlayniteToolkit
         /// <summary>Asks for a color with three sliders, a hex box and a few dark starting colors; null if cancelled.</summary>
         private static Color? ColorDialog(IPlayniteAPI api, Color start)
         {
-            var content = Util.ShowXamlDialog(api, "Background Color", ColorXaml, root =>
+            var content = Util.ShowXamlDialog(api, "Pick a Color", ColorXaml, root =>
             {
                 var red = (Slider)root.FindName("sldR");
                 var green = (Slider)root.FindName("sldG");
@@ -240,7 +281,8 @@ namespace PlayniteToolkit
         {
             var Width = cover ? 600.0 : 920.0;
             var Height = cover ? 900.0 : 430.0;
-            var Shown = cover ? 0.55 : 0.75; // the preview is drawn at this size
+            // the preview is drawn at this size; a cover's is smaller on a short screen so the buttons stay in view
+            var Shown = cover ? Math.Max(0.35, Math.Min(0.55, (SystemParameters.WorkArea.Height - 440) / 900)) : 0.75;
             var startSize = cover ? 0.75 : 0.6; // the logo's size to begin with
             var content = (FrameworkElement)XamlReader.Parse(Xaml);
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
@@ -263,6 +305,15 @@ namespace PlayniteToolkit
             var edge = (ComboBox)content.FindName("cmbEdge");
             var edgeStrength = (Slider)content.FindName("sldEdge");
             var ok = (Button)content.FindName("btnOk");
+            var darkShape = (ComboBox)content.FindName("cmbDark");
+            var darkButton = (Button)content.FindName("btnDarkColor");
+            var darkAuto = (Button)content.FindName("btnDarkAuto");
+            var darkSize = (Slider)content.FindName("sldDarkSize");
+            var fillKind = (ComboBox)content.FindName("cmbFill");
+            var fillButton = (Button)content.FindName("btnFill");
+            var fillAuto = (Button)content.FindName("btnFillAuto");
+            var fadeSlider = (Slider)content.FindName("sldFade");
+            var blur = (Slider)content.FindName("sldBlur");
             ok.Content = cover ? "Use This Cover" : "Use This Header";
             logoSize.Value = startSize;
 
@@ -281,9 +332,9 @@ namespace PlayniteToolkit
                 var scale = Math.Max(Width / back.PixelWidth, Height / back.PixelHeight) * zoom.Value;
                 var w = back.PixelWidth * scale;
                 var h = back.PixelHeight * scale;
-                // the background always covers the whole header
-                backCenter.X = Math.Max(Width - w / 2, Math.Min(w / 2, backCenter.X));
-                backCenter.Y = Math.Max(Height - h / 2, Math.Min(h / 2, backCenter.Y));
+                // a bigger background always covers the whole header; a smaller one stays inside it
+                backCenter.X = Math.Max(Math.Min(w / 2, Width - w / 2), Math.Min(Math.Max(w / 2, Width - w / 2), backCenter.X));
+                backCenter.Y = Math.Max(Math.Min(h / 2, Height - h / 2), Math.Min(Math.Max(h / 2, Height - h / 2), backCenter.Y));
                 return new Rect(backCenter.X - w / 2, backCenter.Y - h / 2, w, h);
             };
             Func<Rect> logoRect = () =>
@@ -301,6 +352,44 @@ namespace PlayniteToolkit
                 var rx = r.Width / 2 * 1.25 + 25;
                 var ry = r.Height / 2 * 1.5 + 25;
                 return new Rect(r.X + r.Width / 2 - rx, r.Y + r.Height / 2 - ry, rx * 2, ry * 2);
+            };
+
+            Color? darkColor = null; // null = black behind a light logo, white behind a dark one
+            Color? fillColor = null; // null = taken from the picture's edges
+            BackFill.Picture backPicture = null;
+            BackFill.Result filled = null;
+            string filledFor = null;
+            Func<Rect, bool> hasGap = r => r.Left > 0.5 || r.Top > 0.5 || r.Right < Width - 0.5 || r.Bottom < Height - 0.5;
+            // what shows around a zoomed-out background, or null when it covers everything
+            Func<BackFill.Result> fill = () =>
+            {
+                if (back == null)
+                {
+                    return null;
+                }
+
+                var area = backRect();
+                if (!hasGap(area))
+                {
+                    return null;
+                }
+
+                if (backPicture == null || backPicture.Source != back)
+                {
+                    backPicture = BackFill.Read(back);
+                    filledFor = null;
+                }
+
+                var kind = (FillKind)fillKind.SelectedIndex;
+                var color = fillColor ?? BackFill.EdgeColor(backPicture, area, Width, Height);
+                var key = area + "|" + kind + "|" + blur.Value + "|" + color;
+                if (key != filledFor)
+                {
+                    filled = BackFill.Render(backPicture, area, Width, Height, kind, blur.Value, color);
+                    filledFor = key;
+                }
+
+                return filled;
             };
 
             // the weakest parts of the logo against what is behind it, with this much darkening (or lightening)
@@ -344,6 +433,7 @@ namespace PlayniteToolkit
                 var centerX = pr.X + pr.Width / 2;
                 var centerY = pr.Y + pr.Height / 2;
                 var contrasts = new List<double>();
+                var around = fill();
                 for (var y = 0; y < logoSamples.Height; y++)
                 {
                     for (var x = 0; x < logoSamples.Width; x++)
@@ -364,12 +454,21 @@ namespace PlayniteToolkit
                         var u = Math.Max(0, Math.Min(0.9999, (px - br.X) / br.Width));
                         var v = Math.Max(0, Math.Min(0.9999, (py - br.Y) / br.Height));
                         double lb = backSamples.Light[(int)(v * backSamples.Height) * backSamples.Width + (int)(u * backSamples.Width)];
+                        if (around != null && !br.Contains(px, py))
+                        {
+                            var i = (Math.Min(around.Height - 1, (int)(py / 2)) * around.Width + Math.Min(around.Width - 1, (int)(px / 2))) * 4;
+                            lb = 0.0722 * Lin(around.Data[i]) + 0.7152 * Lin(around.Data[i + 1]) + 0.2126 * Lin(around.Data[i + 2]);
+                        }
+
                         var dx = (px - centerX) / (pr.Width / 2);
                         var dy = (py - centerY) / (pr.Height / 2);
                         var radius = Math.Sqrt(dx * dx + dy * dy);
                         var fade = radius <= 0.55 ? 1.0 : (radius >= 1 ? 0.0 : 1 - (radius - 0.55) / 0.45);
-                        var amount = d * fade;
-                        lb = reading.LightLogo ? lb * (1 - amount) : lb + (1 - lb) * amount;
+                        // the logo-shaped shadow is about as strong everywhere along the logo
+                        var amount = darkShape.SelectedIndex == 1 ? 1 - Math.Pow(0.5, d / 0.8 * 3) : d * fade;
+                        var shade = darkColor ?? (reading.LightLogo ? Colors.Black : Colors.White);
+                        var ls = 0.0722 * Lin(shade.B) + 0.7152 * Lin(shade.G) + 0.2126 * Lin(shade.R);
+                        lb = lb + (ls - lb) * amount;
                         double ll = logoSamples.Light[at];
                         contrasts.Add((Math.Max(ll, lb) + 0.05) / (Math.Min(ll, lb) + 0.05));
                     }
@@ -389,14 +488,24 @@ namespace PlayniteToolkit
             {
                 var scene = new Scene
                 {
+                    Fill = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll },
+                    Holder = new Border(),
                     Back = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll },
                     Patch = new Rectangle { IsHitTestVisible = false },
+                    Halo = new Image[3],
                     Logo = new Image[3]
                 };
                 for (var i = 0; i < scene.Logo.Length; i++)
                 {
                     scene.Logo[i] = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll };
                 }
+
+                for (var i = 0; i < scene.Halo.Length; i++)
+                {
+                    scene.Halo[i] = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
+                }
+
+                scene.Holder.Child = scene.Back;
 
                 return scene;
             };
@@ -419,41 +528,74 @@ namespace PlayniteToolkit
             // draws everything at scale k (the preview is smaller than the saved picture)
             Action<Scene, double> layout = (scene, k) =>
             {
-                place(scene.Back, back, backRect, k);
+                var around = fill();
+                scene.Fill.Visibility = around != null ? Visibility.Visible : Visibility.Collapsed;
+                scene.Fill.Source = around == null ? null : around.Image;
+                scene.Fill.Width = Width * k;
+                scene.Fill.Height = Height * k;
+                scene.Back.Source = back;
+                if (back != null)
+                {
+                    var area = backRect();
+                    scene.Holder.Width = area.Width * k;
+                    scene.Holder.Height = area.Height * k;
+                    Canvas.SetLeft(scene.Holder, area.X * k);
+                    Canvas.SetTop(scene.Holder, area.Y * k);
+                    var reach = fadeSlider.Value * 0.4 * Math.Min(area.Width, area.Height); // only edges with empty space beside them
+                    scene.Holder.OpacityMask = BackFill.Fade(false, area.Left > 0.5, area.Right < Width - 0.5, reach / area.Width);
+                    scene.Back.OpacityMask = BackFill.Fade(true, area.Top > 0.5, area.Bottom < Height - 0.5, reach / area.Height);
+                }
+
                 var haveLogo = logo != null;
                 var style = edge.SelectedIndex;
                 var strength = edgeStrength.Value;
                 var dark = lightLogo; // a light logo gets a dark edge
                 Effect effect = null;
-                var layers = 1;
+                var layers = 1.0; // copies of the logo; a part copy is drawn faded, so the edge grows smoothly
                 if (style == 1)
                 {
                     effect = new DropShadowEffect { Color = Colors.Black, Direction = 270, ShadowDepth = (2 + 4 * strength) * k, BlurRadius = (4 + 14 * strength) * k, Opacity = 0.55 + 0.4 * strength };
-                    layers = strength > 0.75 ? 2 : 1;
+                    layers = 1 + strength;
                 }
                 else if (style == 2)
                 {
                     effect = new DropShadowEffect { Color = dark ? Colors.Black : Colors.White, ShadowDepth = 0, BlurRadius = (2 + 2 * strength) * k, Opacity = 1 };
-                    layers = 1 + (int)Math.Round(strength * 2);
+                    layers = 1 + strength * 2;
                 }
                 else if (style == 3)
                 {
                     effect = new DropShadowEffect { Color = dark ? Colors.Black : Colors.White, ShadowDepth = 0, BlurRadius = (8 + 20 * strength) * k, Opacity = 0.7 + 0.3 * strength };
-                    layers = strength > 0.5 ? 2 : 1;
+                    layers = 1 + strength;
                 }
 
                 for (var i = 0; i < scene.Logo.Length; i++)
                 {
                     place(scene.Logo[i], logo, logoRect, k);
                     scene.Logo[i].Effect = effect;
+                    scene.Logo[i].Opacity = Math.Max(0, Math.Min(1, layers - i));
                     scene.Logo[i].Visibility = haveLogo && i < layers ? Visibility.Visible : Visibility.Collapsed;
                 }
 
                 var amount = darken.Value;
-                if (haveLogo && amount > 0.001)
+                var shaped = darkShape.SelectedIndex == 1;
+                var shadeColor = darkColor ?? (lightLogo ? Colors.Black : Colors.White);
+                var copies = amount / 0.8 * scene.Halo.Length;
+                for (var i = 0; i < scene.Halo.Length; i++)
+                {
+                    var on = shaped && haveLogo && amount > 0.001 && i < copies;
+                    scene.Halo[i].Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                    if (on)
+                    {
+                        place(scene.Halo[i], logo, logoRect, k);
+                        scene.Halo[i].Opacity = Math.Min(1, copies - i);
+                        scene.Halo[i].Effect = new DropShadowEffect { Color = shadeColor, ShadowDepth = 0, BlurRadius = (6 + 60 * darkSize.Value) * k, Opacity = 1 };
+                    }
+                }
+
+                if (!shaped && haveLogo && amount > 0.001)
                 {
                     var pr = patchRect();
-                    var color = lightLogo ? Colors.Black : Colors.White;
+                    var color = shadeColor;
                     var solid = Color.FromArgb((byte)Math.Round(amount * 255), color.R, color.G, color.B);
                     var clear = Color.FromArgb(0, color.R, color.G, color.B);
                     var brush = new RadialGradientBrush { GradientOrigin = new Point(0.5, 0.5), Center = new Point(0.5, 0.5), RadiusX = 0.5, RadiusY = 0.5 };
@@ -475,8 +617,14 @@ namespace PlayniteToolkit
 
             Action<Canvas, Scene> addTo = (target, scene) =>
             {
-                target.Children.Add(scene.Back);
+                target.Children.Add(scene.Fill);
+                target.Children.Add(scene.Holder);
                 target.Children.Add(scene.Patch);
+                foreach (var copy in scene.Halo)
+                {
+                    target.Children.Add(copy);
+                }
+
                 foreach (var layer in scene.Logo)
                 {
                     target.Children.Add(layer);
@@ -497,6 +645,14 @@ namespace PlayniteToolkit
                 zoomPercent.Text = Math.Round(zoom.Value * 100) + "%";
                 darkPercent.Text = Math.Round(darken.Value * 100) + "%";
                 edgePercent.Text = Math.Round(edgeStrength.Value * 100) + "%";
+                ((TextBlock)content.FindName("txtFade")).Text = Math.Round(fadeSlider.Value * 100) + "%";
+                ((TextBlock)content.FindName("txtBlur")).Text = Math.Round(blur.Value * 100) + "%";
+                var gap = back != null && hasGap(backRect());
+                fillKind.IsEnabled = gap;
+                fadeSlider.IsEnabled = gap;
+                blur.IsEnabled = gap && fillKind.SelectedIndex > 0;
+                fillButton.IsEnabled = gap && fillKind.SelectedIndex == 0;
+                fillAuto.IsEnabled = fillButton.IsEnabled && fillColor != null;
                 if (back != null && logo != null)
                 {
                     var now = measure(darken.Value);
@@ -514,6 +670,11 @@ namespace PlayniteToolkit
 
                 layout(shown, Shown);
                 logoSize.IsEnabled = logo != null;
+                ((TextBlock)content.FindName("txtDarkSize")).Text = Math.Round(darkSize.Value * 100) + "%";
+                darkShape.IsEnabled = logo != null;
+                darkButton.IsEnabled = logo != null;
+                darkAuto.IsEnabled = logo != null && darkColor != null;
+                darkSize.IsEnabled = logo != null && darkShape.SelectedIndex == 1;
                 darken.IsEnabled = logo != null;
                 edge.IsEnabled = logo != null;
                 edgeStrength.IsEnabled = logo != null && edge.SelectedIndex > 0;
@@ -559,6 +720,7 @@ namespace PlayniteToolkit
                 };
             };
             drag(shown.Back, false);
+            drag(shown.Fill, false);
             foreach (var layer in shown.Logo)
             {
                 drag(layer, true);
@@ -569,10 +731,64 @@ namespace PlayniteToolkit
             darken.ValueChanged += delegate { draw(); };
             edgeStrength.ValueChanged += delegate { draw(); };
             edge.SelectionChanged += delegate { draw(); };
-
-            ((Button)content.FindName("btnCenter")).Click += delegate
+            darkSize.ValueChanged += delegate { draw(); };
+            darkShape.SelectionChanged += delegate
             {
-                logoCenter = new Point(Width / 2, Height / 2);
+                if (darkShape.SelectedIndex == 1 && darken.Value < 0.001)
+                {
+                    darken.Value = 0.5; // so there is something to see
+                }
+
+                draw();
+            };
+            darkButton.Click += delegate
+            {
+                var chosenShade = ColorDialog(api, darkColor ?? (lightLogo ? Colors.Black : Colors.White));
+                if (chosenShade != null)
+                {
+                    darkColor = chosenShade;
+                    if (darken.Value < 0.001)
+                    {
+                        darken.Value = 0.5;
+                    }
+
+                    draw();
+                }
+            };
+            darkAuto.Click += delegate
+            {
+                darkColor = null;
+                draw();
+            };
+            fadeSlider.ValueChanged += delegate { draw(); };
+            blur.ValueChanged += delegate { draw(); };
+            fillKind.SelectionChanged += delegate { draw(); };
+            fillButton.Click += delegate
+            {
+                var around = fill();
+                var start = fillColor ?? (around == null ? Colors.Black : Color.FromRgb(around.Data[2], around.Data[1], around.Data[0]));
+                var chosenColor = ColorDialog(api, start);
+                if (chosenColor != null)
+                {
+                    fillColor = chosenColor;
+                    draw();
+                }
+            };
+            fillAuto.Click += delegate
+            {
+                fillColor = null;
+                draw();
+            };
+
+            // each keeps the logo's place in the other direction
+            ((Button)content.FindName("btnCenterX")).Click += delegate
+            {
+                logoCenter = new Point(Width / 2, logoCenter.Y);
+                draw();
+            };
+            ((Button)content.FindName("btnCenterY")).Click += delegate
+            {
+                logoCenter = new Point(logoCenter.X, Height / 2);
                 draw();
             };
             ((Button)content.FindName("btnReset")).Click += delegate
@@ -594,11 +810,21 @@ namespace PlayniteToolkit
 
                 var amount = 0.0;
                 var reading = measure(0);
+                var best = reading;
+                var bestAmount = 0.0;
                 while (reading.Any && reading.Worst < 4.5 && amount < 0.75)
                 {
                     amount += 0.05;
                     reading = measure(amount);
+                    if (reading.Worst > best.Worst)
+                    {
+                        best = reading;
+                        bestAmount = amount;
+                    }
                 }
+
+                reading = best;
+                amount = bestAmount;
 
                 lightLogo = reading.LightLogo;
                 darken.Value = Math.Min(0.8, amount);
@@ -726,7 +952,19 @@ namespace PlayniteToolkit
             wide(backPanel, make(false, "Steam", () => fromSite(ImageSite.SteamPlus, ImageKind.Background)));
             wide(backPanel, make(false, "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Background)));
             wide(backPanel, make(false, "Other Sources", () => fromSite(ImageSite.Others, ImageKind.Background)));
-            pair(backPanel, make(false, "File...", fromFile), setColor);
+            // SteamGridDB has covers with no logo, which make good backgrounds
+            wide(backPanel, make(false, "SteamGridDB Covers", () =>
+            {
+                sources.TextlessFirst = true;
+                try
+                {
+                    return fromSite(ImageSite.SteamGridDb, ImageKind.Cover);
+                }
+                finally
+                {
+                    sources.TextlessFirst = false;
+                }
+            }));
 
             wide(logoPanel, make(true, "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo)));
             wide(logoPanel, make(true, "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Logo)));
