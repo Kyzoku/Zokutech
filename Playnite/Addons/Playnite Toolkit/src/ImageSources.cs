@@ -233,6 +233,12 @@ namespace PlayniteToolkit
             return site == ImageSite.Steam || site == ImageSite.Gog || site == ImageSite.Others || site == ImageSite.SteamPlus || Twitch() != null;
         }
 
+        /// <summary>The Toolkit's data folder.</summary>
+        public string Folder
+        {
+            get { return dataPath; }
+        }
+
         /// <summary>Set while the cover builder picks a background: SteamGridDB covers tagged "no logo" are listed first.</summary>
         public bool TextlessFirst { get; set; }
 
@@ -413,6 +419,15 @@ namespace PlayniteToolkit
                 request.Headers.TryAddWithoutValidation("Client-ID", pair[0]);
                 request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + igdbToken);
                 found = ImageParsing.BestFirst(ImageParsing.IgdbGames(await Send(request), kind), clean);
+                if (found.Count == 0)
+                {
+                    // a name used in another region or language
+                    var again = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/games");
+                    again.Content = new StringContent(ImageParsing.IgdbAlternativeQuery(clean), Encoding.UTF8, "text/plain");
+                    again.Headers.TryAddWithoutValidation("Client-ID", pair[0]);
+                    again.Headers.TryAddWithoutValidation("Authorization", "Bearer " + igdbToken);
+                    found = ImageParsing.IgdbGames(await Send(again), kind);
+                }
             }
 
             return found;
@@ -448,12 +463,10 @@ namespace PlayniteToolkit
 
             if (site == ImageSite.SteamGridDb)
             {
-                var key = Open(Load().SteamGridDb);
-                var url = ImageParsing.SgdbImagesUrl(found.Id, kind);
-                var all = ImageParsing.SgdbImages(await Get(url, key));
+                var all = await SgdbPage(found, kind, null, 0);
                 if (TextlessFirst && kind == ImageKind.Cover)
                 {
-                    var textless = ImageParsing.SgdbImages(await Get(url + "&styles=no_logo", key));
+                    var textless = await SgdbPage(found, kind, "no_logo", 0);
                     foreach (var image in textless)
                     {
                         image.Label = "No Logo  " + image.Label;
@@ -466,31 +479,67 @@ namespace PlayniteToolkit
                 return all;
             }
 
+            var appId = long.Parse(found.Id).ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (kind == ImageKind.Screenshot)
             {
-                var details = await Get("https://store.steampowered.com/api/appdetails?appids=" + long.Parse(found.Id) + "&l=english", null);
+                var details = await Get("https://store.steampowered.com/api/appdetails?appids=" + appId + "&l=english", null);
                 return ImageParsing.SteamScreenshots(details, found.Id);
             }
 
-            var input = "{\"ids\":[{\"appid\":" + long.Parse(found.Id) + "}],\"context\":{\"language\":\"english\",\"country_code\":\"US\"}," +
-                        "\"data_request\":{\"include_assets\":true}}";
-            if (kind == ImageKind.Logo)
-            {
-                return ImageParsing.SteamClassic(found.Id, kind); // the store list has no logos
-            }
-
             var images = new List<RemoteImage>();
-            try
+            if (kind != ImageKind.Logo)
             {
-                var json = await Get("https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json=" + Uri.EscapeDataString(input), null);
-                images = ImageParsing.SteamAssets(json, found.Id, kind);
-            }
-            catch (Exception ex)
-            {
-                LogManager.GetLogger().Warn(ex, "Playnite Toolkit: Steam asset list failed, using the old addresses");
+                // the store's own list (the store has no logos)
+                var input = "{\"ids\":[{\"appid\":" + appId + "}],\"context\":{\"language\":\"english\",\"country_code\":\"US\"}," +
+                            "\"data_request\":{\"include_assets\":true}}";
+                try
+                {
+                    var json = await Get("https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json=" + Uri.EscapeDataString(input), null);
+                    images = ImageParsing.SteamAssets(json, found.Id, kind);
+                }
+                catch (Exception ex)
+                {
+                    LogManager.GetLogger().Warn(ex, "Playnite Toolkit: Steam asset list failed, trying the library list");
+                }
             }
 
+            // the library's list: the only place newer games' logos are named
+            if (kind == ImageKind.Logo || images.Count == 0)
+            {
+                try
+                {
+                    var library = await Get("https://api.steamcmd.net/v1/info/" + appId, null);
+                    images.AddRange(ImageParsing.SteamLibrary(library, appId, kind).Where(i => images.All(o => o.Full != i.Full)).ToList());
+                }
+                catch (Exception ex)
+                {
+                    LogManager.GetLogger().Warn(ex, "Playnite Toolkit: Steam library list failed, using the old addresses");
+                }
+            }
+
+            if (kind == ImageKind.Background || kind == ImageKind.Icon)
+            {
+                // the picture behind the store page: often without any writing on it (wider than a header, so it also serves as one)
+                try
+                {
+                    var details = await Get("https://store.steampowered.com/api/appdetails?appids=" + appId + "&l=english", null);
+                    images.AddRange(ImageParsing.SteamStoreBackgrounds(details, appId).Where(i => images.All(o => o.Full != i.Full)).ToList());
+                }
+                catch (Exception ex)
+                {
+                    LogManager.GetLogger().Warn(ex, "Playnite Toolkit: Steam store background failed");
+                }
+            }
+
+            // older games: the fixed addresses (a wrong one just shows no thumbnail)
             return images.Count > 0 ? images : ImageParsing.SteamClassic(found.Id, kind);
+        }
+
+        /// <summary>One page (from 0) of a SteamGridDB game's pictures, in one style (null = all).</summary>
+        public async Task<List<RemoteImage>> SgdbPage(RemoteGame found, ImageKind kind, string style, int page)
+        {
+            var key = Open(Load().SteamGridDb);
+            return ImageParsing.SgdbImages(await Get(ImageParsing.SgdbImagesUrl(found.Id, kind, style, page), key));
         }
     }
 }

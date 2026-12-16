@@ -39,10 +39,33 @@ namespace PlayniteToolkit
         private readonly AppAges ages;
         private readonly AppUpdates updates;
         private readonly LaunchBoxUpdate launchBox;
+        private readonly ToolkitCleanup cleanup;
+
+        private void OpenLog()
+        {
+            var logPath = Util.LogFile;
+            if (string.IsNullOrEmpty(logPath) || !System.IO.File.Exists(logPath))
+            {
+                PlayniteApi.Dialogs.ShowMessage("There's no log yet. It starts filling as you use Toolkit tools.", "Playnite Toolkit");
+                return;
+            }
+
+            try
+            {
+                System.Diagnostics.Process.Start(logPath);
+            }
+            catch (Exception)
+            {
+                // no program is set for .log files: Notepad always exists
+                System.Diagnostics.Process.Start("notepad.exe", "\"" + logPath + "\"");
+            }
+        }
 
         public ToolkitPlugin(IPlayniteAPI api) : base(api)
         {
             Properties = new GenericPluginProperties { HasSettings = false };
+            Util.LogFile = System.IO.Path.Combine(GetPluginUserDataPath(), "toolkit.log");
+            cleanup = new ToolkitCleanup(api, GetPluginUserDataPath());
             games = new GameTransfer(api);
             pack = new PackTransfer(api);
             identity = new WindowIdentity(api, GetPluginUserDataPath());
@@ -71,6 +94,8 @@ namespace PlayniteToolkit
 
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
         {
+            Util.Log("Playnite started");
+            System.Threading.Tasks.Task.Run(() => Util.SweepTemp());
             try
             {
                 identity.MigrateOldData();
@@ -104,6 +129,7 @@ namespace PlayniteToolkit
 
         public override void OnApplicationStopped(OnApplicationStoppedEventArgs args)
         {
+            Util.Log("Playnite closing");
             guides.Stop();
             owned.SyncOnExit();
         }
@@ -217,7 +243,11 @@ namespace PlayniteToolkit
             var item = new GameMenuItem { MenuSection = section, Description = text };
             if (action != null)
             {
-                item.Action = a => Run(action);
+                item.Action = a =>
+                {
+                    Util.Log("Menu: " + text + " (" + a.Games.Count + " selected" + (a.Games.Count == 1 ? ": " + a.Games[0].Name : string.Empty) + ")");
+                    Run(action);
+                };
             }
 
             return item;
@@ -243,6 +273,7 @@ namespace PlayniteToolkit
                 new ToolEntry(transfer, "Pack Theme & Settings...", "Saves your theme, layout and settings, plus any add-ons and add-on data you tick, to one file for another Playnite.", pack.Pack),
                 new ToolEntry(transfer, "Unpack Theme & Settings...", "Installs a packed file here. Matching items are replaced; the current ones are backed up first.", pack.Unpack),
                 new ToolEntry(transfer, "Clean Up Leftover Extension Data...", "Finds data folders that no installed add-on uses. The ones you tick go to the Recycle Bin.", pack.CleanUpExtensionData),
+                new ToolEntry(transfer, "Clean Up Toolkit Backups...", "Removes old copies the Toolkit kept of replaced pictures, Claude edits and packs, plus leftover downloads. You see the sizes first.", cleanup.Run),
                 new ToolEntry(transfer, "Restore Extension Data...", "Puts folders back from a backup made by the cleanup.", pack.RestoreExtensionData),
                 new ToolEntry(edits, "Export Unfinished Games...", "Saves the next games that aren't finished to a file for Claude to work on. Changes nothing.", claude.ExportUnfinished),
                 new ToolEntry(edits, "Apply Edits from Claude...", "Shows old and new values from Claude's file, then changes only what you leave ticked.", claude.Apply),
@@ -268,7 +299,8 @@ namespace PlayniteToolkit
                 new ToolEntry(setup, "Owned Games Upload...", "The GitHub token and which stores go on the owned games list.", owned.Setup),
                 new ToolEntry(setup, "Change Export Folder for Claude...", "Where game exports for Claude are saved. Pick a folder your Playnite Edits project can reach, outside your GitHub folder.", claude.ChooseFolder),
                 new ToolEntry(setup, "Window Icon & Name...", "Gives this Playnite's window its own icon and name, to tell it apart from another one.", identity.Choose),
-                new ToolEntry(setup, "Reset Window Icon & Name", "Goes back to Playnite's own icon and name after a restart.", identity.Reset)
+                new ToolEntry(setup, "Reset Window Icon & Name", "Goes back to Playnite's own icon and name after a restart.", identity.Reset),
+                new ToolEntry(setup, "Open Toolkit Log", "Opens toolkit.log, the Toolkit's recent actions and errors, in your default text program.", OpenLog)
             };
 
             // Unpack ends with "now exit Playnite", so the window mustn't come back over it
@@ -353,6 +385,7 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 logger.Error(ex, "Playnite Toolkit failed");
+                Util.Log("ERROR: " + ex.GetType().Name + ": " + ex.Message + " | " + (ex.StackTrace ?? string.Empty).Split('\n').FirstOrDefault());
                 PlayniteApi.Dialogs.ShowErrorMessage("Something went wrong:\n" + ex.Message, Title);
             }
         }

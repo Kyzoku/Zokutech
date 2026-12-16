@@ -130,6 +130,7 @@ namespace PlayniteToolkit
                     }
 
                     // run after the window is gone, so the tool's own dialogs sit on Playnite
+                    Util.Log("Tool: " + chosen.Name);
                     run(chosen.Run);
                     if (chosen.StayClosed)
                     {

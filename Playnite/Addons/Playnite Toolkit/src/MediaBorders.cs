@@ -121,10 +121,12 @@ namespace PlayniteToolkit
             <Button x:Name=""btnSgdb"" Content=""SteamGridDB"" Padding=""12,4"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnOthers"" Content=""Other Sources"" Padding=""12,4"" Margin=""0,0,8,0""/>
             <Button x:Name=""btnFile"" Content=""File..."" Padding=""12,4"" Margin=""0,0,8,0""/>
-            <Button x:Name=""btnBuild"" Content=""Build a Header..."" Padding=""12,4""/>
+            <Button x:Name=""btnBuild"" Content=""Build a Header..."" Padding=""12,4"" Margin=""0,0,8,0""/>
+            <Button x:Name=""btnWeb"" Content=""Search the Web"" Padding=""12,4""
+                    ToolTip=""Opens a Google image search for large pictures of this game in your browser. Copy or drag a picture you like back into this window.""/>
         </WrapPanel>
         <CheckBox x:Name=""chkBorder"" Content=""Add the border (untick for a picture that is already finished)"" IsChecked=""True"" Margin=""0,10,0,0""/>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFile"" Margin=""0,8,0,4"" TextWrapping=""Wrap"" Text=""No picture chosen yet.""/>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFile"" Margin=""0,8,0,4"" TextWrapping=""Wrap"" Text=""No picture chosen yet. You can also paste (Ctrl+V) or drop a picture anywhere in this window.""/>
         <StackPanel Orientation=""Horizontal"">
             <StackPanel Width=""600"">
                 <Canvas x:Name=""cnvCrop"" Width=""600"" Height=""270"" Background=""#40000000"" ClipToBounds=""True""/>
@@ -361,7 +363,11 @@ namespace PlayniteToolkit
                     {
                         source = Load(chosen);
                         file = chosen;
-                        label.Text = from + "  (" + source.PixelWidth + " x " + source.PixelHeight + ")";
+                        var size = TargetSize(kind);
+                        label.Text = from + "  (" + source.PixelWidth + " x " + source.PixelHeight + ")" +
+                                     (ImageSize.TooSmall(source.PixelWidth, source.PixelHeight, size.Item1, size.Item2)
+                                         ? "  - smaller than " + size.Item1 + " x " + size.Item2 + ", so it will look blurry"
+                                         : string.Empty);
                         show(null);
                         remember();
                     }
@@ -370,6 +376,16 @@ namespace PlayniteToolkit
                         api.Dialogs.ShowErrorMessage("Windows couldn't read that picture. Save it as PNG or JPG and try again.\n\n" + ex.Message, Title);
                     }
                 };
+
+                // pasted or dropped pictures, and an image search in the browser
+                var pasted = System.IO.Path.Combine(temp, "Pasted");
+                Action<string> useDropped = chosen => open(chosen, chosen.StartsWith(pasted, StringComparison.OrdinalIgnoreCase)
+                    ? "Pasted picture"
+                    : System.IO.Path.GetFileName(chosen));
+                Action<string> problem = text => api.Dialogs.ShowMessage(text, Title);
+                ImageInput.AllowDrop(root, pasted, useDropped, problem);
+                ImageInput.AllowPaste(root, pasted, useDropped, problem);
+                ((Button)root.FindName("btnWeb")).Click += delegate { ImageInput.SearchWeb(game.Name, kind); };
 
                 ((Button)root.FindName("btnFile")).Click += delegate
                 {
@@ -952,6 +968,7 @@ namespace PlayniteToolkit
         /// <summary>Puts a new picture on a game, keeping a copy of the old one.</summary>
         private void Save(Game game, ImageKind kind, Pixels picture, string readyFile, string stamp)
         {
+            Util.Log("Saving " + kind + " for " + game.Name + (readyFile != null ? " from " + System.IO.Path.GetFileName(readyFile) : " (bordered)"));
             var current = api.Database.Games.Get(game.Id);
             if (current == null)
             {

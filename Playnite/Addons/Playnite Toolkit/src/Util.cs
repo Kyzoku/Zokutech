@@ -14,6 +14,62 @@ namespace PlayniteToolkit
 {
     internal static class Util
     {
+        // ------------------------------------------------------------ the Toolkit's own short log
+
+        private static readonly object logLock = new object();
+        private const int LogKeep = 400; // lines kept; the oldest go first
+
+        /// <summary>The Toolkit's own log file (set by the plugin): toolkit.log in its data folder.</summary>
+        public static string LogFile;
+
+        /// <summary>Adds a dated line to toolkit.log, which keeps only the last few hundred lines.</summary>
+        public static void Log(string text)
+        {
+            if (LogFile == null)
+            {
+                return;
+            }
+
+            try
+            {
+                lock (logLock)
+                {
+                    var line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + "  " +
+                               (text ?? string.Empty).Replace("\r", " ").Replace("\n", " ");
+                    File.AppendAllText(LogFile, line + Environment.NewLine, new UTF8Encoding(false));
+                    var info = new FileInfo(LogFile);
+                    if (info.Length > 120 * 1024)
+                    {
+                        // past the size limit: keep the newest lines only
+                        var lines = File.ReadAllLines(LogFile, Encoding.UTF8);
+                        File.WriteAllLines(LogFile, lines.Skip(Math.Max(0, lines.Length - LogKeep)), new UTF8Encoding(false));
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // the log must never be the thing that breaks
+            }
+        }
+
+        /// <summary>Removes download folders left in Windows' temp folder by an earlier session that ended suddenly.</summary>
+        public static void SweepTemp()
+        {
+            try
+            {
+                foreach (var dir in Directory.GetDirectories(Path.GetTempPath(), "PlayniteGameTransfer_*"))
+                {
+                    if (Directory.GetLastWriteTime(dir) < DateTime.Now.AddDays(-1))
+                    {
+                        DeleteDir(dir);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         public static void WriteText(string path, string text)
         {
             File.WriteAllText(path, text, new UTF8Encoding(false));

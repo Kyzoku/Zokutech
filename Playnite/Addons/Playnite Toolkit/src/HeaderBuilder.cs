@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -36,6 +37,8 @@ namespace PlayniteToolkit
         <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""4. READABILITY"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
         <Button x:Name=""btnAuto"" Content=""Auto Readability"" Padding=""10,3""/>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtRead"" TextWrapping=""Wrap"" Margin=""0,8,0,0""/>
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtTip"" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,12,0,0""
+                   Text=""Paste (Ctrl+V) or drop a picture here: one with see-through parts becomes the logo, any other the background. Dropping it on a column's buttons puts it there.""/>
     </StackPanel>
     <StackPanel x:Name=""pnlRight"" Width=""690"">
         <Border x:Name=""brdPreview"" Background=""#808080"" Width=""690"" Height=""322.5"">
@@ -276,6 +279,19 @@ namespace PlayniteToolkit
             }
 
             return Color.FromRgb((byte)((Slider)content.FindName("sldR")).Value, (byte)((Slider)content.FindName("sldG")).Value, (byte)((Slider)content.FindName("sldB")).Value);
+        }
+
+        /// <summary>True if a clear part of the picture is see-through, as with a logo cut out from its background.</summary>
+        private static bool HasSeeThrough(BitmapSource picture)
+        {
+            if (picture.Format.BitsPerPixel != 32 && picture.Format != PixelFormats.Bgra32 && picture.Format != PixelFormats.Pbgra32)
+            {
+                return false;
+            }
+
+            var small = Sample(picture, 96);
+            var clear = small.Alpha.Count(a => a < 0.5f);
+            return clear > small.Alpha.Length * 0.05;
         }
 
         /// <summary>The finished picture saved into "folder", or null if cancelled.</summary>
@@ -864,38 +880,52 @@ namespace PlayniteToolkit
                 draw();
             };
 
+            // puts a picture file in as the background or the logo
+            Action<string, bool> useFile = (path, isLogo) =>
+            {
+                try
+                {
+                    var picture = MediaBorders.Load(path);
+                    if (isLogo)
+                    {
+                        logo = picture;
+                        noLogo = false;
+                        logoCenter = new Point(Width / 2, Height / 2);
+                    }
+                    else
+                    {
+                        back = picture;
+                        backCenter = new Point(Width / 2, Height / 2);
+                    }
+
+                    draw();
+                }
+                catch (Exception ex)
+                {
+                    api.Dialogs.ShowErrorMessage("Couldn't use that picture.\n\n" + ex.Message, "Playnite Toolkit");
+                }
+            };
+
             // a button that gets a picture (the "choose" function gives its file) for the background or the logo
             Func<bool, string, Func<string>, Button> make = (isLogo, text, choose) =>
             {
                 var button = new Button { Content = text, Padding = new Thickness(10, 3, 10, 3) };
                 button.Click += delegate
                 {
+                    string path;
                     try
                     {
-                        var path = choose();
-                        if (path == null)
-                        {
-                            return;
-                        }
-
-                        var picture = MediaBorders.Load(path);
-                        if (isLogo)
-                        {
-                            logo = picture;
-                            noLogo = false;
-                            logoCenter = new Point(Width / 2, Height / 2);
-                        }
-                        else
-                        {
-                            back = picture;
-                            backCenter = new Point(Width / 2, Height / 2);
-                        }
-
-                        draw();
+                        path = choose();
                     }
                     catch (Exception ex)
                     {
-                        api.Dialogs.ShowErrorMessage("Couldn't use that picture.\n\n" + ex.Message, "Playnite Toolkit");
+                        api.Dialogs.ShowErrorMessage("Couldn't get that picture.\n\n" + ex.Message, "Playnite Toolkit");
+                        return;
+                    }
+
+                    if (path != null)
+                    {
+                        useFile(path, isLogo);
                     }
                 };
                 return button;
@@ -933,7 +963,9 @@ namespace PlayniteToolkit
 
                 var into = System.IO.Path.Combine(folder, kind.ToString());
                 Directory.CreateDirectory(into);
-                return ImagePicker.Pick(api, sources, site, game, kind, into);
+                // a background is judged by the finished picture's size (the header ends up 460 x 215); a logo isn't
+                var target = kind == ImageKind.Logo ? null : cover ? new[] { 600, 900 } : new[] { 460, 215 };
+                return ImagePicker.Pick(api, sources, site, game, kind, into, target);
             };
             Func<string> fromFile = () =>
             {
@@ -989,6 +1021,8 @@ namespace PlayniteToolkit
                 }
             }));
 
+            pair(backPanel, make(false, "File...", fromFile), setColor);
+
             wide(logoPanel, make(true, "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo)));
             wide(logoPanel, make(true, "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Logo)));
             wide(logoPanel, make(true, "Other Sources", () => fromSite(ImageSite.Others, ImageKind.Logo)));
@@ -1000,6 +1034,28 @@ namespace PlayniteToolkit
                 draw();
             };
             pair(logoPanel, make(true, "File...", fromFile), none);
+
+            // pasted or dropped pictures: on a column, they go there; elsewhere a picture with see-through parts is taken as the logo
+            var dropped = System.IO.Path.Combine(folder, "Pasted");
+            Action<string> problem = text => api.Dialogs.ShowMessage(text, "Playnite Toolkit");
+            ImageInput.AllowDrop(backPanel, dropped, path => useFile(path, false), problem);
+            ImageInput.AllowDrop(logoPanel, dropped, path => useFile(path, true), problem);
+            Action<string> guess = path =>
+            {
+                bool seeThrough;
+                try
+                {
+                    seeThrough = HasSeeThrough(MediaBorders.Load(path));
+                }
+                catch (Exception)
+                {
+                    seeThrough = false;
+                }
+
+                useFile(path, seeThrough);
+            };
+            ImageInput.AllowDrop(preview, dropped, guess, problem);
+            ImageInput.AllowPaste(content, dropped, guess, problem);
 
             string result = null;
             ok.Click += delegate
@@ -1019,6 +1075,7 @@ namespace PlayniteToolkit
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(target));
                 result = System.IO.Path.Combine(folder, cover ? "Built cover.png" : "Built header.png");
+                Util.Log("Built a " + (cover ? "cover" : "header") + " for " + game.Name);
                 using (var stream = File.Create(result))
                 {
                     encoder.Save(stream);
