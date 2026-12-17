@@ -18,6 +18,7 @@ namespace PlayniteToolkit
     ///  - keep the age region and platform status of software entries up to date from their release dates
     ///  - check Winget and GitHub for newer versions of software entries
     ///  - draw headers, covers and backgrounds for software entries
+    ///  - search window: open web searches for a game on your own list of sites
     ///  - upload the owned games list to GitHub for the SteamGifts userscript
     ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
     /// </summary>
@@ -41,6 +42,7 @@ namespace PlayniteToolkit
         private readonly AppUpdates updates;
         private readonly LaunchBoxUpdate launchBox;
         private readonly ToolkitCleanup cleanup;
+        private readonly SearchWindow search;
 
         private void OpenLog()
         {
@@ -87,6 +89,7 @@ namespace PlayniteToolkit
                 OpenToolkit();
             });
             artQueue = new ArtQueue(api, borders, updates);
+            search = new SearchWindow(api, GetPluginUserDataPath());
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -226,6 +229,12 @@ namespace PlayniteToolkit
             if (single)
             {
                 yield return Item(Title, "Set Image...", () => borders.SetImage(selected[0]));
+                yield return Item(Title, "Search Sites...", () =>
+                {
+                    search.Pending = selected[0];
+                    ToolkitWindow.lastPage = "Search";
+                    OpenToolkit();
+                });
             }
 
             if (anyGame)
@@ -300,6 +309,7 @@ namespace PlayniteToolkit
             const string steam = "Steam Guides";
             const string apps = "Apps";
             const string art = "Art";
+            const string searchPage = "Search";
             var tools = new[]
             {
                 new ToolEntry(transfer, "Import Game(s)...", "Adds games exported from another Playnite.", games.Import),
@@ -340,13 +350,14 @@ namespace PlayniteToolkit
             // Unpack ends with "now exit Playnite", so the window mustn't come back over it
             tools.First(t => t.Name == "Unpack Theme & Settings...").StayClosed = true;
 
-            var groups = new[] { ToolkitWindow.Home, "LIBRARY", art, apps, steam, edits, list, "MAINTENANCE", transfer, setup };
+            var groups = new[] { ToolkitWindow.Home, "LIBRARY", art, searchPage, apps, steam, edits, list, "MAINTENANCE", transfer, setup };
             ToolkitWindow.SizeFile = System.IO.Path.Combine(GetPluginUserDataPath(), "window-size.txt");
             ToolkitWindow.Show(PlayniteApi, groups, tools, () => HomePage(tools), Run,
                 new Dictionary<string, Func<Action<ToolEntry>, System.Windows.UIElement>>
                 {
                     { apps, updates.AppsView },
-                    { art, p => artQueue.ArtView(p, tools.First(t => t.Name == "Art Queue...")) }
+                    { art, p => artQueue.ArtView(p, tools.First(t => t.Name == "Art Queue...")) },
+                    { searchPage, p => search.Page() }
                 });
         }
 
