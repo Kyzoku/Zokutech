@@ -1,15 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Playnite.SDK;
 using Playnite.SDK.Models;
 
@@ -18,103 +22,182 @@ namespace PlayniteToolkit
     /// <summary>Makes a header or cover: a logo placed on a background.</summary>
     internal static class HeaderBuilder
     {
-        private const string Xaml = @"
-<DockPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-           xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"">
-    <StackPanel DockPanel.Dock=""Left"" Width=""230"" Margin=""0,0,16,0"">
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""1. BACKGROUND"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,0,0,6""/>
-        <StackPanel x:Name=""pnlBack""/>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""2. LOGO"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
-        <StackPanel x:Name=""pnlLogo""/>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""3. ADJUST"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Drag the logo or the background in the preview to move it."" TextWrapping=""Wrap"" Margin=""0,0,0,8""/>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Center Logo"" Margin=""0,0,0,4""/>
-        <UniformGrid Columns=""2"" Margin=""0,0,0,6"">
-            <Button x:Name=""btnCenterX"" Content=""Horizontal"" Padding=""6,3"" Margin=""0,0,3,0""/>
-            <Button x:Name=""btnCenterY"" Content=""Vertical"" Padding=""6,3"" Margin=""3,0,0,0""/>
+        private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        private const string Fg = @"Foreground=""{DynamicResource TextBrush}""";
+
+        private static string Head(string text, int top)
+        {
+            return "<TextBlock " + Fg + " Text=\"" + text + "\" FontSize=\"11\" FontWeight=\"Bold\" Margin=\"0," + top + ",0,6\"/>";
+        }
+
+        private static string SliderRow(string name, string label, double min, double max, double value)
+        {
+            return string.Format(Inv,
+                "<DockPanel Margin=\"0,3,0,3\"><TextBlock {0} Text=\"{2}\" Width=\"100\" VerticalAlignment=\"Center\"/>" +
+                "<TextBlock {0} x:Name=\"txt{1}\" Width=\"42\" DockPanel.Dock=\"Right\" TextAlignment=\"Right\" VerticalAlignment=\"Center\"/>" +
+                "<Slider x:Name=\"sld{1}\" Minimum=\"{3}\" Maximum=\"{4}\" Value=\"{5}\" VerticalAlignment=\"Center\"/></DockPanel>",
+                Fg, name, label, min, max, value);
+        }
+
+        private static string ColorRow(string name, string label, bool auto)
+        {
+            return "<DockPanel Margin=\"0,3,0,3\" LastChildFill=\"False\"><TextBlock " + Fg + " Text=\"" + label + "\" Width=\"100\" VerticalAlignment=\"Center\"/>" +
+                   "<Border x:Name=\"sw" + name + "\" Width=\"30\" Height=\"18\" BorderBrush=\"#90FFFFFF\" BorderThickness=\"1\" CornerRadius=\"3\" VerticalAlignment=\"Center\"/>" +
+                   "<Button x:Name=\"btn" + name + "\" Content=\"Color...\" Padding=\"10,3\" Margin=\"8,0,0,0\"/>" +
+                   (auto ? "<Button x:Name=\"btn" + name + "Auto\" Content=\"Auto Color\" Padding=\"10,3\" Margin=\"6,0,0,0\"/>" : string.Empty) +
+                   "</DockPanel>";
+        }
+
+        private static string ComboRow(string name, string label, params string[] items)
+        {
+            return "<DockPanel Margin=\"0,3,0,3\"><TextBlock " + Fg + " Text=\"" + label + "\" Width=\"100\" VerticalAlignment=\"Center\"/>" +
+                   "<ComboBox x:Name=\"cmb" + name + "\" SelectedIndex=\"0\">" + string.Concat(items.Select(i => "<ComboBoxItem Content=\"" + i + "\"/>")) + "</ComboBox></DockPanel>";
+        }
+
+        private const string Line = "<Border Height=\"1\" Background=\"#40FFFFFF\" Margin=\"0,10,0,8\"/>";
+
+        private static string MainXaml()
+        {
+            return @"
+<Grid xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+      xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"">
+    <Grid.ColumnDefinitions>
+        <ColumnDefinition Width=""215""/>
+        <ColumnDefinition Width=""*""/>
+        <ColumnDefinition Width=""330""/>
+    </Grid.ColumnDefinitions>
+    <ScrollViewer VerticalScrollBarVisibility=""Auto"" Margin=""0,0,16,0"">
+        <StackPanel>
+            " + Head("1. BACKGROUND", 0) + @"
+            <StackPanel x:Name=""pnlBack""/>
+            " + Head("2. LOGO", 8) + @"
+            <StackPanel x:Name=""pnlLogo""/>
+            " + Line + Head("PRESETS", 0) + @"
+            <ComboBox x:Name=""cmbPreset"" Margin=""0,0,0,6""/>
+            <UniformGrid Columns=""2"" Margin=""0,0,0,6"">
+                <Button x:Name=""btnSavePreset"" Content=""Save Preset..."" Padding=""6,3"" Margin=""0,0,3,0""/>
+                <Button x:Name=""btnDeletePreset"" Content=""Delete"" Padding=""6,3"" Margin=""3,0,0,0""/>
+            </UniformGrid>
+            <Button x:Name=""btnLast"" Content=""Use Last Settings"" Padding=""10,3""/>
+            <TextBlock " + Fg + @" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,12,0,0""
+                       Text=""Paste (Ctrl+V) or drop a picture here: one with see-through parts becomes the logo, any other the background. Dropping it on a column's buttons puts it there.""/>
+        </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Column=""1"" x:Name=""grdCenter"">
+        <Grid.RowDefinitions>
+            <RowDefinition Height=""*""/>
+            <RowDefinition Height=""Auto""/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width=""*""/>
+            <ColumnDefinition Width=""Auto""/>
+        </Grid.ColumnDefinitions>
+        <Grid x:Name=""grdHost"" MinWidth=""200"" MinHeight=""150"">
+            <Border x:Name=""brdPreview"" Background=""#808080"" HorizontalAlignment=""Center"" VerticalAlignment=""Top"">
+                <Grid>
+                    <Canvas x:Name=""cnv"" ClipToBounds=""True""/>
+                    <Canvas x:Name=""cnvGuide"" IsHitTestVisible=""False""/>
+                </Grid>
+            </Border>
+        </Grid>
+        <StackPanel x:Name=""pnlUnder"" Grid.Row=""1"">
+            <TextBlock " + Fg + @" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,6,0,0"" TextAlignment=""Center""
+                       Text=""Dashed line = edge buffer (a guide only, never saved). Drag the logo or the background to move it.""/>
+            <Border CornerRadius=""6"" Background=""#30000000"" Padding=""12"" Margin=""0,10,0,0"">
+                <StackPanel>
+                    <TextBlock " + Fg + @" Text=""REAL SIZE (as Playnite shows it)"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,0,0,8""/>
+                    <StackPanel Orientation=""Horizontal"">
+                        <Border x:Name=""brdReal"" BorderBrush=""Black""/>
+                        <TextBlock " + Fg + @" x:Name=""txtReal"" VerticalAlignment=""Center"" Margin=""16,0,0,0"" TextWrapping=""Wrap"" Width=""150""/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Grid>
+    <DockPanel Grid.Column=""2"" Margin=""16,0,0,0"">
+        <UniformGrid DockPanel.Dock=""Top"" Columns=""3"" Margin=""0,0,0,10"">
+            <Button x:Name=""btnTabLogo"" Content=""Logo"" Padding=""6,4"" Margin=""0,0,2,0""/>
+            <Button x:Name=""btnTabBack"" Content=""Background"" Padding=""6,4"" Margin=""2,0,2,0""/>
+            <Button x:Name=""btnTabRead"" Content=""Readability"" Padding=""6,4"" Margin=""2,0,0,0""/>
         </UniformGrid>
-        <Button x:Name=""btnReset"" Content=""Reset Sizes"" Padding=""10,3""/>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""4. READABILITY"" FontSize=""11"" FontWeight=""Bold"" Margin=""0,12,0,6""/>
-        <Button x:Name=""btnAuto"" Content=""Auto Readability"" Padding=""10,3""/>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtRead"" TextWrapping=""Wrap"" Margin=""0,8,0,0""/>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtTip"" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,12,0,0""
-                   Text=""Paste (Ctrl+V) or drop a picture here: one with see-through parts becomes the logo, any other the background. Dropping it on a column's buttons puts it there.""/>
-    </StackPanel>
-    <StackPanel x:Name=""pnlRight"" Width=""690"">
-        <Border x:Name=""brdPreview"" Background=""#808080"" Width=""690"" Height=""322.5"">
-            <Canvas x:Name=""cnv"" Width=""690"" Height=""322.5"" ClipToBounds=""True""/>
-        </Border>
-        <DockPanel Margin=""0,10,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo size"" Width=""140""/>
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtLogo"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
-            <Slider x:Name=""sldLogo"" Minimum=""0.1"" Maximum=""1.5"" Value=""0.6""/>
-        </DockPanel>
-        <DockPanel Margin=""0,4,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Background zoom"" Width=""140""/>
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtZoom"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
-            <Slider x:Name=""sldZoom"" Minimum=""0.2"" Maximum=""3"" Value=""1""/>
-        </DockPanel>
-        <DockPanel Margin=""0,4,0,0"" LastChildFill=""False"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Empty space"" Width=""140"" VerticalAlignment=""Center""/>
-            <ComboBox x:Name=""cmbFill"" Width=""130"" SelectedIndex=""0"">
-                <ComboBoxItem Content=""Color""/>
-                <ComboBoxItem Content=""Blur""/>
-                <ComboBoxItem Content=""Mirror""/>
-            </ComboBox>
-            <Button x:Name=""btnFill"" Content=""Fill Color..."" Padding=""10,3"" Margin=""8,0,0,0""/>
-            <Button x:Name=""btnFillAuto"" Content=""Auto Color"" Padding=""10,3"" Margin=""6,0,0,0""/>
-        </DockPanel>
-        <DockPanel Margin=""0,4,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Fade edges"" Width=""140""/>
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFade"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
-            <Slider x:Name=""sldFade"" Minimum=""0"" Maximum=""1"" Value=""0""/>
-        </DockPanel>
-        <DockPanel Margin=""0,4,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Fill blur"" Width=""140""/>
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtBlur"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
-            <Slider x:Name=""sldBlur"" Minimum=""0"" Maximum=""1"" Value=""0.4""/>
-        </DockPanel>
-        <DockPanel Margin=""0,4,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Darken behind logo"" Width=""140""/>
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtDark"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
-            <Slider x:Name=""sldDark"" Minimum=""0"" Maximum=""0.8"" Value=""0""/>
-        </DockPanel>
-        <DockPanel Margin=""0,4,0,0"" LastChildFill=""False"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Darken shape"" Width=""140"" VerticalAlignment=""Center""/>
-            <ComboBox x:Name=""cmbDark"" Width=""130"" SelectedIndex=""0"">
-                <ComboBoxItem Content=""Oval""/>
-                <ComboBoxItem Content=""Logo Shape""/>
-            </ComboBox>
-            <Button x:Name=""btnDarkColor"" Content=""Color..."" Padding=""10,3"" Margin=""8,0,0,0""/>
-            <Button x:Name=""btnDarkAuto"" Content=""Auto Color"" Padding=""10,3"" Margin=""6,0,0,0""/>
-        </DockPanel>
-        <DockPanel Margin=""0,4,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Darken size"" Width=""140""/>
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtDarkSize"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
-            <Slider x:Name=""sldDarkSize"" Minimum=""0"" Maximum=""1"" Value=""0.3""/>
-        </DockPanel>
-        <DockPanel Margin=""0,4,0,0"" LastChildFill=""False"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Logo edge"" Width=""140"" VerticalAlignment=""Center""/>
-            <ComboBox x:Name=""cmbEdge"" Width=""130"" SelectedIndex=""0"">
-                <ComboBoxItem Content=""None""/>
-                <ComboBoxItem Content=""Shadow""/>
-                <ComboBoxItem Content=""Outline""/>
-                <ComboBoxItem Content=""Glow""/>
-            </ComboBox>
-            <Button x:Name=""btnEdgeColor"" Content=""Color..."" Padding=""10,3"" Margin=""8,0,0,0""/>
-            <Button x:Name=""btnEdgeAuto"" Content=""Auto Color"" Padding=""10,3"" Margin=""6,0,0,0""/>
-        </DockPanel>
-        <DockPanel Margin=""0,4,0,0"">
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Edge strength"" Width=""140""/>
-            <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtEdge"" Width=""45"" DockPanel.Dock=""Right"" TextAlignment=""Right""/>
-            <Slider x:Name=""sldEdge"" Minimum=""0.1"" Maximum=""1"" Value=""0.6""/>
-        </DockPanel>
-        <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
+        <StackPanel DockPanel.Dock=""Bottom"" Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
             <Button x:Name=""btnOk"" Content=""Use This Header"" Padding=""15,5"" Margin=""0,0,10,0"" IsEnabled=""False""/>
             <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
         </StackPanel>
+        <ScrollViewer VerticalScrollBarVisibility=""Auto"">
+            <Grid Margin=""0,0,6,0"">
+                <StackPanel x:Name=""tabLogo"">
+                    " + Head("PLACEMENT", 0) + @"
+                    <DockPanel>
+                        <UniformGrid x:Name=""pnlPlace"" Rows=""3"" Columns=""3"" Width=""114"" Height=""84"" VerticalAlignment=""Top""/>
+                        <StackPanel Margin=""12,0,0,0"">
+                            <Button x:Name=""btnSteamSpot"" Content=""Use Steam's Spot"" Padding=""8,3""/>
+                            <TextBlock " + Fg + @" x:Name=""txtSteam"" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,6,0,0""/>
+                        </StackPanel>
+                    </DockPanel>
+                    " + SliderRow("Buffer", "Edge Buffer", 0, 0.15, 0.04) + SliderRow("Logo", "Logo Size", 0.1, 1.5, 0.6) + @"
+                    <CheckBox x:Name=""chkTrim"" Content=""Trim Empty Edges"" IsChecked=""True"" Margin=""0,4,0,0""/>
+                    " + Line + Head("LOGO COLOR", 0) + @"
+                    <UniformGrid Columns=""3"">
+                        <Button x:Name=""btnColor0"" Content=""Original"" Padding=""4,3"" Margin=""0,0,2,0""/>
+                        <Button x:Name=""btnColor1"" Content=""All White"" Padding=""4,3"" Margin=""2,0,2,0""/>
+                        <Button x:Name=""btnColor2"" Content=""All Black"" Padding=""4,3"" Margin=""2,0,0,0""/>
+                    </UniformGrid>
+                    " + Line + Head("STICKER", 0) + @"
+                    <CheckBox x:Name=""chkSticker"" Content=""Sticker Effect"" Margin=""0,0,0,4""/>
+                    " + SliderRow("Sticker", "Thickness", 1, 30, 8) + ColorRow("StickerColor", "Sticker Color", false) +
+                   Line + Head("EDGE", 0) + ComboRow("Edge", "Logo Edge", "None", "Shadow", "Outline", "Glow") +
+                   SliderRow("Edge", "Edge Strength", 0.1, 1, 0.6) + ColorRow("EdgeColor", "Edge Color", true) + @"
+                </StackPanel>
+                <StackPanel x:Name=""tabBack"" Visibility=""Collapsed"">
+                    " + SliderRow("Zoom", "Zoom", 0.2, 3, 1) + @"
+                    <Button x:Name=""btnReset"" Content=""Reset Position and Zoom"" Padding=""10,3"" Margin=""0,4,0,0""/>
+                    " + Line + Head("FILL COLOR", 0) + ColorRow("Fill", "Fill Color", true) + @"
+                    <TextBlock " + Fg + @" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,4,0,0""
+                               Text=""Shows where the background doesn't reach, and is the color the fades blend into. Auto Color takes it from the faded edges.""/>
+                    " + Line + Head("FADES", 0) + SliderRow("Side", "Side Fade", 0, 1, 0) + SliderRow("Vignette", "Vignette", 0, 1, 0) +
+                   SliderRow("Top", "Top Fade", 0, 1, 0) + SliderRow("Bottom", "Bottom Fade", 0, 1, 0) + @"
+                </StackPanel>
+                <StackPanel x:Name=""tabRead"" Visibility=""Collapsed"">
+                    <Button x:Name=""btnAuto"" Content=""Auto Readability"" Padding=""10,3""/>
+                    <TextBlock " + Fg + @" x:Name=""txtRead"" TextWrapping=""Wrap"" Margin=""0,8,0,4""/>
+                    " + Line + SliderRow("Dark", "Darken Behind", 0, 0.8, 0) + ComboRow("Dark", "Darken Shape", "Oval", "Logo Shape").Replace("x:Name=\"cmbDark\" SelectedIndex=\"0\"", "x:Name=\"cmbDark\" SelectedIndex=\"1\"") +
+                   SliderRow("DarkSize", "Darken Size", 0, 1, 0.3) + ColorRow("DarkColor", "Darken Color", true) + @"
+                    <TextBlock " + Fg + @" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,10,0,0""
+                               Text=""Auto Readability tries an edge first and only darkens a little if that isn't enough.""/>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </DockPanel>
+</Grid>";
+        }
+
+        private static string TextXaml()
+        {
+            return @"
+<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""440"">
+    <TextBlock " + Fg + @" Text=""Text (Enter starts a new line)""/>
+    <TextBox x:Name=""txtText"" AcceptsReturn=""True"" Height=""60"" TextWrapping=""Wrap"" VerticalScrollBarVisibility=""Auto"" Margin=""0,4,0,8""/>
+    <DockPanel Margin=""0,3,0,3""><TextBlock " + Fg + @" Text=""Font"" Width=""100"" VerticalAlignment=""Center""/><ComboBox x:Name=""cmbFont"" IsEditable=""True"" IsTextSearchEnabled=""True""/></DockPanel>
+    <DockPanel Margin=""0,3,0,3""><TextBlock " + Fg + @" Text=""Style"" Width=""100"" VerticalAlignment=""Center""/><ComboBox x:Name=""cmbStyle""/></DockPanel>
+    " + SliderRow("Spacing", "Line Spacing", 0.6, 1.6, 1) + ColorRow("TextColor", "Text Color", false) + ColorRow("OutlineColor", "Outline Color", false) +
+           SliderRow("Outline", "Outline Width", 0, 30, 8) + @"
+    <UniformGrid Columns=""3"" Margin=""0,6,0,0"">
+        <Button x:Name=""btnAlign0"" Content=""Left"" Padding=""4,3"" Margin=""0,0,2,0""/>
+        <Button x:Name=""btnAlign1"" Content=""Center"" Padding=""4,3"" Margin=""2,0,2,0""/>
+        <Button x:Name=""btnAlign2"" Content=""Right"" Padding=""4,3"" Margin=""2,0,0,0""/>
+    </UniformGrid>
+    <Border Height=""170"" Background=""#4A5F75"" CornerRadius=""6"" Margin=""0,10,0,0"" Padding=""10"">
+        <Image x:Name=""imgText"" Stretch=""Uniform""/>
+    </Border>
+    <TextBlock " + Fg + @" Text=""Lists the fonts installed in Windows. Nothing is copied into the Toolkit."" Opacity=""0.7"" FontSize=""12"" Margin=""0,6,0,0""/>
+    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,14,0,0"">
+        <Button x:Name=""btnOk"" Content=""Use This Logo"" Padding=""15,5"" Margin=""0,0,10,0""/>
+        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
     </StackPanel>
-</DockPanel>";
+</StackPanel>";
+        }
 
         /// <summary>A picture shrunk to a small grid of brightness and see-through values, for measuring contrast.</summary>
         private class Samples
@@ -137,12 +220,118 @@ namespace PlayniteToolkit
         /// <summary>Everything drawn for one header: used for the preview and again, full size, for the saved picture.</summary>
         private class Scene
         {
-            public Image Fill;
-            public Border Holder; // fades the background left and right; the picture inside fades top and bottom
+            public Rectangle Fill;
             public Image Back;
+            public Rectangle[] Fades; // left, right, top, bottom
+            public Rectangle Vignette;
             public Rectangle Patch;
             public Image[] Halo; // copies of the logo that cast the "Logo Shape" shadow
-            public Image[] Logo;
+            public Image[] Edge; // copies under the logo that carry the shadow, outline or glow
+            public Image Logo; // one clean logo on top
+        }
+
+        /// <summary>Plain BGRA pixels (not premultiplied).</summary>
+        private class Px
+        {
+            public int W;
+            public int H;
+            public byte[] D;
+        }
+
+        /// <summary>Builder settings kept in builder-settings.json: presets, last settings, window size, text logo.</summary>
+        private class Store
+        {
+            private readonly string file;
+            public Dictionary<string, Dictionary<string, string>> Data;
+
+            public Store(string folder)
+            {
+                file = System.IO.Path.Combine(folder, "builder-settings.json");
+                try
+                {
+                    if (File.Exists(file))
+                    {
+                        Data = JsonConvert.DeserializeObject<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(file));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Util.Log("Builder settings unreadable, starting fresh: " + ex.Message);
+                }
+
+                if (Data == null)
+                {
+                    Data = new Dictionary<string, Dictionary<string, string>>();
+                }
+            }
+
+            public Dictionary<string, string> Get(string key)
+            {
+                Dictionary<string, string> value;
+                return Data.TryGetValue(key, out value) ? value : null;
+            }
+
+            public void Set(string key, Dictionary<string, string> value)
+            {
+                if (value == null)
+                {
+                    Data.Remove(key);
+                }
+                else
+                {
+                    Data[key] = value;
+                }
+
+                try
+                {
+                    File.WriteAllText(file, JsonConvert.SerializeObject(Data, Formatting.Indented));
+                }
+                catch (Exception ex)
+                {
+                    Util.Log("Couldn't save builder settings: " + ex.Message);
+                }
+            }
+        }
+
+        private static string Hex(Color c)
+        {
+            return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2");
+        }
+
+        private static string Hex(Color? c)
+        {
+            return c == null ? string.Empty : Hex(c.Value);
+        }
+
+        private static Color? ParseHex(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return null;
+            }
+
+            try
+            {
+                var parsed = ColorConverter.ConvertFromString(text);
+                return parsed is Color ? (Color?)(Color)parsed : null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static double Num(Dictionary<string, string> d, string key, double fallback)
+        {
+            string text;
+            double value;
+            return d != null && d.TryGetValue(key, out text) && double.TryParse(text, NumberStyles.Float, Inv, out value) ? value : fallback;
+        }
+
+        private static string Str(Dictionary<string, string> d, string key)
+        {
+            string text;
+            return d != null && d.TryGetValue(key, out text) ? text : null;
         }
 
         private static float[] linear;
@@ -162,6 +351,11 @@ namespace PlayniteToolkit
             }
 
             return linear[value];
+        }
+
+        private static double Light(Color c)
+        {
+            return 0.0722 * Lin(c.B) + 0.7152 * Lin(c.G) + 0.2126 * Lin(c.R);
         }
 
         private static Samples Sample(BitmapSource source, int longest)
@@ -187,6 +381,431 @@ namespace PlayniteToolkit
             }
 
             return result;
+        }
+
+        private static Px ToPx(BitmapSource source, int longest)
+        {
+            BitmapSource scaled = source;
+            var factor = longest / (double)Math.Max(source.PixelWidth, source.PixelHeight);
+            if (factor < 1)
+            {
+                scaled = new TransformedBitmap(source, new ScaleTransform(factor, factor));
+            }
+
+            var bgra = new FormatConvertedBitmap(scaled, PixelFormats.Bgra32, null, 0);
+            var result = new Px { W = bgra.PixelWidth, H = bgra.PixelHeight };
+            result.D = new byte[result.W * result.H * 4];
+            bgra.CopyPixels(result.D, result.W * 4, 0);
+            return result;
+        }
+
+        private static BitmapSource ToBitmap(Px p)
+        {
+            var bitmap = BitmapSource.Create(p.W, p.H, 96, 96, PixelFormats.Bgra32, null, p.D, p.W * 4);
+            bitmap.Freeze();
+            return bitmap;
+        }
+
+        /// <summary>Cuts away see-through rows and columns around the logo, so its size and placement go by what shows.</summary>
+        private static Px Trim(Px p)
+        {
+            int x0 = p.W, y0 = p.H, x1 = -1, y1 = -1;
+            for (var y = 0; y < p.H; y++)
+            {
+                for (var x = 0; x < p.W; x++)
+                {
+                    if (p.D[(y * p.W + x) * 4 + 3] > 8)
+                    {
+                        x0 = Math.Min(x0, x);
+                        x1 = Math.Max(x1, x);
+                        y0 = Math.Min(y0, y);
+                        y1 = Math.Max(y1, y);
+                    }
+                }
+            }
+
+            if (x1 < 0 || (x0 == 0 && y0 == 0 && x1 == p.W - 1 && y1 == p.H - 1))
+            {
+                return p;
+            }
+
+            var result = new Px { W = x1 - x0 + 1, H = y1 - y0 + 1 };
+            result.D = new byte[result.W * result.H * 4];
+            for (var row = 0; row < result.H; row++)
+            {
+                Buffer.BlockCopy(p.D, ((row + y0) * p.W + x0) * 4, result.D, row * result.W * 4, result.W * 4);
+            }
+
+            return result;
+        }
+
+        /// <summary>0 keeps the colors, 1 makes every pixel white, 2 black; see-through stays as it was.</summary>
+        private static Px Recolor(Px p, int mode)
+        {
+            if (mode == 0)
+            {
+                return p;
+            }
+
+            var result = new Px { W = p.W, H = p.H, D = (byte[])p.D.Clone() };
+            var value = mode == 1 ? (byte)255 : (byte)0;
+            for (var i = 0; i < result.D.Length; i += 4)
+            {
+                result.D[i] = value;
+                result.D[i + 1] = value;
+                result.D[i + 2] = value;
+            }
+
+            return result;
+        }
+
+        private static void Nearer(float[] d, int[] sx, int[] sy, int i, int j, int x, int y)
+        {
+            if (sx[j] < 0)
+            {
+                return;
+            }
+
+            var dx = x - sx[j];
+            var dy = y - sy[j];
+            var dd = (float)Math.Sqrt(dx * dx + dy * dy);
+            if (dd < d[i])
+            {
+                d[i] = dd;
+                sx[i] = sx[j];
+                sy[i] = sy[j];
+            }
+        }
+
+        /// <summary>For the logo with "pad" empty pixels added on every side: how far each pixel is from the logo's solid part.</summary>
+        private static float[] Distances(Px p, int pad)
+        {
+            var w = p.W + 2 * pad;
+            var h = p.H + 2 * pad;
+            var d = new float[w * h];
+            var sx = new int[w * h];
+            var sy = new int[w * h];
+            for (var i = 0; i < d.Length; i++)
+            {
+                d[i] = float.MaxValue;
+                sx[i] = -1;
+            }
+
+            for (var y = 0; y < p.H; y++)
+            {
+                for (var x = 0; x < p.W; x++)
+                {
+                    if (p.D[(y * p.W + x) * 4 + 3] >= 128)
+                    {
+                        var at = (y + pad) * w + x + pad;
+                        d[at] = 0;
+                        sx[at] = x + pad;
+                        sy[at] = y + pad;
+                    }
+                }
+            }
+
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    var i = y * w + x;
+                    if (x > 0)
+                    {
+                        Nearer(d, sx, sy, i, i - 1, x, y);
+                    }
+
+                    if (y > 0)
+                    {
+                        Nearer(d, sx, sy, i, i - w, x, y);
+                        if (x > 0)
+                        {
+                            Nearer(d, sx, sy, i, i - w - 1, x, y);
+                        }
+
+                        if (x < w - 1)
+                        {
+                            Nearer(d, sx, sy, i, i - w + 1, x, y);
+                        }
+                    }
+                }
+            }
+
+            for (var y = h - 1; y >= 0; y--)
+            {
+                for (var x = w - 1; x >= 0; x--)
+                {
+                    var i = y * w + x;
+                    if (x < w - 1)
+                    {
+                        Nearer(d, sx, sy, i, i + 1, x, y);
+                    }
+
+                    if (y < h - 1)
+                    {
+                        Nearer(d, sx, sy, i, i + w, x, y);
+                        if (x < w - 1)
+                        {
+                            Nearer(d, sx, sy, i, i + w + 1, x, y);
+                        }
+
+                        if (x > 0)
+                        {
+                            Nearer(d, sx, sy, i, i + w - 1, x, y);
+                        }
+                    }
+                }
+            }
+
+            return d;
+        }
+
+        /// <summary>The logo on a solid backing "thickness" pixels wider all round, like a die-cut sticker.</summary>
+        private static BitmapSource Sticker(Px p, float[] dist, int distPad, int pad, double thickness, Color color)
+        {
+            var w = p.W + 2 * pad;
+            var h = p.H + 2 * pad;
+            var dw = p.W + 2 * distPad;
+            var off = distPad - pad;
+            var data = new byte[w * h * 4];
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    var sa = Math.Max(0, Math.Min(1, thickness + 0.5 - dist[(y + off) * dw + x + off]));
+                    var lx = x - pad;
+                    var ly = y - pad;
+                    double la = 0, lb = 0, lg = 0, lr = 0;
+                    if (lx >= 0 && ly >= 0 && lx < p.W && ly < p.H)
+                    {
+                        var src = (ly * p.W + lx) * 4;
+                        lb = p.D[src];
+                        lg = p.D[src + 1];
+                        lr = p.D[src + 2];
+                        la = p.D[src + 3] / 255.0;
+                    }
+
+                    var a = la + sa * (1 - la);
+                    if (a <= 0.001)
+                    {
+                        continue;
+                    }
+
+                    var o = (y * w + x) * 4;
+                    var under = sa * (1 - la);
+                    data[o] = (byte)Math.Round((lb * la + color.B * under) / a);
+                    data[o + 1] = (byte)Math.Round((lg * la + color.G * under) / a);
+                    data[o + 2] = (byte)Math.Round((lr * la + color.R * under) / a);
+                    data[o + 3] = (byte)Math.Round(a * 255);
+                }
+            }
+
+            return ToBitmap(new Px { W = w, H = h, D = data });
+        }
+
+        /// <summary>Text drawn in a font with an outline, as a logo picture with see-through around it; null if there is no text.</summary>
+        private static BitmapSource RenderText(string text, Typeface face, double spacing, Color fill, Color outline, double outlineWidth, TextAlignment align)
+        {
+            if (string.IsNullOrWhiteSpace(text) || face == null)
+            {
+                return null;
+            }
+
+            const double Size = 200;
+#pragma warning disable 618
+            var formatted = new FormattedText(text.Trim(), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, Size, Brushes.White);
+#pragma warning restore 618
+            formatted.LineHeight = Math.Max(1, face.FontFamily.LineSpacing * Size * spacing);
+            formatted.MaxTextWidth = Math.Max(1, formatted.WidthIncludingTrailingWhitespace) + 1;
+            formatted.TextAlignment = align;
+            var geometry = formatted.BuildGeometry(new Point(0, 0));
+            if (geometry == null || geometry.IsEmpty())
+            {
+                return null;
+            }
+
+            Pen pen = null;
+            if (outlineWidth > 0.01)
+            {
+                pen = new Pen(new SolidColorBrush(outline), outlineWidth * 2) { LineJoin = PenLineJoin.Round };
+            }
+
+            var bounds = pen == null ? geometry.Bounds : geometry.GetRenderBounds(pen);
+            bounds.Inflate(2, 2);
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.PushTransform(new TranslateTransform(-bounds.X, -bounds.Y));
+                if (pen != null)
+                {
+                    dc.DrawGeometry(null, pen, geometry);
+                }
+
+                dc.DrawGeometry(new SolidColorBrush(fill), null, geometry);
+                dc.Pop();
+            }
+
+            var target = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width), (int)Math.Ceiling(bounds.Height), 96, 96, PixelFormats.Pbgra32);
+            target.Render(visual);
+            target.Freeze();
+            return target;
+        }
+
+        private static string FaceName(FamilyTypeface face)
+        {
+            var name = face.Weight.ToString();
+            if (face.Style != FontStyles.Normal)
+            {
+                name += " " + face.Style;
+            }
+
+            if (face.Stretch != FontStretches.Normal)
+            {
+                name += " " + face.Stretch;
+            }
+
+            return name;
+        }
+
+        /// <summary>Asks for text, font and colors and draws a text logo; null if cancelled.</summary>
+        private static BitmapSource TextLogo(IPlayniteAPI api, Game game, Store store)
+        {
+            var saved = store.Get("text");
+            var fillColor = ParseHex(Str(saved, "fill")) ?? Colors.White;
+            var lineColor = ParseHex(Str(saved, "outline")) ?? Colors.Black;
+            var align = (TextAlignment)(int)Num(saved, "align", (int)TextAlignment.Center);
+            BitmapSource made = null;
+            string chosenFont = null;
+            string chosenStyle = null;
+            var content = Util.ShowXamlDialog(api, "Text Logo", TextXaml(), root =>
+            {
+                var box = (TextBox)root.FindName("txtText");
+                var fonts = (ComboBox)root.FindName("cmbFont");
+                var styles = (ComboBox)root.FindName("cmbStyle");
+                var spacing = (Slider)root.FindName("sldSpacing");
+                var width = (Slider)root.FindName("sldOutline");
+                var image = (Image)root.FindName("imgText");
+                var faces = new List<Typeface>();
+                var aligns = new[] { (Button)root.FindName("btnAlign0"), (Button)root.FindName("btnAlign1"), (Button)root.FindName("btnAlign2") };
+                var alignValues = new[] { TextAlignment.Left, TextAlignment.Center, TextAlignment.Right };
+                box.Text = game.Name;
+                spacing.Value = Num(saved, "spacing", 1);
+                width.Value = Num(saved, "width", 8);
+                var names = Fonts.SystemFontFamilies.Select(f => f.Source).Distinct().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+                fonts.ItemsSource = names;
+                Action render = () =>
+                {
+                    ((TextBlock)root.FindName("txtSpacing")).Text = Math.Round(spacing.Value * 100) + "%";
+                    ((TextBlock)root.FindName("txtOutline")).Text = Math.Round(width.Value).ToString(Inv);
+                    ((Border)root.FindName("swTextColor")).Background = new SolidColorBrush(fillColor);
+                    ((Border)root.FindName("swOutlineColor")).Background = new SolidColorBrush(lineColor);
+                    for (var i = 0; i < 3; i++)
+                    {
+                        aligns[i].Tag = alignValues[i] == align ? Look.Selected : null;
+                    }
+
+                    var face = styles.SelectedIndex >= 0 && styles.SelectedIndex < faces.Count ? faces[styles.SelectedIndex] : null;
+                    try
+                    {
+                        made = RenderText(box.Text, face, spacing.Value, fillColor, lineColor, width.Value, align);
+                    }
+                    catch (Exception ex)
+                    {
+                        made = null;
+                        Util.Log("Text logo couldn't be drawn: " + ex.Message);
+                    }
+
+                    image.Source = made;
+                    chosenFont = fonts.SelectedItem as string;
+                    chosenStyle = styles.SelectedItem as string;
+                };
+                fonts.SelectionChanged += delegate
+                {
+                    var name = fonts.SelectedItem as string;
+                    faces.Clear();
+                    var labels = new List<string>();
+                    if (name != null)
+                    {
+                        var family = new FontFamily(name);
+                        foreach (var ft in family.FamilyTypefaces.OrderBy(t => t.Style != FontStyles.Normal).ThenBy(t => t.Weight.ToOpenTypeWeight()))
+                        {
+                            var label = FaceName(ft);
+                            if (!labels.Contains(label))
+                            {
+                                labels.Add(label);
+                                faces.Add(new Typeface(family, ft.Style, ft.Weight, ft.Stretch));
+                            }
+                        }
+
+                        if (labels.Count == 0)
+                        {
+                            labels.Add("Normal");
+                            faces.Add(new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal));
+                        }
+                    }
+
+                    var keep = chosenStyle ?? Str(saved, "style") ?? "Bold";
+                    styles.ItemsSource = labels;
+                    styles.SelectedIndex = labels.Contains(keep) ? labels.IndexOf(keep) : (labels.Contains("Bold") ? labels.IndexOf("Bold") : 0);
+                    render();
+                };
+                styles.SelectionChanged += delegate { render(); };
+                box.TextChanged += delegate { render(); };
+                spacing.ValueChanged += delegate { render(); };
+                width.ValueChanged += delegate { render(); };
+                for (var i = 0; i < 3; i++)
+                {
+                    var value = alignValues[i];
+                    aligns[i].Click += delegate
+                    {
+                        align = value;
+                        render();
+                    };
+                }
+
+                ((Button)root.FindName("btnTextColor")).Click += delegate
+                {
+                    var picked = ColorDialog(api, fillColor);
+                    if (picked != null)
+                    {
+                        fillColor = picked.Value;
+                        render();
+                    }
+                };
+                ((Button)root.FindName("btnOutlineColor")).Click += delegate
+                {
+                    var picked = ColorDialog(api, lineColor);
+                    if (picked != null)
+                    {
+                        lineColor = picked.Value;
+                        render();
+                    }
+                };
+                var start = Str(saved, "font");
+                if (start == null || !names.Contains(start))
+                {
+                    start = names.Contains("Arial Black") ? "Arial Black" : names.Contains("Arial") ? "Arial" : names.FirstOrDefault();
+                }
+
+                fonts.SelectedItem = start;
+                render();
+            });
+            if (content == null || made == null)
+            {
+                return null;
+            }
+
+            store.Set("text", new Dictionary<string, string>
+            {
+                { "font", chosenFont ?? string.Empty },
+                { "style", chosenStyle ?? string.Empty },
+                { "spacing", ((Slider)content.FindName("sldSpacing")).Value.ToString(Inv) },
+                { "width", ((Slider)content.FindName("sldOutline")).Value.ToString(Inv) },
+                { "fill", Hex(fillColor) },
+                { "outline", Hex(lineColor) },
+                { "align", ((int)align).ToString(Inv) }
+            });
+            return made;
         }
 
         private const string ColorXaml = @"
@@ -217,7 +836,7 @@ namespace PlayniteToolkit
     </StackPanel>
 </StackPanel>";
 
-        /// <summary>Asks for a color with three sliders, a hex box and a few dark starting colors; null if cancelled.</summary>
+        /// <summary>Asks for a color with three sliders, a hex box and a few starting colors; null if cancelled.</summary>
         private static Color? ColorDialog(IPlayniteAPI api, Color start)
         {
             var content = Util.ShowXamlDialog(api, "Pick a Color", ColorXaml, root =>
@@ -235,7 +854,7 @@ namespace PlayniteToolkit
                     if (!typing)
                     {
                         typing = true;
-                        hex.Text = "#" + color.R.ToString("X2") + color.G.ToString("X2") + color.B.ToString("X2");
+                        hex.Text = Hex(color);
                         typing = false;
                     }
                 };
@@ -262,7 +881,7 @@ namespace PlayniteToolkit
                     refresh();
                 };
                 var swatches = (WrapPanel)root.FindName("pnlSwatches");
-                foreach (var code in new[] { "000000", "1A1A1A", "2B2B2B", "444444", "14213D", "2B1F3D", "3D1F2B", "1F3D2B", "FFFFFF" })
+                foreach (var code in new[] { "000000", "1A1A1A", "2B2B2B", "444444", "14213D", "2B1F3D", "3D1F2B", "1F3D2B", "FFFFFF", "FFC83C" })
                 {
                     var color = Color.FromRgb(Convert.ToByte(code.Substring(0, 2), 16), Convert.ToByte(code.Substring(2, 2), 16), Convert.ToByte(code.Substring(4, 2), 16));
                     var chip = new Button { Width = 30, Height = 24, Margin = new Thickness(0, 0, 6, 6), Background = new SolidColorBrush(color) };
@@ -294,76 +913,155 @@ namespace PlayniteToolkit
             return clear > small.Alpha.Length * 0.05;
         }
 
+        /// <summary>Steam's logo spot ("BottomLeft", "UpperCenter" ...) as a place in the 3 x 3 grid, or -1.</summary>
+        private static int SpotIndex(string place)
+        {
+            if (string.IsNullOrEmpty(place))
+            {
+                return -1;
+            }
+
+            var p = place.ToLowerInvariant();
+            var row = p.StartsWith("upper") || p.StartsWith("top") ? 0 : p.StartsWith("bottom") || p.StartsWith("lower") ? 2 : 1;
+            var col = p.EndsWith("left") ? 0 : p.EndsWith("right") ? 2 : 1;
+            return row * 3 + col;
+        }
+
+        private static readonly string[] SpotNames = { "Top Left", "Top Center", "Top Right", "Middle Left", "Center", "Middle Right", "Bottom Left", "Bottom Center", "Bottom Right" };
+
         /// <summary>The finished picture saved into "folder", or null if cancelled.</summary>
         public static string Build(IPlayniteAPI api, ImageSources sources, Game game, BitmapSource currentBackground, string folder, bool cover)
         {
-            var Width = cover ? 600.0 : 920.0;
-            var Height = cover ? 900.0 : 430.0;
-            // the preview is drawn at this size; a cover's is smaller on a short screen so the buttons stay in view
-            var Shown = cover ? Math.Max(0.35, Math.Min(0.55, (SystemParameters.WorkArea.Height - 440) / 900)) : 0.75;
-            var startSize = cover ? 0.75 : 0.6; // the logo's size to begin with
-            var content = (FrameworkElement)XamlReader.Parse(Xaml);
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
+            var outW = cover ? 600.0 : 920.0;
+            var outH = cover ? 900.0 : 430.0;
+            var kindKey = cover ? "cover" : "header";
+            var store = new Store(sources.Folder);
+            var shown = 0.5; // the preview's scale; follows the space the window gives it
+            var content = (FrameworkElement)XamlReader.Parse(MainXaml());
+            Func<string, object> find = content.FindName;
+            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
             Look.Apply(window);
             window.Title = (cover ? "Build a Cover for " : "Build a Header for ") + game.Name;
             window.Content = content;
-            window.SizeToContent = SizeToContent.WidthAndHeight;
-            window.ResizeMode = ResizeMode.NoResize;
+            window.SizeToContent = SizeToContent.Manual;
+            window.ResizeMode = ResizeMode.CanResize;
+            var screen = SystemParameters.WorkArea;
+            var sizes = store.Get("window");
+            window.MinWidth = Math.Min(1000, screen.Width - 40);
+            window.MinHeight = Math.Min(560, screen.Height - 40);
+            window.Width = Math.Max(window.MinWidth, Math.Min(screen.Width, Num(sizes, kindKey + "W", cover ? 1360 : 1340)));
+            window.Height = Math.Max(window.MinHeight, Math.Min(screen.Height, Num(sizes, kindKey + "H", cover ? 900 : 820)));
             window.Owner = api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            window.Closing += delegate
+            {
+                if (window.WindowState != WindowState.Normal)
+                {
+                    return;
+                }
 
-            var canvas = (Canvas)content.FindName("cnv");
-            var preview = (Border)content.FindName("brdPreview");
-            preview.Width = canvas.Width = Width * Shown;
-            preview.Height = canvas.Height = Height * Shown;
-            ((FrameworkElement)content.FindName("pnlRight")).Width = Math.Max(460, Width * Shown); // room for the sliders
-            var logoSize = (Slider)content.FindName("sldLogo");
-            var zoom = (Slider)content.FindName("sldZoom");
-            var darken = (Slider)content.FindName("sldDark");
-            var edge = (ComboBox)content.FindName("cmbEdge");
-            var edgeStrength = (Slider)content.FindName("sldEdge");
-            var edgeButton = (Button)content.FindName("btnEdgeColor");
-            var edgeAuto = (Button)content.FindName("btnEdgeAuto");
-            var ok = (Button)content.FindName("btnOk");
-            var darkShape = (ComboBox)content.FindName("cmbDark");
-            var darkButton = (Button)content.FindName("btnDarkColor");
-            var darkAuto = (Button)content.FindName("btnDarkAuto");
-            var darkSize = (Slider)content.FindName("sldDarkSize");
-            var fillKind = (ComboBox)content.FindName("cmbFill");
-            var fillButton = (Button)content.FindName("btnFill");
-            var fillAuto = (Button)content.FindName("btnFillAuto");
-            var fadeSlider = (Slider)content.FindName("sldFade");
-            var blur = (Slider)content.FindName("sldBlur");
+                var keep = store.Get("window") ?? new Dictionary<string, string>();
+                // the Width and Height the window was given (ActualWidth can be a few pixels smaller, so the size crept down each time)
+                var keptW = double.IsNaN(window.Width) ? window.ActualWidth : window.Width;
+                var keptH = double.IsNaN(window.Height) ? window.ActualHeight : window.Height;
+                keep[kindKey + "W"] = Math.Round(keptW, 1).ToString(Inv);
+                keep[kindKey + "H"] = Math.Round(keptH, 1).ToString(Inv);
+                store.Set("window", keep);
+            };
+
+            var canvas = (Canvas)find("cnv");
+            var guideCanvas = (Canvas)find("cnvGuide");
+            var preview = (Border)find("brdPreview");
+            var host = (Grid)find("grdHost");
+            RenderOptions.SetBitmapScalingMode(canvas, BitmapScalingMode.HighQuality);
+            if (cover)
+            {
+                // the real-size picture goes beside the tall preview, so the window isn't too tall
+                var under = (FrameworkElement)find("pnlUnder");
+                Grid.SetRow(under, 0);
+                Grid.SetColumn(under, 1);
+                under.Margin = new Thickness(16, 0, 0, 0);
+                under.Width = 360;
+                under.VerticalAlignment = VerticalAlignment.Top;
+                ((Grid)find("grdCenter")).RowDefinitions[1].Height = new GridLength(0);
+            }
+
+            var real = (Border)find("brdReal");
+            var realW = cover ? 175.0 : 314.0;
+            var realH = cover ? 262.0 : 147.0;
+            real.Width = realW;
+            real.Height = realH;
+            real.CornerRadius = new CornerRadius(cover ? 0 : 19.5 * realW / 460);
+            real.BorderThickness = new Thickness(2 * realW / (cover ? 600 : 460));
+            var realBrush = new VisualBrush(canvas) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute };
+            real.Background = realBrush;
+            RenderOptions.SetBitmapScalingMode(real, BitmapScalingMode.HighQuality);
+            ((TextBlock)find("txtReal")).Text = cover ? "175 x 262, square corners, 2px black border" : "314 x 147, rounded corners, 2px black border";
+
+            var logoSize = (Slider)find("sldLogo");
+            var buffer = (Slider)find("sldBuffer");
+            var trim = (CheckBox)find("chkTrim");
+            var sticker = (CheckBox)find("chkSticker");
+            var stickerSize = (Slider)find("sldSticker");
+            var zoom = (Slider)find("sldZoom");
+            var sideFade = (Slider)find("sldSide");
+            var vignette = (Slider)find("sldVignette");
+            var topFade = (Slider)find("sldTop");
+            var bottomFade = (Slider)find("sldBottom");
+            var darken = (Slider)find("sldDark");
+            var darkShape = (ComboBox)find("cmbDark");
+            var darkSize = (Slider)find("sldDarkSize");
+            var edge = (ComboBox)find("cmbEdge");
+            var edgeStrength = (Slider)find("sldEdge");
+            var ok = (Button)find("btnOk");
+            var readout = (TextBlock)find("txtRead");
+            var steamText = (TextBlock)find("txtSteam");
             ok.Content = cover ? "Use This Cover" : "Use This Header";
-            logoSize.Value = startSize;
+            logoSize.Value = cover ? 0.75 : 0.6;
 
             BitmapSource back = currentBackground;
-            BitmapSource logo = null;
+            BitmapSource logoSource = null; // the logo as chosen
+            Px logoPx = null; // trimmed, recolored and at most 1000 pixels: what the effects work on
+            BitmapSource logo = null; // what is drawn: logoPx, with the sticker if on
+            var logoPad = 0; // sticker pixels around logoPx in "logo"
+            float[] dist = null;
+            var distPad = 0;
+            string stickerKey = null;
+            var colorMode = 0;
+            var anchor = 4; // 0-8 in the 3 x 3 grid, -1 when dragged somewhere else
+            var stickerColor = Colors.White;
             Samples backSamples = null;
             Samples logoSamples = null;
+            Px backColors = null;
+            BitmapSource backColorsFor = null;
             var lightLogo = true; // a light logo gets a dark patch and edge, a dark one a light patch and edge
             var noLogo = false; // "No Logo": the header is the background alone
-            var backCenter = new Point(Width / 2, Height / 2);
-            var logoCenter = new Point(Width / 2, Height / 2);
+            var quiet = false; // true while settings are put in all at once
+            var backCenter = new Point(outW / 2, outH / 2);
+            var logoCenter = new Point(outW / 2, outH / 2);
+            Color? edgeColor = null; // null = black for a shadow; black or white, to suit the logo, for an outline or glow
+            Color? darkColor = null; // null = black behind a light logo, white behind a dark one
+            Color? fillColor = null; // null = taken from the background's edges
 
-            // where each picture sits, in the 920 x 430 picture
+            // where each picture sits, in the full-size picture
             Func<Rect> backRect = () =>
             {
-                var scale = Math.Max(Width / back.PixelWidth, Height / back.PixelHeight) * zoom.Value;
+                var scale = Math.Max(outW / back.PixelWidth, outH / back.PixelHeight) * zoom.Value;
                 var w = back.PixelWidth * scale;
                 var h = back.PixelHeight * scale;
-                // a bigger background always covers the whole header; a smaller one stays inside it
-                backCenter.X = Math.Max(Math.Min(w / 2, Width - w / 2), Math.Min(Math.Max(w / 2, Width - w / 2), backCenter.X));
-                backCenter.Y = Math.Max(Math.Min(h / 2, Height - h / 2), Math.Min(Math.Max(h / 2, Height - h / 2), backCenter.Y));
+                // a bigger background always covers the whole picture; a smaller one stays inside it
+                backCenter.X = Math.Max(Math.Min(w / 2, outW - w / 2), Math.Min(Math.Max(w / 2, outW - w / 2), backCenter.X));
+                backCenter.Y = Math.Max(Math.Min(h / 2, outH - h / 2), Math.Min(Math.Max(h / 2, outH - h / 2), backCenter.Y));
                 return new Rect(backCenter.X - w / 2, backCenter.Y - h / 2, w, h);
             };
+            Func<double> logoScale = () => Math.Min(outW / logoPx.W, outH / logoPx.H) * logoSize.Value; // size 1 = as big as fits
             Func<Rect> logoRect = () =>
             {
-                // size 1 = as big as fits
-                var scale = Math.Min(Width / logo.PixelWidth, Height / logo.PixelHeight) * logoSize.Value;
-                var w = logo.PixelWidth * scale;
-                var h = logo.PixelHeight * scale;
-                return new Rect(logoCenter.X - w / 2, logoCenter.Y - h / 2, w, h);
+                var s = logoScale();
+                var w = logoPx.W * s;
+                var h = logoPx.H * s;
+                var pad = logoPad * s;
+                return new Rect(logoCenter.X - w / 2 - pad, logoCenter.Y - h / 2 - pad, w + 2 * pad, h + 2 * pad);
             };
             // the soft patch behind the logo: an oval a little bigger than the logo
             Func<Rect> patchRect = () =>
@@ -373,48 +1071,150 @@ namespace PlayniteToolkit
                 var ry = r.Height / 2 * 1.5 + 25;
                 return new Rect(r.X + r.Width / 2 - rx, r.Y + r.Height / 2 - ry, rx * 2, ry * 2);
             };
+            Func<Rect> visible = () => back == null ? Rect.Empty : Rect.Intersect(backRect(), new Rect(0, 0, outW, outH));
 
-            Color? edgeColor = null; // null = black for a shadow; black or white, to suit the logo, for an outline or glow
-            Color? darkColor = null; // null = black behind a light logo, white behind a dark one
-            Color? fillColor = null; // null = taken from the picture's edges
-            BackFill.Picture backPicture = null;
-            BackFill.Result filled = null;
-            string filledFor = null;
-            Func<Rect, bool> hasGap = r => r.Left > 0.5 || r.Top > 0.5 || r.Right < Width - 0.5 || r.Bottom < Height - 0.5;
-            // what shows around a zoomed-out background, or null when it covers everything
-            Func<BackFill.Result> fill = () =>
+            // the fill color from the background's edges, leaning to the faded ones
+            Func<Color> autoFill = () =>
             {
                 if (back == null)
                 {
-                    return null;
+                    return Color.FromRgb(0x20, 0x20, 0x20);
                 }
 
-                var area = backRect();
-                if (!hasGap(area))
+                if (backColors == null || backColorsFor != back)
                 {
-                    return null;
+                    backColors = ToPx(back, 160);
+                    backColorsFor = back;
                 }
 
-                if (backPicture == null || backPicture.Source != back)
+                var br = backRect();
+                var reg = visible();
+                if (reg.IsEmpty)
                 {
-                    backPicture = BackFill.Read(back);
-                    filledFor = null;
+                    return Colors.Black;
                 }
 
-                var kind = (FillKind)fillKind.SelectedIndex;
-                var color = fillColor ?? BackFill.EdgeColor(backPicture, area, Width, Height);
-                var key = area + "|" + kind + "|" + blur.Value + "|" + color;
-                if (key != filledFor)
+                double wl = sideFade.Value, wr = sideFade.Value, wt = topFade.Value, wb = bottomFade.Value;
+                wl += vignette.Value;
+                wr += vignette.Value;
+                wt += vignette.Value;
+                wb += vignette.Value;
+                if (wl + wr + wt + wb < 0.001)
                 {
-                    filled = BackFill.Render(backPicture, area, Width, Height, kind, blur.Value, color);
-                    filledFor = key;
+                    wl = wr = wt = wb = 1;
                 }
 
-                return filled;
+                double sr = 0, sg = 0, sb = 0, n = 0;
+                Action<double, double, double> add = (x, y, weight) =>
+                {
+                    if (weight <= 0)
+                    {
+                        return;
+                    }
+
+                    var ix = Math.Max(0, Math.Min(backColors.W - 1, (int)((x - br.X) / br.Width * backColors.W)));
+                    var iy = Math.Max(0, Math.Min(backColors.H - 1, (int)((y - br.Y) / br.Height * backColors.H)));
+                    var at = (iy * backColors.W + ix) * 4;
+                    sb += backColors.D[at] * weight;
+                    sg += backColors.D[at + 1] * weight;
+                    sr += backColors.D[at + 2] * weight;
+                    n += weight;
+                };
+                foreach (var inset in new[] { 0.01, 0.04 })
+                {
+                    var ix0 = reg.Width * inset;
+                    var iy0 = reg.Height * inset;
+                    for (var step = 0; step <= 40; step++)
+                    {
+                        var t = step / 40.0;
+                        var x = reg.Left + t * reg.Width;
+                        var y = reg.Top + t * reg.Height;
+                        add(x, reg.Top + iy0, wt);
+                        add(x, reg.Bottom - iy0, wb);
+                        add(reg.Left + ix0, y, wl);
+                        add(reg.Right - ix0, y, wr);
+                    }
+                }
+
+                return n <= 0 ? Colors.Black : Color.FromRgb((byte)(sr / n), (byte)(sg / n), (byte)(sb / n));
+            };
+            Func<Color> currentFill = () => fillColor ?? autoFill();
+
+            // the logo to work on: trimmed and recolored as asked
+            Action rebuildBase = () =>
+            {
+                logo = null;
+                dist = null;
+                stickerKey = null;
+                if (logoSource == null)
+                {
+                    logoPx = null;
+                    return;
+                }
+
+                var p = ToPx(logoSource, 1000);
+                if (trim.IsChecked == true)
+                {
+                    p = Trim(p);
+                }
+
+                logoPx = Recolor(p, colorMode);
+            };
+            // the logo that is drawn: with the sticker backing when that is on (its thickness is in finished-picture pixels)
+            Action updateLogo = () =>
+            {
+                if (logoPx == null)
+                {
+                    logo = null;
+                    logoPad = 0;
+                    return;
+                }
+
+                var on = sticker.IsChecked == true;
+                var thick = stickerSize.Value / logoScale();
+                var key = on ? Math.Round(thick * 4).ToString(Inv) + "|" + Hex(stickerColor) : "off";
+                if (logo != null && key == stickerKey)
+                {
+                    return;
+                }
+
+                stickerKey = key;
+                if (!on)
+                {
+                    logo = ToBitmap(logoPx);
+                    logoPad = 0;
+                    return;
+                }
+
+                var need = (int)Math.Ceiling(thick) + 2;
+                if (dist == null || distPad < need)
+                {
+                    distPad = need + 16;
+                    dist = Distances(logoPx, distPad);
+                }
+
+                logo = Sticker(logoPx, dist, distPad, need, thick, stickerColor);
+                logoPad = need;
+            };
+            // moves the logo to its grid spot, kept the edge buffer away from the sides
+            Action applyAnchor = () =>
+            {
+                if (anchor < 0 || logoPx == null)
+                {
+                    return;
+                }
+
+                var r = logoRect();
+                var gap = buffer.Value * Math.Min(outW, outH);
+                var col = anchor % 3;
+                var row = anchor / 3;
+                var x = col == 0 ? gap + r.Width / 2 : col == 2 ? outW - gap - r.Width / 2 : outW / 2;
+                var y = row == 0 ? gap + r.Height / 2 : row == 2 ? outH - gap - r.Height / 2 : outH / 2;
+                logoCenter = new Point(x, y);
             };
 
             // the weakest parts of the logo against what is behind it, with this much darkening (or lightening)
-            Func<double, Reading> measure = d =>
+            Func<double, Reading> measure = amountTried =>
             {
                 var reading = new Reading();
                 if (back == null || logo == null)
@@ -454,7 +1254,9 @@ namespace PlayniteToolkit
                 var centerX = pr.X + pr.Width / 2;
                 var centerY = pr.Y + pr.Height / 2;
                 var contrasts = new List<double>();
-                var around = fill();
+                var fillLight = Light(currentFill());
+                var shade = darkColor ?? (reading.LightLogo ? Colors.Black : Colors.White);
+                var ls = Light(shade);
                 for (var y = 0; y < logoSamples.Height; y++)
                 {
                     for (var x = 0; x < logoSamples.Width; x++)
@@ -467,18 +1269,21 @@ namespace PlayniteToolkit
 
                         var px = lr.X + (x + 0.5) / logoSamples.Width * lr.Width;
                         var py = lr.Y + (y + 0.5) / logoSamples.Height * lr.Height;
-                        if (px < 0 || py < 0 || px > Width || py > Height)
+                        if (px < 0 || py < 0 || px > outW || py > outH)
                         {
                             continue;
                         }
 
-                        var u = Math.Max(0, Math.Min(0.9999, (px - br.X) / br.Width));
-                        var v = Math.Max(0, Math.Min(0.9999, (py - br.Y) / br.Height));
-                        double lb = backSamples.Light[(int)(v * backSamples.Height) * backSamples.Width + (int)(u * backSamples.Width)];
-                        if (around != null && !br.Contains(px, py))
+                        double lb;
+                        if (br.Contains(px, py))
                         {
-                            var i = (Math.Min(around.Height - 1, (int)(py / 2)) * around.Width + Math.Min(around.Width - 1, (int)(px / 2))) * 4;
-                            lb = 0.0722 * Lin(around.Data[i]) + 0.7152 * Lin(around.Data[i + 1]) + 0.2126 * Lin(around.Data[i + 2]);
+                            var u = Math.Max(0, Math.Min(0.9999, (px - br.X) / br.Width));
+                            var v = Math.Max(0, Math.Min(0.9999, (py - br.Y) / br.Height));
+                            lb = backSamples.Light[(int)(v * backSamples.Height) * backSamples.Width + (int)(u * backSamples.Width)];
+                        }
+                        else
+                        {
+                            lb = fillLight;
                         }
 
                         var dx = (px - centerX) / (pr.Width / 2);
@@ -486,9 +1291,7 @@ namespace PlayniteToolkit
                         var radius = Math.Sqrt(dx * dx + dy * dy);
                         var fade = radius <= 0.55 ? 1.0 : (radius >= 1 ? 0.0 : 1 - (radius - 0.55) / 0.45);
                         // the logo-shaped shadow is about as strong everywhere along the logo
-                        var amount = darkShape.SelectedIndex == 1 ? 1 - Math.Pow(0.5, d / 0.8 * 3) : d * fade;
-                        var shade = darkColor ?? (reading.LightLogo ? Colors.Black : Colors.White);
-                        var ls = 0.0722 * Lin(shade.B) + 0.7152 * Lin(shade.G) + 0.2126 * Lin(shade.R);
+                        var amount = darkShape.SelectedIndex == 1 ? 1 - Math.Pow(0.5, amountTried / 0.8 * 3) : amountTried * fade;
                         lb = lb + (ls - lb) * amount;
                         double ll = logoSamples.Light[at];
                         contrasts.Add((Math.Max(ll, lb) + 0.05) / (Math.Min(ll, lb) + 0.05));
@@ -509,71 +1312,114 @@ namespace PlayniteToolkit
             {
                 var scene = new Scene
                 {
-                    Fill = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll },
-                    Holder = new Border(),
+                    Fill = new Rectangle { Cursor = Cursors.SizeAll },
                     Back = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll },
+                    Fades = new Rectangle[4],
+                    Vignette = new Rectangle { IsHitTestVisible = false },
                     Patch = new Rectangle { IsHitTestVisible = false },
                     Halo = new Image[3],
-                    Logo = new Image[3]
+                    Edge = new Image[3],
+                    Logo = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll }
                 };
-                for (var i = 0; i < scene.Logo.Length; i++)
+                for (var i = 0; i < 4; i++)
                 {
-                    scene.Logo[i] = new Image { Stretch = Stretch.Fill, Cursor = Cursors.SizeAll };
+                    scene.Fades[i] = new Rectangle { IsHitTestVisible = false };
                 }
 
-                for (var i = 0; i < scene.Halo.Length; i++)
+                for (var i = 0; i < 3; i++)
                 {
                     scene.Halo[i] = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
+                    scene.Edge[i] = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
                 }
-
-                scene.Holder.Child = scene.Back;
 
                 return scene;
             };
 
-            Action<Image, BitmapSource, Func<Rect>, double> place = (image, source, rect, k) =>
+            Action<FrameworkElement, Rect, double> put = (item, r, k) =>
             {
-                image.Source = source;
-                if (source == null)
+                item.Width = Math.Max(0, r.Width * k);
+                item.Height = Math.Max(0, r.Height * k);
+                Canvas.SetLeft(item, r.X * k);
+                Canvas.SetTop(item, r.Y * k);
+            };
+
+            // a fade from the fill color at one side of "r" to clear: 0 left, 1 right, 2 top, 3 bottom
+            Action<Rectangle, Rect, double, int, double, Color> fadeTo = (item, reg, k, side, amount, color) =>
+            {
+                if (amount < 0.001 || reg.IsEmpty)
                 {
+                    item.Visibility = Visibility.Collapsed;
                     return;
                 }
 
-                var r = rect();
-                image.Width = r.Width * k;
-                image.Height = r.Height * k;
-                Canvas.SetLeft(image, r.X * k);
-                Canvas.SetTop(image, r.Y * k);
+                var across = side < 2 ? reg.Width : reg.Height;
+                var reach = amount * 0.4 * across;
+                var r = side == 0 ? new Rect(reg.Left, reg.Top, reach, reg.Height)
+                    : side == 1 ? new Rect(reg.Right - reach, reg.Top, reach, reg.Height)
+                    : side == 2 ? new Rect(reg.Left, reg.Top, reg.Width, reach)
+                    : new Rect(reg.Left, reg.Bottom - reach, reg.Width, reach);
+                var brush = new LinearGradientBrush
+                {
+                    StartPoint = side == 0 ? new Point(0, 0.5) : side == 1 ? new Point(1, 0.5) : side == 2 ? new Point(0.5, 0) : new Point(0.5, 1),
+                    EndPoint = side == 0 ? new Point(1, 0.5) : side == 1 ? new Point(0, 0.5) : side == 2 ? new Point(0.5, 1) : new Point(0.5, 0)
+                };
+                foreach (var stop in new[] { new[] { 1.0, 0 }, new[] { 0.65, 0.35 }, new[] { 0.3, 0.65 }, new[] { 0.0, 1 } })
+                {
+                    brush.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(stop[0] * 255), color.R, color.G, color.B), stop[1]));
+                }
+
+                item.Fill = brush;
+                put(item, r, k);
+                item.Visibility = Visibility.Visible;
+            };
+
+            Action<Image, BitmapSource, double> placeLogo = (image, source, k) =>
+            {
+                image.Source = source;
+                if (source != null)
+                {
+                    put(image, logoRect(), k);
+                }
             };
 
             // draws everything at scale k (the preview is smaller than the saved picture)
             Action<Scene, double> layout = (scene, k) =>
             {
-                var around = fill();
-                scene.Fill.Visibility = around != null ? Visibility.Visible : Visibility.Collapsed;
-                scene.Fill.Source = around == null ? null : around.Image;
-                scene.Fill.Width = Width * k;
-                scene.Fill.Height = Height * k;
+                var fc = currentFill();
+                scene.Fill.Fill = new SolidColorBrush(fc);
+                put(scene.Fill, new Rect(0, 0, outW, outH), k);
                 scene.Back.Source = back;
+                var reg = visible();
                 if (back != null)
                 {
-                    var area = backRect();
-                    scene.Holder.Width = area.Width * k;
-                    scene.Holder.Height = area.Height * k;
-                    Canvas.SetLeft(scene.Holder, area.X * k);
-                    Canvas.SetTop(scene.Holder, area.Y * k);
-                    var reach = fadeSlider.Value * 0.4 * Math.Min(area.Width, area.Height); // only edges with empty space beside them
-                    scene.Holder.OpacityMask = BackFill.Fade(false, area.Left > 0.5, area.Right < Width - 0.5, reach / area.Width);
-                    scene.Back.OpacityMask = BackFill.Fade(true, area.Top > 0.5, area.Bottom < Height - 0.5, reach / area.Height);
+                    put(scene.Back, backRect(), k);
+                }
+
+                fadeTo(scene.Fades[0], reg, k, 0, sideFade.Value, fc);
+                fadeTo(scene.Fades[1], reg, k, 1, sideFade.Value, fc);
+                fadeTo(scene.Fades[2], reg, k, 2, topFade.Value, fc);
+                fadeTo(scene.Fades[3], reg, k, 3, bottomFade.Value, fc);
+                if (vignette.Value > 0.001 && !reg.IsEmpty)
+                {
+                    var v = vignette.Value;
+                    var brush = new RadialGradientBrush { Center = new Point(0.5, 0.5), GradientOrigin = new Point(0.5, 0.5), RadiusX = 0.71, RadiusY = 0.71 };
+                    brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, fc.R, fc.G, fc.B), 1 - 0.85 * v));
+                    brush.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(Math.Min(1, 0.35 + v) * 255), fc.R, fc.G, fc.B), 1));
+                    scene.Vignette.Fill = brush;
+                    put(scene.Vignette, reg, k);
+                    scene.Vignette.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    scene.Vignette.Visibility = Visibility.Collapsed;
                 }
 
                 var haveLogo = logo != null;
                 var style = edge.SelectedIndex;
                 var strength = edgeStrength.Value;
-                var dark = lightLogo; // a light logo gets a dark edge
-                var rim = edgeColor ?? (dark ? Colors.Black : Colors.White);
+                var rim = edgeColor ?? (lightLogo ? Colors.Black : Colors.White);
                 Effect effect = null;
-                var layers = 1.0; // copies of the logo; a part copy is drawn faded, so the edge grows smoothly
+                var layers = 0.0; // copies under the logo; a part copy is drawn faded, so the edge grows smoothly
                 if (style == 1)
                 {
                     effect = new DropShadowEffect { Color = edgeColor ?? Colors.Black, Direction = 270, ShadowDepth = (2 + 4 * strength) * k, BlurRadius = (4 + 14 * strength) * k, Opacity = 0.55 + 0.4 * strength };
@@ -590,12 +1436,22 @@ namespace PlayniteToolkit
                     layers = 1 + strength;
                 }
 
-                for (var i = 0; i < scene.Logo.Length; i++)
+                for (var i = 0; i < scene.Edge.Length; i++)
                 {
-                    place(scene.Logo[i], logo, logoRect, k);
-                    scene.Logo[i].Effect = effect;
-                    scene.Logo[i].Opacity = Math.Max(0, Math.Min(1, layers - i));
-                    scene.Logo[i].Visibility = haveLogo && i < layers ? Visibility.Visible : Visibility.Collapsed;
+                    var on = haveLogo && effect != null && i < layers;
+                    scene.Edge[i].Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                    if (on)
+                    {
+                        placeLogo(scene.Edge[i], logo, k);
+                        scene.Edge[i].Effect = effect;
+                        scene.Edge[i].Opacity = Math.Max(0, Math.Min(1, layers - i));
+                    }
+                }
+
+                scene.Logo.Visibility = haveLogo ? Visibility.Visible : Visibility.Collapsed;
+                if (haveLogo)
+                {
+                    placeLogo(scene.Logo, logo, k);
                 }
 
                 var amount = darken.Value;
@@ -608,7 +1464,7 @@ namespace PlayniteToolkit
                     scene.Halo[i].Visibility = on ? Visibility.Visible : Visibility.Collapsed;
                     if (on)
                     {
-                        place(scene.Halo[i], logo, logoRect, k);
+                        placeLogo(scene.Halo[i], logo, k);
                         scene.Halo[i].Opacity = Math.Min(1, copies - i);
                         scene.Halo[i].Effect = new DropShadowEffect { Color = shadeColor, ShadowDepth = 0, BlurRadius = (6 + 60 * darkSize.Value) * k, Opacity = 1 };
                     }
@@ -616,19 +1472,14 @@ namespace PlayniteToolkit
 
                 if (!shaped && haveLogo && amount > 0.001)
                 {
-                    var pr = patchRect();
-                    var color = shadeColor;
-                    var solid = Color.FromArgb((byte)Math.Round(amount * 255), color.R, color.G, color.B);
-                    var clear = Color.FromArgb(0, color.R, color.G, color.B);
-                    var brush = new RadialGradientBrush { GradientOrigin = new Point(0.5, 0.5), Center = new Point(0.5, 0.5), RadiusX = 0.5, RadiusY = 0.5 };
-                    brush.GradientStops.Add(new GradientStop(solid, 0));
-                    brush.GradientStops.Add(new GradientStop(solid, 0.55));
-                    brush.GradientStops.Add(new GradientStop(clear, 1));
-                    scene.Patch.Fill = brush;
-                    scene.Patch.Width = pr.Width * k;
-                    scene.Patch.Height = pr.Height * k;
-                    Canvas.SetLeft(scene.Patch, pr.X * k);
-                    Canvas.SetTop(scene.Patch, pr.Y * k);
+                    var solid = Color.FromArgb((byte)Math.Round(amount * 255), shadeColor.R, shadeColor.G, shadeColor.B);
+                    var clear = Color.FromArgb(0, shadeColor.R, shadeColor.G, shadeColor.B);
+                    var patchBrush = new RadialGradientBrush { GradientOrigin = new Point(0.5, 0.5), Center = new Point(0.5, 0.5), RadiusX = 0.5, RadiusY = 0.5 };
+                    patchBrush.GradientStops.Add(new GradientStop(solid, 0));
+                    patchBrush.GradientStops.Add(new GradientStop(solid, 0.55));
+                    patchBrush.GradientStops.Add(new GradientStop(clear, 1));
+                    scene.Patch.Fill = patchBrush;
+                    put(scene.Patch, patchRect(), k);
                     scene.Patch.Visibility = Visibility.Visible;
                 }
                 else
@@ -640,49 +1491,82 @@ namespace PlayniteToolkit
             Action<Canvas, Scene> addTo = (target, scene) =>
             {
                 target.Children.Add(scene.Fill);
-                target.Children.Add(scene.Holder);
+                target.Children.Add(scene.Back);
+                foreach (var f in scene.Fades)
+                {
+                    target.Children.Add(f);
+                }
+
+                target.Children.Add(scene.Vignette);
                 target.Children.Add(scene.Patch);
                 foreach (var copy in scene.Halo)
                 {
                     target.Children.Add(copy);
                 }
 
-                foreach (var layer in scene.Logo)
+                foreach (var copy in scene.Edge)
                 {
-                    target.Children.Add(layer);
+                    target.Children.Add(copy);
+                }
+
+                target.Children.Add(scene.Logo);
+            };
+
+            var shownScene = newScene();
+            addTo(canvas, shownScene);
+            var guide = new Rectangle { Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0xB3, 0x47)), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 4, 3 } };
+            guideCanvas.Children.Add(guide);
+
+            // the 3 x 3 placement grid
+            var placeButtons = new Button[9];
+            var placePanel = (UniformGrid)find("pnlPlace");
+            Action markPlace = () =>
+            {
+                for (var i = 0; i < 9; i++)
+                {
+                    placeButtons[i].Tag = i == anchor ? Look.Selected : null;
+                }
+            };
+            var colorButtons = new[] { (Button)find("btnColor0"), (Button)find("btnColor1"), (Button)find("btnColor2") };
+            Action markColor = () =>
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    colorButtons[i].Tag = i == colorMode ? Look.Selected : null;
                 }
             };
 
-            var shown = newScene();
-            addTo(canvas, shown);
+            var valueTexts = new List<Tuple<Slider, TextBlock, Func<double, string>>>();
+            Func<double, string> percent = v => Math.Round(v * 100) + "%";
+            foreach (var name in new[] { "Logo", "Buffer", "Zoom", "Side", "Vignette", "Top", "Bottom", "Dark", "DarkSize", "Edge" })
+            {
+                valueTexts.Add(Tuple.Create((Slider)find("sld" + name), (TextBlock)find("txt" + name), percent));
+            }
 
-            var logoPercent = (TextBlock)content.FindName("txtLogo");
-            var zoomPercent = (TextBlock)content.FindName("txtZoom");
-            var darkPercent = (TextBlock)content.FindName("txtDark");
-            var edgePercent = (TextBlock)content.FindName("txtEdge");
-            var readout = (TextBlock)content.FindName("txtRead");
+            valueTexts.Add(Tuple.Create(stickerSize, (TextBlock)find("txtSticker"), (Func<double, string>)(v => Math.Round(v).ToString(Inv))));
+
             Action draw = () =>
             {
-                logoPercent.Text = Math.Round(logoSize.Value * 100) + "%";
-                zoomPercent.Text = Math.Round(zoom.Value * 100) + "%";
-                darkPercent.Text = Math.Round(darken.Value * 100) + "%";
-                edgePercent.Text = Math.Round(edgeStrength.Value * 100) + "%";
-                ((TextBlock)content.FindName("txtFade")).Text = Math.Round(fadeSlider.Value * 100) + "%";
-                ((TextBlock)content.FindName("txtBlur")).Text = Math.Round(blur.Value * 100) + "%";
-                var gap = back != null && hasGap(backRect());
-                fillKind.IsEnabled = gap;
-                fadeSlider.IsEnabled = gap;
-                blur.IsEnabled = gap && fillKind.SelectedIndex > 0;
-                fillButton.IsEnabled = gap && fillKind.SelectedIndex == 0;
-                fillAuto.IsEnabled = fillButton.IsEnabled && fillColor != null;
+                if (quiet)
+                {
+                    return;
+                }
+
+                updateLogo();
+                applyAnchor();
+                foreach (var row in valueTexts)
+                {
+                    row.Item2.Text = row.Item3(row.Item1.Value);
+                }
+
                 if (back != null && logo != null)
                 {
                     var now = measure(darken.Value);
                     if (now.Any)
                     {
                         lightLogo = now.LightLogo;
-                        readout.Text = "Readability: " + (now.Worst >= 4.5 ? "Good" : now.Worst >= 3 ? "Fair" : "Poor") +
-                                       " (" + now.Worst.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " : 1 at the weakest parts, before any edge)";
+                        readout.Text = "Readability: " + (now.Worst >= 3 ? "Good" : now.Worst >= 2 ? "Fair" : "Poor") +
+                                       " (" + now.Worst.ToString("0.0", Inv) + " : 1 at the weakest parts, before any edge or sticker)";
                     }
                 }
                 else
@@ -690,45 +1574,124 @@ namespace PlayniteToolkit
                     readout.Text = string.Empty;
                 }
 
-                layout(shown, Shown);
-                logoSize.IsEnabled = logo != null;
-                ((TextBlock)content.FindName("txtDarkSize")).Text = Math.Round(darkSize.Value * 100) + "%";
-                darkShape.IsEnabled = logo != null;
-                darkButton.IsEnabled = logo != null;
-                darkAuto.IsEnabled = logo != null && darkColor != null;
-                darkSize.IsEnabled = logo != null && darkShape.SelectedIndex == 1;
-                darken.IsEnabled = logo != null;
-                edge.IsEnabled = logo != null;
-                edgeStrength.IsEnabled = logo != null && edge.SelectedIndex > 0;
-                edgeButton.IsEnabled = edgeStrength.IsEnabled;
-                edgeAuto.IsEnabled = edgeStrength.IsEnabled && edgeColor != null;
-                ok.IsEnabled = back != null && (logo != null || noLogo);
+                layout(shownScene, shown);
+                var gap = buffer.Value * Math.Min(outW, outH) * shown;
+                guide.Width = Math.Max(0, outW * shown - 2 * gap);
+                guide.Height = Math.Max(0, outH * shown - 2 * gap);
+                Canvas.SetLeft(guide, gap);
+                Canvas.SetTop(guide, gap);
+
+                var haveLogo = logo != null;
+                ((Border)find("swFill")).Background = new SolidColorBrush(currentFill());
+                ((Border)find("swStickerColor")).Background = new SolidColorBrush(stickerColor);
+                ((Border)find("swEdgeColor")).Background = new SolidColorBrush(edgeColor ?? (edge.SelectedIndex == 1 || lightLogo ? Colors.Black : Colors.White));
+                ((Border)find("swDarkColor")).Background = new SolidColorBrush(darkColor ?? (lightLogo ? Colors.Black : Colors.White));
+                ((Button)find("btnFillAuto")).IsEnabled = fillColor != null;
+                logoSize.IsEnabled = haveLogo;
+                buffer.IsEnabled = haveLogo;
+                stickerSize.IsEnabled = haveLogo && sticker.IsChecked == true;
+                ((Button)find("btnStickerColor")).IsEnabled = stickerSize.IsEnabled;
+                darkShape.IsEnabled = haveLogo;
+                ((Button)find("btnDarkColor")).IsEnabled = haveLogo;
+                ((Button)find("btnDarkColorAuto")).IsEnabled = haveLogo && darkColor != null;
+                darkSize.IsEnabled = haveLogo && darkShape.SelectedIndex == 1;
+                darken.IsEnabled = haveLogo;
+                edge.IsEnabled = haveLogo;
+                edgeStrength.IsEnabled = haveLogo && edge.SelectedIndex > 0;
+                ((Button)find("btnEdgeColor")).IsEnabled = edgeStrength.IsEnabled;
+                ((Button)find("btnEdgeColorAuto")).IsEnabled = edgeStrength.IsEnabled && edgeColor != null;
+                ok.IsEnabled = back != null && (haveLogo || noLogo);
             };
+
+            // the preview fills the space the window gives it
+            Action resize = () =>
+            {
+                if (host.ActualWidth < 10 || host.ActualHeight < 10)
+                {
+                    return;
+                }
+
+                shown = Math.Max(0.1, Math.Min(host.ActualWidth / outW, host.ActualHeight / outH));
+                preview.Width = canvas.Width = guideCanvas.Width = outW * shown;
+                preview.Height = canvas.Height = guideCanvas.Height = outH * shown;
+                realBrush.Viewbox = new Rect(0, 0, outW * shown, outH * shown);
+                draw();
+            };
+            host.SizeChanged += delegate { resize(); };
+
+            for (var i = 0; i < 9; i++)
+            {
+                var spot = i;
+                placeButtons[i] = new Button { Margin = new Thickness(2), Padding = new Thickness(0), ToolTip = SpotNames[i] };
+                placeButtons[i].Click += delegate
+                {
+                    anchor = spot;
+                    markPlace();
+                    draw();
+                };
+                placePanel.Children.Add(placeButtons[i]);
+            }
+
+            for (var i = 0; i < 3; i++)
+            {
+                var mode = i;
+                colorButtons[i].Click += delegate
+                {
+                    colorMode = mode;
+                    markColor();
+                    rebuildBase();
+                    draw();
+                };
+            }
+
+            // tabs
+            var tabButtons = new[] { (Button)find("btnTabLogo"), (Button)find("btnTabBack"), (Button)find("btnTabRead") };
+            var tabs = new[] { (FrameworkElement)find("tabLogo"), (FrameworkElement)find("tabBack"), (FrameworkElement)find("tabRead") };
+            for (var i = 0; i < 3; i++)
+            {
+                var which = i;
+                tabButtons[i].Click += delegate
+                {
+                    for (var j = 0; j < 3; j++)
+                    {
+                        tabs[j].Visibility = j == which ? Visibility.Visible : Visibility.Collapsed;
+                        tabButtons[j].Tag = j == which ? Look.Selected : null;
+                    }
+                };
+            }
+
+            tabButtons[0].Tag = Look.Selected;
 
             var dragging = false;
             var last = new Point();
-            Action<Image, bool> drag = (image, isLogo) =>
+            Action<FrameworkElement, bool> drag = (item, isLogo) =>
             {
-                image.MouseLeftButtonDown += (s, e) =>
+                item.MouseLeftButtonDown += (s, e) =>
                 {
                     dragging = true;
                     last = e.GetPosition(canvas);
-                    image.CaptureMouse();
+                    item.CaptureMouse();
                 };
-                image.MouseMove += (s, e) =>
+                item.MouseMove += (s, e) =>
                 {
-                    if (!dragging || !image.IsMouseCaptured)
+                    if (!dragging || !item.IsMouseCaptured)
                     {
                         return;
                     }
 
                     var now = e.GetPosition(canvas);
-                    var dx = (now.X - last.X) / Shown;
-                    var dy = (now.Y - last.Y) / Shown;
+                    var dx = (now.X - last.X) / shown;
+                    var dy = (now.Y - last.Y) / shown;
                     last = now;
                     if (isLogo)
                     {
-                        logoCenter = new Point(Math.Max(0, Math.Min(Width, logoCenter.X + dx)), Math.Max(0, Math.Min(Height, logoCenter.Y + dy)));
+                        if (anchor >= 0)
+                        {
+                            anchor = -1;
+                            markPlace();
+                        }
+
+                        logoCenter = new Point(Math.Max(0, Math.Min(outW, logoCenter.X + dx)), Math.Max(0, Math.Min(outH, logoCenter.Y + dy)));
                     }
                     else
                     {
@@ -737,109 +1700,143 @@ namespace PlayniteToolkit
 
                     draw();
                 };
-                image.MouseLeftButtonUp += delegate
+                item.MouseLeftButtonUp += delegate
                 {
                     dragging = false;
-                    image.ReleaseMouseCapture();
+                    item.ReleaseMouseCapture();
                 };
             };
-            drag(shown.Back, false);
-            drag(shown.Fill, false);
-            foreach (var layer in shown.Logo)
+            drag(shownScene.Back, false);
+            drag(shownScene.Fill, false);
+            drag(shownScene.Logo, true);
+
+            foreach (var slider in new[] { logoSize, buffer, stickerSize, zoom, sideFade, vignette, topFade, bottomFade, darken, darkSize, edgeStrength })
             {
-                drag(layer, true);
+                slider.ValueChanged += delegate { draw(); };
             }
 
-            logoSize.ValueChanged += delegate { draw(); };
-            zoom.ValueChanged += delegate { draw(); };
-            darken.ValueChanged += delegate { draw(); };
-            edgeStrength.ValueChanged += delegate { draw(); };
             edge.SelectionChanged += delegate { draw(); };
-            darkSize.ValueChanged += delegate { draw(); };
+            sticker.Checked += delegate { draw(); };
+            sticker.Unchecked += delegate { draw(); };
+            trim.Checked += delegate
+            {
+                if (!quiet)
+                {
+                    rebuildBase();
+                    draw();
+                }
+            };
+            trim.Unchecked += delegate
+            {
+                if (!quiet)
+                {
+                    rebuildBase();
+                    draw();
+                }
+            };
             darkShape.SelectionChanged += delegate
             {
-                if (darkShape.SelectedIndex == 1 && darken.Value < 0.001)
+                if (!quiet && darkShape.SelectedIndex == 1 && darken.Value < 0.001)
                 {
                     darken.Value = 0.5; // so there is something to see
                 }
 
                 draw();
             };
-            darkButton.Click += delegate
+            Action<string, Func<Color>, Action<Color>> colorButton = (name, start, use) =>
             {
-                var chosenShade = ColorDialog(api, darkColor ?? (lightLogo ? Colors.Black : Colors.White));
-                if (chosenShade != null)
+                ((Button)find(name)).Click += delegate
                 {
-                    darkColor = chosenShade;
-                    if (darken.Value < 0.001)
+                    var picked = ColorDialog(api, start());
+                    if (picked != null)
                     {
-                        darken.Value = 0.5;
+                        use(picked.Value);
+                        draw();
                     }
-
-                    draw();
-                }
+                };
             };
-            edgeButton.Click += delegate
+            colorButton("btnDarkColor", () => darkColor ?? (lightLogo ? Colors.Black : Colors.White), c =>
             {
-                var start = edgeColor ?? (edge.SelectedIndex == 1 || lightLogo ? Colors.Black : Colors.White);
-                var chosenEdge = ColorDialog(api, start);
-                if (chosenEdge != null)
+                darkColor = c;
+                if (darken.Value < 0.001)
                 {
-                    edgeColor = chosenEdge;
-                    draw();
+                    darken.Value = 0.5;
                 }
-            };
-            edgeAuto.Click += delegate
+            });
+            colorButton("btnEdgeColor", () => edgeColor ?? (edge.SelectedIndex == 1 || lightLogo ? Colors.Black : Colors.White), c => edgeColor = c);
+            colorButton("btnFill", currentFill, c => fillColor = c);
+            colorButton("btnStickerColor", () => stickerColor, c => stickerColor = c);
+            ((Button)find("btnEdgeColorAuto")).Click += delegate
             {
                 edgeColor = null;
                 draw();
             };
-            darkAuto.Click += delegate
+            ((Button)find("btnDarkColorAuto")).Click += delegate
             {
                 darkColor = null;
                 draw();
             };
-            fadeSlider.ValueChanged += delegate { draw(); };
-            blur.ValueChanged += delegate { draw(); };
-            fillKind.SelectionChanged += delegate { draw(); };
-            fillButton.Click += delegate
-            {
-                var around = fill();
-                var start = fillColor ?? (around == null ? Colors.Black : Color.FromRgb(around.Data[2], around.Data[1], around.Data[0]));
-                var chosenColor = ColorDialog(api, start);
-                if (chosenColor != null)
-                {
-                    fillColor = chosenColor;
-                    draw();
-                }
-            };
-            fillAuto.Click += delegate
+            ((Button)find("btnFillAuto")).Click += delegate
             {
                 fillColor = null;
                 draw();
             };
-
-            // each keeps the logo's place in the other direction
-            ((Button)content.FindName("btnCenterX")).Click += delegate
+            ((Button)find("btnReset")).Click += delegate
             {
-                logoCenter = new Point(Width / 2, logoCenter.Y);
-                draw();
-            };
-            ((Button)content.FindName("btnCenterY")).Click += delegate
-            {
-                logoCenter = new Point(logoCenter.X, Height / 2);
-                draw();
-            };
-            ((Button)content.FindName("btnReset")).Click += delegate
-            {
-                backCenter = new Point(Width / 2, Height / 2);
-                logoSize.Value = startSize;
+                backCenter = new Point(outW / 2, outH / 2);
                 zoom.Value = 1;
                 draw();
             };
 
-            // picks the least darkening that makes the weak parts of the logo easy to read, and a matching edge
-            ((Button)content.FindName("btnAuto")).Click += delegate
+            // Steam's own logo spot, only when asked for
+            string steamPlace = null;
+            ((Button)find("btnSteamSpot")).Click += delegate
+            {
+                if (steamPlace == null)
+                {
+                    var id = ImageSources.SteamId(game);
+                    if (string.IsNullOrEmpty(id))
+                    {
+                        steamText.Text = "This game has no Steam ID, so Steam's spot isn't known.";
+                        return;
+                    }
+
+                    try
+                    {
+                        Mouse.OverrideCursor = Cursors.Wait;
+                        using (var web = new System.Net.WebClient())
+                        {
+                            web.Encoding = System.Text.Encoding.UTF8;
+                            steamPlace = ImageParsing.SteamLogoPlace(JToken.Parse(web.DownloadString("https://api.steamcmd.net/v1/info/" + id)), id) ?? string.Empty;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Util.Log("Steam logo spot lookup failed for " + game.Name + ": " + ex.Message);
+                        steamText.Text = "Couldn't reach Steam's library data. Try again later.";
+                        return;
+                    }
+                    finally
+                    {
+                        Mouse.OverrideCursor = null;
+                    }
+                }
+
+                var index = SpotIndex(steamPlace);
+                if (index < 0)
+                {
+                    steamText.Text = "Steam doesn't list a spot for this game.";
+                    return;
+                }
+
+                steamText.Text = "Steam's spot: " + SpotNames[index];
+                anchor = index;
+                markPlace();
+                draw();
+            };
+
+            // Auto Readability: an edge first, then only a little darkening if the logo still blends in
+            ((Button)find("btnAuto")).Click += delegate
             {
                 if (back == null || logo == null)
                 {
@@ -847,40 +1844,162 @@ namespace PlayniteToolkit
                     return;
                 }
 
+                var plain = measure(0);
+                lightLogo = plain.LightLogo;
+                if (!plain.Any || plain.Worst >= 3)
+                {
+                    darken.Value = 0;
+                    edge.SelectedIndex = 0; // already stands out on its own
+                    draw();
+                    return;
+                }
+
+                edge.SelectedIndex = plain.LightLogo ? 1 : 3;
+                edgeStrength.Value = plain.Worst < 1.6 ? 0.8 : 0.6;
                 var amount = 0.0;
-                var reading = measure(0);
-                var best = reading;
-                var bestAmount = 0.0;
-                while (reading.Any && reading.Worst < 4.5 && amount < 0.75)
+                var reading = plain;
+                while (reading.Worst < 2.5 && amount < 0.45)
                 {
                     amount += 0.05;
                     reading = measure(amount);
-                    if (reading.Worst > best.Worst)
-                    {
-                        best = reading;
-                        bestAmount = amount;
-                    }
                 }
 
-                reading = best;
-                amount = bestAmount;
-
-                lightLogo = reading.LightLogo;
-                darken.Value = Math.Min(0.8, amount);
-                if (amount < 0.01 && reading.Worst >= 4.5)
-                {
-                    edge.SelectedIndex = 0; // already stands out on its own
-                }
-                else
-                {
-                    edge.SelectedIndex = reading.LightLogo ? 1 : 3;
-                    edgeStrength.Value = amount > 0.4 ? 0.8 : 0.6;
-                }
-
+                darken.Value = reading.Worst > plain.Worst ? amount : 0;
                 draw();
             };
 
+            // settings that presets and "Use Last Settings" carry (not the pictures)
+            Func<Dictionary<string, string>> collect = () => new Dictionary<string, string>
+            {
+                { "anchor", anchor.ToString(Inv) },
+                { "buffer", buffer.Value.ToString(Inv) },
+                { "size", logoSize.Value.ToString(Inv) },
+                { "trim", trim.IsChecked == true ? "1" : "0" },
+                { "color", colorMode.ToString(Inv) },
+                { "sticker", sticker.IsChecked == true ? "1" : "0" },
+                { "stickerSize", stickerSize.Value.ToString(Inv) },
+                { "stickerColor", Hex(stickerColor) },
+                { "edge", edge.SelectedIndex.ToString(Inv) },
+                { "edgeStrength", edgeStrength.Value.ToString(Inv) },
+                { "edgeColor", Hex(edgeColor) },
+                { "zoom", zoom.Value.ToString(Inv) },
+                { "fill", Hex(fillColor) },
+                { "side", sideFade.Value.ToString(Inv) },
+                { "vignette", vignette.Value.ToString(Inv) },
+                { "top", topFade.Value.ToString(Inv) },
+                { "bottom", bottomFade.Value.ToString(Inv) },
+                { "dark", darken.Value.ToString(Inv) },
+                { "darkShape", darkShape.SelectedIndex.ToString(Inv) },
+                { "darkSize", darkSize.Value.ToString(Inv) },
+                { "darkColor", Hex(darkColor) }
+            };
+            Action<Dictionary<string, string>> apply = d =>
+            {
+                if (d == null)
+                {
+                    return;
+                }
+
+                quiet = true;
+                try
+                {
+                    anchor = (int)Num(d, "anchor", anchor);
+                    buffer.Value = Num(d, "buffer", buffer.Value);
+                    logoSize.Value = Num(d, "size", logoSize.Value);
+                    trim.IsChecked = Num(d, "trim", 1) > 0.5;
+                    colorMode = Math.Max(0, Math.Min(2, (int)Num(d, "color", 0)));
+                    sticker.IsChecked = Num(d, "sticker", 0) > 0.5;
+                    stickerSize.Value = Num(d, "stickerSize", stickerSize.Value);
+                    stickerColor = ParseHex(Str(d, "stickerColor")) ?? Colors.White;
+                    edge.SelectedIndex = Math.Max(0, Math.Min(3, (int)Num(d, "edge", 0)));
+                    edgeStrength.Value = Num(d, "edgeStrength", edgeStrength.Value);
+                    edgeColor = ParseHex(Str(d, "edgeColor"));
+                    zoom.Value = Num(d, "zoom", 1);
+                    fillColor = ParseHex(Str(d, "fill"));
+                    sideFade.Value = Num(d, "side", 0);
+                    vignette.Value = Num(d, "vignette", 0);
+                    topFade.Value = Num(d, "top", 0);
+                    bottomFade.Value = Num(d, "bottom", 0);
+                    darkShape.SelectedIndex = Math.Max(0, Math.Min(1, (int)Num(d, "darkShape", 1)));
+                    darken.Value = Num(d, "dark", 0);
+                    darkSize.Value = Num(d, "darkSize", darkSize.Value);
+                    darkColor = ParseHex(Str(d, "darkColor"));
+                }
+                finally
+                {
+                    quiet = false;
+                }
+
+                markPlace();
+                markColor();
+                rebuildBase();
+                draw();
+            };
+
+            var presetBox = (ComboBox)find("cmbPreset");
+            var presetPrefix = "preset-" + kindKey + ":";
+            var listing = false;
+            Action<string> fillPresets = select =>
+            {
+                listing = true;
+                presetBox.Items.Clear();
+                foreach (var key in store.Data.Keys.Where(k => k.StartsWith(presetPrefix)).OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+                {
+                    presetBox.Items.Add(key.Substring(presetPrefix.Length));
+                }
+
+                presetBox.SelectedItem = select;
+                listing = false;
+                ((Button)find("btnDeletePreset")).IsEnabled = presetBox.SelectedItem != null;
+                ((Button)find("btnLast")).IsEnabled = store.Get("last-" + kindKey) != null;
+            };
+            presetBox.SelectionChanged += delegate
+            {
+                ((Button)find("btnDeletePreset")).IsEnabled = presetBox.SelectedItem != null;
+                var name = presetBox.SelectedItem as string;
+                if (!listing && name != null)
+                {
+                    apply(store.Get(presetPrefix + name));
+                }
+            };
+            ((Button)find("btnSavePreset")).Click += delegate
+            {
+                var answer = api.Dialogs.SelectString("Name for this preset. It keeps placement, size, colors, sticker, edge, fades and darkening, not the pictures.",
+                    "Save Preset", presetBox.SelectedItem as string ?? string.Empty);
+                if (answer == null || !answer.Result || string.IsNullOrWhiteSpace(answer.SelectedString))
+                {
+                    return;
+                }
+
+                var name = answer.SelectedString.Trim();
+                store.Set(presetPrefix + name, collect());
+                fillPresets(name);
+            };
+            ((Button)find("btnDeletePreset")).Click += delegate
+            {
+                var name = presetBox.SelectedItem as string;
+                if (name != null && api.Dialogs.ShowMessage("Delete the preset \"" + name + "\"?", "Playnite Toolkit", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                {
+                    store.Set(presetPrefix + name, null);
+                    fillPresets(null);
+                }
+            };
+            ((Button)find("btnLast")).Click += delegate { apply(store.Get("last-" + kindKey)); };
+            fillPresets(null);
+
             // puts a picture file in as the background or the logo
+            Action<BitmapSource> useLogo = picture =>
+            {
+                logoSource = picture;
+                noLogo = false;
+                if (anchor < 0)
+                {
+                    logoCenter = new Point(outW / 2, outH / 2);
+                }
+
+                rebuildBase();
+                draw();
+            };
             Action<string, bool> useFile = (path, isLogo) =>
             {
                 try
@@ -888,16 +2007,12 @@ namespace PlayniteToolkit
                     var picture = MediaBorders.Load(path);
                     if (isLogo)
                     {
-                        logo = picture;
-                        noLogo = false;
-                        logoCenter = new Point(Width / 2, Height / 2);
-                    }
-                    else
-                    {
-                        back = picture;
-                        backCenter = new Point(Width / 2, Height / 2);
+                        useLogo(picture);
+                        return;
                     }
 
+                    back = picture;
+                    backCenter = new Point(outW / 2, outH / 2);
                     draw();
                 }
                 catch (Exception ex)
@@ -906,36 +2021,37 @@ namespace PlayniteToolkit
                 }
             };
 
+            Func<Func<string>, bool, Action> getting = (choose, isLogo) => () =>
+            {
+                string path;
+                try
+                {
+                    path = choose();
+                }
+                catch (Exception ex)
+                {
+                    api.Dialogs.ShowErrorMessage("Couldn't get that picture.\n\n" + ex.Message, "Playnite Toolkit");
+                    return;
+                }
+
+                if (path != null)
+                {
+                    useFile(path, isLogo);
+                }
+            };
             // a button that gets a picture (the "choose" function gives its file) for the background or the logo
             Func<bool, string, Func<string>, Button> make = (isLogo, text, choose) =>
             {
                 var button = new Button { Content = text, Padding = new Thickness(10, 3, 10, 3) };
-                button.Click += delegate
-                {
-                    string path;
-                    try
-                    {
-                        path = choose();
-                    }
-                    catch (Exception ex)
-                    {
-                        api.Dialogs.ShowErrorMessage("Couldn't get that picture.\n\n" + ex.Message, "Playnite Toolkit");
-                        return;
-                    }
-
-                    if (path != null)
-                    {
-                        useFile(path, isLogo);
-                    }
-                };
+                var run = getting(choose, isLogo);
+                button.Click += delegate { run(); };
                 return button;
             };
 
-            // buttons the width of the column, or two side by side
-            Action<Panel, Button> wide = (target, button) =>
+            Action<Panel, FrameworkElement> wide = (target, item) =>
             {
-                button.Margin = new Thickness(0, 0, 0, 6);
-                target.Children.Add(button);
+                item.Margin = new Thickness(0, 0, 0, 6);
+                target.Children.Add(item);
             };
             Action<Panel, Button, Button> pair = (target, left, right) =>
             {
@@ -973,8 +2089,8 @@ namespace PlayniteToolkit
                 return string.IsNullOrEmpty(chosen) ? null : chosen;
             };
 
-            var backPanel = (Panel)content.FindName("pnlBack");
-            var logoPanel = (Panel)content.FindName("pnlLogo");
+            var backPanel = (Panel)find("pnlBack");
+            var logoPanel = (Panel)find("pnlLogo");
 
             // the background can also be one plain color
             var plainColor = Color.FromRgb(0x20, 0x20, 0x20);
@@ -1000,15 +2116,23 @@ namespace PlayniteToolkit
                 var solid = BitmapSource.Create(8, 8, 96, 96, PixelFormats.Bgra32, null, pixels, 8 * 4);
                 solid.Freeze();
                 back = solid;
-                backCenter = new Point(Width / 2, Height / 2);
+                backCenter = new Point(outW / 2, outH / 2);
                 draw();
             };
 
             wide(backPanel, make(false, "Steam", () => fromSite(ImageSite.SteamPlus, ImageKind.Background)));
-            wide(backPanel, make(false, "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Background)));
-            wide(backPanel, make(false, "Other Sources", () => fromSite(ImageSite.Others, ImageKind.Background)));
-            // SteamGridDB has covers with no logo, which make good backgrounds
-            wide(backPanel, make(false, "SteamGridDB Covers", () =>
+
+            // SteamGridDB, with its no-logo covers (which make good backgrounds) behind the small arrow
+            var gridRow = new Grid();
+            gridRow.ColumnDefinitions.Add(new ColumnDefinition());
+            gridRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var gridMain = make(false, "SteamGridDB", () => fromSite(ImageSite.SteamGridDb, ImageKind.Background));
+            gridMain.Margin = new Thickness(0, 0, 3, 0);
+            var gridMore = new Button { Content = "\u25BE", Padding = new Thickness(9, 3, 9, 3), ToolTip = "More from SteamGridDB" };
+            Grid.SetColumn(gridMore, 1);
+            gridRow.Children.Add(gridMain);
+            gridRow.Children.Add(gridMore);
+            var coversRun = getting(() =>
             {
                 sources.TextlessFirst = true;
                 try
@@ -1019,8 +2143,20 @@ namespace PlayniteToolkit
                 {
                     sources.TextlessFirst = false;
                 }
-            }));
+            }, false);
+            var moreMenu = new ContextMenu();
+            var coversItem = new MenuItem { Header = "Covers With No Logo" };
+            coversItem.Click += delegate { coversRun(); };
+            moreMenu.Items.Add(coversItem);
+            gridMore.Click += delegate
+            {
+                moreMenu.PlacementTarget = gridMore;
+                moreMenu.Placement = PlacementMode.Bottom;
+                moreMenu.IsOpen = true;
+            };
+            wide(backPanel, gridRow);
 
+            wide(backPanel, make(false, "Other Sources", () => fromSite(ImageSite.Others, ImageKind.Background)));
             pair(backPanel, make(false, "File...", fromFile), setColor);
 
             wide(logoPanel, make(true, "Steam", () => fromSite(ImageSite.Steam, ImageKind.Logo)));
@@ -1029,11 +2165,22 @@ namespace PlayniteToolkit
             var none = new Button { Content = "No Logo", Padding = new Thickness(10, 3, 10, 3) };
             none.Click += delegate
             {
-                logo = null;
+                logoSource = null;
                 noLogo = true;
+                rebuildBase();
                 draw();
             };
             pair(logoPanel, make(true, "File...", fromFile), none);
+            var textButton = new Button { Content = "Text Logo...", Padding = new Thickness(10, 3, 10, 3) };
+            textButton.Click += delegate
+            {
+                var made = TextLogo(api, game, store);
+                if (made != null)
+                {
+                    useLogo(made);
+                }
+            };
+            wide(logoPanel, textButton);
 
             // pasted or dropped pictures: on a column, they go there; elsewhere a picture with see-through parts is taken as the logo
             var dropped = System.IO.Path.Combine(folder, "Pasted");
@@ -1061,16 +2208,16 @@ namespace PlayniteToolkit
             ok.Click += delegate
             {
                 // the same scene again at full size, so the saved picture matches the preview
-                var full = new Canvas { Width = Width, Height = Height, ClipToBounds = true };
+                var full = new Canvas { Width = outW, Height = outH, ClipToBounds = true };
                 RenderOptions.SetBitmapScalingMode(full, BitmapScalingMode.HighQuality);
                 var scene = newScene();
                 addTo(full, scene);
                 layout(scene, 1.0);
-                full.Measure(new Size(Width, Height));
-                full.Arrange(new Rect(0, 0, Width, Height));
+                full.Measure(new Size(outW, outH));
+                full.Arrange(new Rect(0, 0, outW, outH));
                 full.UpdateLayout();
 
-                var target = new RenderTargetBitmap((int)Width, (int)Height, 96, 96, PixelFormats.Pbgra32);
+                var target = new RenderTargetBitmap((int)outW, (int)outH, 96, 96, PixelFormats.Pbgra32);
                 target.Render(full);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(target));
@@ -1081,9 +2228,12 @@ namespace PlayniteToolkit
                     encoder.Save(stream);
                 }
 
+                store.Set("last-" + kindKey, collect());
                 window.DialogResult = true;
             };
 
+            markPlace();
+            markColor();
             draw();
             return window.ShowDialog() == true ? result : null;
         }
