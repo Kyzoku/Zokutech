@@ -435,22 +435,7 @@ namespace PlayniteToolkit
                     }
                     else
                     {
-                        var current = FilePath(game.BackgroundImage);
-                        if (current != null)
-                        {
-                            try
-                            {
-                                start = Load(current);
-                                if (start.PixelWidth == 1920 && start.PixelHeight == 620 && BorderPixels.Inspect(ToPixels(start), false) == BorderState.Done)
-                                {
-                                    start = new CroppedBitmap(start, new Int32Rect(2, 2, 1916, 616));
-                                }
-                            }
-                            catch (Exception)
-                            {
-                                start = null; // unreadable: pick another in the builder
-                            }
-                        }
+                        start = BuilderBackground(FilePath(game.BackgroundImage));
                     }
 
                     var folder = System.IO.Path.Combine(temp, cover ? "BuiltCover" : "Header");
@@ -933,6 +918,30 @@ namespace PlayniteToolkit
             }
 
             return Tuple.Create(460, 215);
+        }
+
+        /// <summary>A background file as the builder should start with it (without its old frame); null if there is none or it can't be read.</summary>
+        private static BitmapSource BuilderBackground(string path)
+        {
+            if (path == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var picture = Load(path);
+                if (picture.PixelWidth == 1920 && picture.PixelHeight == 620 && BorderPixels.Inspect(ToPixels(picture), false) == BorderState.Done)
+                {
+                    return new CroppedBitmap(picture, new Int32Rect(2, 2, 1916, 616));
+                }
+
+                return picture;
+            }
+            catch (Exception)
+            {
+                return null; // unreadable: pick another in the builder
+            }
         }
 
         private static string Current(Game game, ImageKind kind)

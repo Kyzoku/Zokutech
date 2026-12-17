@@ -26,6 +26,10 @@ namespace PlayniteToolkit
             public string File;   // the finished picture, null if nothing was found
             public string Origin; // "Steam", "border added", ...
             public CheckBox Box;
+            public bool Built; // a header put together from a background and a logo
+            public string Back; // the pictures it was built from
+            public string Logo;
+            public int Spot;
         }
 
         private static string KindName(ImageKind kind)
@@ -58,8 +62,9 @@ namespace PlayniteToolkit
             var copiesBox = tick("Also Give to Same-Name Copies", true);
             var againBox = tick("Include Skipped Games", false);
             var replaceBox = tick("Replace Existing Images", false);
-            var sourcesNote = Line("Pictures come from Steam, then SteamGridDB. Up to " + PerRun +
-                " games are reviewed at a time; run it again for the next ones.");
+            var sourcesNote = Line("Pictures come from Steam, then SteamGridDB, then GOG. A header none of them has is built " +
+                "from a background and a logo, unticked. Up to " + PerRun +
+                " games with pictures are reviewed at a time; run it again for the next ones.");
             sourcesNote.Margin = new Thickness(0, 14, 0, 0);
             panel.Children.Add(sourcesNote);
             if (!Confirm("Get Images", "Start", panel))
@@ -80,7 +85,7 @@ namespace PlayniteToolkit
 
             var giveCopies = copiesBox.IsChecked == true;
             var replace = replaceBox.IsChecked == true;
-            var skipFile = System.IO.Path.Combine(dataPath, "batch-skipped.txt");
+            var skipFile = System.IO.Path.Combine(dataPath, "batch-skipped-2.txt");
             var skipped = new HashSet<string>(File.Exists(skipFile) ? File.ReadAllLines(skipFile) : new string[0]);
             var library = api.Database.Games.ToList().ToLookup(g => SeriesDates.Key(g.Name));
             var temp = Util.NewTempDir();
@@ -181,15 +186,14 @@ namespace PlayniteToolkit
                         {
                             try
                             {
-                                // the exact name on both sites first, then without "Definitive Edition" and the like
-                                var sites = useSgdb ? new[] { ImageSite.Steam, ImageSite.SteamGridDb } : new[] { ImageSite.Steam };
-                                if (!sites.Any(site => Fetch(item, site, game.Name, temp)))
+                                var picture = Find(game, kind, useSgdb, temp);
+                                if (picture != null)
                                 {
-                                    var shorter = ImageParsing.BaseName(game.Name);
-                                    if (shorter != ImageParsing.CleanName(game.Name))
-                                    {
-                                        sites.Any(site => Fetch(item, site, shorter, temp));
-                                    }
+                                    FromFile(item, picture.Item1, picture.Item2, temp);
+                                }
+                                else if (kind == ImageKind.Icon)
+                                {
+                                    BuildHeader(item, useSgdb, temp);
                                 }
 
                                 errors = 0;
@@ -206,7 +210,8 @@ namespace PlayniteToolkit
                         found.Add(item);
                     }
 
-                    if (found.Count > before)
+                    // games with nothing found don't use up the run's limit, as they are tried again every time
+                    if (found.Skip(before).Any(p => p.File != null))
                     {
                         shown++;
                     }
@@ -241,14 +246,52 @@ namespace PlayniteToolkit
             }
         }
 
-        /// <summary>The site's top picture for the game called "wanted"; false if it has none.</summary>
-        private bool Fetch(Proposal item, ImageSite site, string wanted, string temp)
+        /// <summary>
+        /// The first picture any site has for the game, as (downloaded file, where from); null if none does.
+        /// The exact name on every site first, then without "Definitive Edition" and the like.
+        /// </summary>
+        private Tuple<string, string> Find(Game game, ImageKind kind, bool useSgdb, string temp)
         {
-            var game = item.Game;
-            var matches = Task.Run(() => sources.Search(site, game, wanted, item.Kind)).GetAwaiter().GetResult();
+            var sites = new List<ImageSite> { ImageSite.Steam };
+            if (useSgdb)
+            {
+                sites.Add(ImageSite.SteamGridDb);
+            }
+
+            sites.Add(ImageSite.Gog);
+            var names = new List<string> { game.Name };
+            var shorter = ImageParsing.BaseName(game.Name);
+            if (shorter != ImageParsing.CleanName(game.Name))
+            {
+                names.Add(shorter);
+            }
+
+            foreach (var wanted in names)
+            {
+                foreach (var site in sites)
+                {
+                    var picture = Fetch(game, kind, site, wanted, temp);
+                    if (picture != null)
+                    {
+                        return picture;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The site's top picture for the game called "wanted"; null if it has none.</summary>
+        private Tuple<string, string> Fetch(Game game, ImageKind kind, ImageSite site, string wanted, string temp)
+        {
+            var matches = Task.Run(() => sources.Search(site, game, wanted, kind)).GetAwaiter().GetResult();
             var name = SeriesDates.Key(wanted);
             var shortened = wanted != game.Name;
-            var match = !shortened && matches.Count > 0 && ImageSources.SteamId(game) != null
+
+            // the first result is certain only when it was looked up by the game's own store ID
+            var byId = !shortened && matches.Count > 0 &&
+                (site == ImageSite.Gog ? ImageSources.IsOwnGog(game, matches[0]) : ImageSources.SteamId(game) != null);
+            var match = byId
                 ? matches[0]
                 : matches.FirstOrDefault(m => SeriesDates.Key(Regex.Replace(m.Name ?? string.Empty, @" \(\d{4}\)$", string.Empty)) == name);
             if (match == null && shortened)
@@ -259,10 +302,10 @@ namespace PlayniteToolkit
 
             if (match == null)
             {
-                return false;
+                return null;
             }
 
-            var images = Task.Run(() => sources.Images(site, match, item.Kind)).GetAwaiter().GetResult();
+            var images = Task.Run(() => sources.Images(site, match, kind)).GetAwaiter().GetResult();
             foreach (var image in images.Take(3))
             {
                 var bytes = Task.Run(() => ImageSources.Download(image.Full)).GetAwaiter().GetResult();
@@ -276,14 +319,57 @@ namespace PlayniteToolkit
                     continue;
                 }
 
-                var raw = System.IO.Path.Combine(temp, "download");
+                var raw = System.IO.Path.Combine(temp, "download-" + Guid.NewGuid().ToString("N"));
                 File.WriteAllBytes(raw, bytes);
-                var origin = site == ImageSite.Steam ? "Steam" : "SteamGridDB";
-                FromFile(item, raw, shortened ? origin + ", matched as " + match.Name : origin, temp);
-                return true;
+                var origin = ImageSources.SiteName(site);
+                return Tuple.Create(raw, shortened ? origin + ", matched as " + match.Name : origin);
             }
 
-            return false;
+            return null;
+        }
+
+        /// <summary>Makes a header from a background and a logo, the way the builder would; leaves the item empty if it can't.</summary>
+        private void BuildHeader(Proposal item, bool useSgdb, string temp)
+        {
+            var logo = Find(item.Game, ImageKind.Logo, useSgdb, temp);
+            if (logo == null)
+            {
+                return;
+            }
+
+            var back = Find(item.Game, ImageKind.Background, useSgdb, temp);
+            if (back == null)
+            {
+                return;
+            }
+
+            var spot = HeaderBuilder.SteamSpot(ImageSources.SteamId(item.Game));
+            try
+            {
+                string made = null;
+                var folder = System.IO.Path.Combine(temp, "built");
+                Directory.CreateDirectory(folder);
+                // the builder draws with WPF, so this part runs on Playnite's window thread
+                api.MainView.UIDispatcher.Invoke(new Action(() =>
+                {
+                    var start = new BuilderStart { Logo = Load(logo.Item1), Spot = spot, Silent = true };
+                    made = HeaderBuilder.Build(api, sources, item.Game, Load(back.Item1), folder, false, start);
+                }));
+                if (made == null)
+                {
+                    return;
+                }
+
+                FromFile(item, made, "built: " + back.Item2 + " background + " + logo.Item2 + " logo", temp);
+                item.Built = true;
+                item.Back = back.Item1;
+                item.Logo = logo.Item1;
+                item.Spot = spot;
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Couldn't build a header for " + item.Game.Name + ": " + ex.Message);
+            }
         }
 
         /// <summary>Crops the middle of a picture to shape and adds the border.</summary>
@@ -371,8 +457,8 @@ namespace PlayniteToolkit
                     var item = one;
                     item.Box = new CheckBox
                     {
-                        Content = Line(KindName(item.Kind) + (item.File == null ? "  (nothing found)" : string.Empty)),
-                        IsChecked = !replace && item.File != null,
+                        Content = Line(KindName(item.Kind) + (item.File == null ? "  (nothing found)" : item.Built ? "  (built)" : string.Empty)),
+                        IsChecked = !replace && item.File != null && !item.Built,
                         IsEnabled = item.File != null,
                         Margin = new Thickness(16, 3, 0, 0)
                     };
@@ -424,7 +510,14 @@ namespace PlayniteToolkit
                                     return;
                                 }
 
-                                FromFile(item, path, text, temp);
+                                var builder = text.StartsWith("Build a ");
+                                FromFile(item, path, builder ? "made in the builder" : text, temp);
+                                if (!builder)
+                                {
+                                    item.Built = false; // a ready-made picture took its place
+                                }
+
+                                item.Box.Content = Line(KindName(item.Kind) + (item.Built ? "  (built)" : string.Empty));
                                 item.Box.IsEnabled = true;
                                 item.Box.IsChecked = true;
                                 render(group);
@@ -455,6 +548,32 @@ namespace PlayniteToolkit
                     add("SteamGridDB", () => fromSite(ImageSite.SteamGridDb));
                     add("Other Sources", () => fromSite(ImageSite.Others));
                     add("A File", () => api.Dialogs.SelectFile("Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif"));
+                    if (item.Kind != ImageKind.Background)
+                    {
+                        var cover = item.Kind == ImageKind.Cover;
+                        add(cover ? "Build a Cover..." : "Build a Header...", () =>
+                        {
+                            var folder = System.IO.Path.Combine(temp, cover ? "edited-cover" : "edited-header");
+                            Directory.CreateDirectory(folder);
+                            if (item.Built)
+                            {
+                                // the same pictures it was built from
+                                var start = new BuilderStart { Logo = Load(item.Logo), Spot = item.Spot };
+                                return HeaderBuilder.Build(api, sources, item.Game, Load(item.Back), folder, cover, start);
+                            }
+
+                            BitmapSource back = null;
+                            if (!cover) // a wide background makes a poor cover, so you pick one in the builder
+                            {
+                                // the new background in this review, else the game's own
+                                var newBack = group.FirstOrDefault(p => p.Kind == ImageKind.Background && p.File != null);
+                                back = BuilderBackground(newBack != null ? newBack.File : FilePath(item.Game.BackgroundImage));
+                            }
+
+                            return HeaderBuilder.Build(api, sources, item.Game, back, folder, cover);
+                        });
+                    }
+
                     detail.Children.Add(choose);
                 }
             };
@@ -472,7 +591,7 @@ namespace PlayniteToolkit
             ListTools.Track(allBoxes, tally, ok, "Save Ticked");
             var bar = ListTools.TopBar(replace
                 ? "Tick the pictures to replace. Choosing a different picture ticks it too. Nothing else changes."
-                : "Untick any you don't want. Choosing a different picture ticks it too. Games with nothing found are unticked.",
+                : "Untick any you don't want. Choosing a different picture ticks it too. Built headers and games with nothing found are unticked.",
                 tally, allBoxes);
             DockPanel.SetDock(bar, Dock.Top);
             content.Children.Add(bar);
@@ -519,9 +638,10 @@ namespace PlayniteToolkit
                     var key = item.Game.Id + " " + item.Kind;
                     if (item.Box.IsChecked != true)
                     {
-                        if (!replace)
+                        // keeping a picture you have isn't "skipped", and nothing found is tried again next time
+                        if (!replace && item.File != null)
                         {
-                            skipped.Add(key); // keeping a picture you have isn't "skipped"
+                            skipped.Add(key);
                         }
 
                         continue;

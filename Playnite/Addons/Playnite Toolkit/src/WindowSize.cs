@@ -31,6 +31,22 @@ namespace PlayniteToolkit
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MonitorDetails
+        {
+            public int Size;
+            public Rect32 Whole;
+            public Rect32 Work; // without the taskbar
+            public uint Flags;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorDetails details);
+
+        private const uint NoSize = 0x0001;
         private const uint NoZOrder = 0x0004;
         private const uint NoActivate = 0x0010;
 
@@ -63,6 +79,52 @@ namespace PlayniteToolkit
             }
 
             return all;
+        }
+
+        /// <summary>The usable area of the screen the window is on, in the window's own units; the main screen's if unknown.</summary>
+        public static Rect WorkArea(Window window)
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            var details = new MonitorDetails { Size = Marshal.SizeOf(typeof(MonitorDetails)) };
+            var source = PresentationSource.FromVisual(window);
+            if (handle == IntPtr.Zero || source == null || !GetMonitorInfo(MonitorFromWindow(handle, 2), ref details)) // 2 = nearest
+            {
+                return SystemParameters.WorkArea;
+            }
+
+            var scaleX = source.CompositionTarget.TransformToDevice.M11;
+            var scaleY = source.CompositionTarget.TransformToDevice.M22;
+            return new Rect(details.Work.Left / scaleX, details.Work.Top / scaleY,
+                (details.Work.Right - details.Work.Left) / scaleX, (details.Work.Bottom - details.Work.Top) / scaleY);
+        }
+
+        /// <summary>Where the window is now, in screen pixels.</summary>
+        public static Point Position(Window window)
+        {
+            Rect32 now;
+            return GetWindowRect(new WindowInteropHelper(window).Handle, out now) ? new Point(now.Left, now.Top) : new Point();
+        }
+
+        public static void MoveTo(Window window, Point pixels)
+        {
+            SetWindowPos(new WindowInteropHelper(window).Handle, IntPtr.Zero, (int)pixels.X, (int)pixels.Y, 0, 0, NoSize | NoZOrder | NoActivate);
+        }
+
+        /// <summary>Puts the window in the middle of its screen, with the title bar never above the top.</summary>
+        public static void Center(Window window)
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            var details = new MonitorDetails { Size = Marshal.SizeOf(typeof(MonitorDetails)) };
+            Rect32 now;
+            if (handle == IntPtr.Zero || !GetWindowRect(handle, out now) || !GetMonitorInfo(MonitorFromWindow(handle, 2), ref details))
+            {
+                return;
+            }
+
+            var work = details.Work;
+            var x = work.Left + (work.Right - work.Left - (now.Right - now.Left)) / 2;
+            var y = work.Top + (work.Bottom - work.Top - (now.Bottom - now.Top)) / 2;
+            MoveTo(window, new Point(Math.Max(work.Left, x), Math.Max(work.Top, y)));
         }
 
         /// <summary>Call before the window is shown. Its current Width/Height are used until a size has been saved.</summary>

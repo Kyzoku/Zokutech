@@ -144,40 +144,41 @@ namespace PlayniteToolkit
     /// <summary>Reads a SQLite file with the copy of SQLite that comes with Windows 10 and 11 (winsqlite3.dll).</summary>
     internal sealed class SqliteReader : IDisposable
     {
+        // Windows' copy is built as StdCall, unlike the usual sqlite3.dll; Cdecl here can crash 32-bit Playnite
         private const string Dll = "winsqlite3.dll";
         private IntPtr db;
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_open_v2(byte[] filename, out IntPtr db, int flags, IntPtr vfs);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_close(IntPtr db);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_prepare_v2(IntPtr db, byte[] sql, int length, out IntPtr statement, IntPtr tail);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_bind_text(IntPtr statement, int index, byte[] text, int length, IntPtr destructor);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_bind_int64(IntPtr statement, int index, long value);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_step(IntPtr statement);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern IntPtr sqlite3_column_text(IntPtr statement, int column);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_column_bytes(IntPtr statement, int column);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_column_count(IntPtr statement);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_finalize(IntPtr statement);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern IntPtr sqlite3_errmsg(IntPtr db);
 
         private static byte[] Utf8(string text, bool ending)
@@ -193,10 +194,10 @@ namespace PlayniteToolkit
             return withEnd;
         }
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_reset(IntPtr statement);
 
-        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
         private static extern int sqlite3_bind_null(IntPtr statement, int index);
 
         public SqliteReader(string path) : this(path, false)

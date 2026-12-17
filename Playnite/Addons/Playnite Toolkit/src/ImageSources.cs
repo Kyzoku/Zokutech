@@ -336,6 +336,12 @@ namespace PlayniteToolkit
             }
         }
 
+        /// <summary>True if this GOG result is the game's own entry in the GOG library.</summary>
+        internal static bool IsOwnGog(Game game, RemoteGame match)
+        {
+            return game.PluginId == GogLibrary && match.Id == game.GameId;
+        }
+
         internal static string SteamId(Game game)
         {
             if (game.PluginId == SteamLibrary)

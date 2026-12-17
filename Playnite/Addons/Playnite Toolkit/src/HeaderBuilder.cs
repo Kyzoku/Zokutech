@@ -19,6 +19,14 @@ using Playnite.SDK.Models;
 
 namespace PlayniteToolkit
 {
+    /// <summary>What the builder starts with when Get Images builds a header.</summary>
+    internal class BuilderStart
+    {
+        public BitmapSource Logo;
+        public int Spot = 4; // 0-8 in the 3 x 3 grid
+        public bool Silent; // make the picture without showing the window
+    }
+
     /// <summary>Makes a header or cover: a logo placed on a background.</summary>
     internal static class HeaderBuilder
     {
@@ -1353,9 +1361,35 @@ namespace PlayniteToolkit
 
         private static readonly string[] SpotNames = { "Top Left", "Top Center", "Top Right", "Middle Left", "Center", "Middle Right", "Bottom Left", "Bottom Center", "Bottom Right" };
 
-        /// <summary>The finished picture saved into "folder", or null if cancelled.</summary>
-        public static string Build(IPlayniteAPI api, ImageSources sources, Game game, BitmapSource currentBackground, string folder, bool cover)
+        /// <summary>Where Steam puts this app's logo, as a place in the 3 x 3 grid; the middle if unknown.</summary>
+        public static int SteamSpot(string appId)
         {
+            if (string.IsNullOrEmpty(appId))
+            {
+                return 4;
+            }
+
+            try
+            {
+                using (var web = new System.Net.WebClient())
+                {
+                    web.Encoding = System.Text.Encoding.UTF8;
+                    var json = JToken.Parse(web.DownloadString("https://api.steamcmd.net/v1/info/" + appId));
+                    var index = SpotIndex(ImageParsing.SteamLogoPlace(json, appId));
+                    return index < 0 ? 4 : index;
+                }
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Steam logo spot lookup failed for app " + appId + ": " + ex.Message);
+                return 4;
+            }
+        }
+
+        /// <summary>The finished picture saved into "folder", or null if cancelled.</summary>
+        public static string Build(IPlayniteAPI api, ImageSources sources, Game game, BitmapSource currentBackground, string folder, bool cover, BuilderStart begin = null)
+        {
+            var silent = begin != null && begin.Silent;
             var outW = cover ? 600.0 : 920.0;
             var outH = cover ? 900.0 : 430.0;
             var kindKey = cover ? "cover" : "header";
@@ -1376,11 +1410,15 @@ namespace PlayniteToolkit
             window.MinHeight = Math.Min(560, screen.Height - 40);
             window.Width = Math.Max(window.MinWidth, Math.Min(screen.Width, Num(sizes, kindKey + "W", cover ? 1360 : 1340)));
             window.Height = Math.Max(window.MinHeight, Math.Min(screen.Height, Num(sizes, kindKey + "H", cover ? 900 : 820)));
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            if (!silent)
+            {
+                window.Owner = api.Dialogs.GetCurrentAppWindow();
+            }
+
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             window.Closing += delegate
             {
-                if (window.WindowState != WindowState.Normal)
+                if (silent || window.WindowState != WindowState.Normal)
                 {
                     return;
                 }
@@ -1398,13 +1436,14 @@ namespace PlayniteToolkit
             ColorPicker.RecentFile = System.IO.Path.Combine(sources.Folder, "recent-colors.txt");
             ColorPicker.Shot = () =>
             {
-                // the preview as a picture (without the dashed guide), for picking colors from it
-                var w = (int)Math.Max(1, Math.Round(canvas.ActualWidth));
-                var h = (int)Math.Max(1, Math.Round(canvas.ActualHeight));
+                // the preview as a picture (without the dashed guide), for picking colors from it;
+                // drawn at the finished size, so it stays sharp when shown large
+                var w = (int)outW;
+                var h = (int)outH;
                 var visual = new DrawingVisual();
                 using (var dc = visual.RenderOpen())
                 {
-                    dc.DrawRectangle(new VisualBrush(canvas) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, w, h) }, null, new Rect(0, 0, w, h));
+                    dc.DrawRectangle(new VisualBrush(canvas) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, Math.Max(1, canvas.ActualWidth), Math.Max(1, canvas.ActualHeight)) }, null, new Rect(0, 0, w, h));
                 }
 
                 var shot = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
@@ -1461,6 +1500,7 @@ namespace PlayniteToolkit
             var steamText = (TextBlock)find("txtSteam");
             ok.Content = cover ? "Use This Cover" : "Use This Header";
             logoSize.Value = cover ? 0.75 : 0.6;
+            buffer.Value = cover ? 0.08 : 0.04;
 
             BitmapSource back = currentBackground;
             BitmapSource logoSource = null; // the logo as chosen
@@ -2324,7 +2364,7 @@ namespace PlayniteToolkit
             };
 
             // Auto Readability: an edge first, then only a little darkening if the logo still blends in
-            ((Button)find("btnAuto")).Click += delegate
+            Action readability = () =>
             {
                 if (back == null || logo == null)
                 {
@@ -2355,6 +2395,7 @@ namespace PlayniteToolkit
                 darken.Value = reading.Worst > plain.Worst ? amount : 0;
                 draw();
             };
+            ((Button)find("btnAuto")).Click += delegate { readability(); };
 
             // settings that presets and "Use Last Settings" carry (not the pictures)
             Func<Dictionary<string, string>> collectBasic = () => new Dictionary<string, string>
@@ -2704,7 +2745,7 @@ namespace PlayniteToolkit
             ImageInput.AllowPaste(content, dropped, guess, problem);
 
             string result = null;
-            ok.Click += delegate
+            Action save = () =>
             {
                 // the same scene again at full size, so the saved picture matches the preview
                 var full = new Canvas { Width = outW, Height = outH, ClipToBounds = true };
@@ -2726,7 +2767,10 @@ namespace PlayniteToolkit
                 {
                     encoder.Save(stream);
                 }
-
+            };
+            ok.Click += delegate
+            {
+                save();
                 store.Set("last-" + kindKey, collect());
                 window.DialogResult = true;
             };
@@ -2734,6 +2778,27 @@ namespace PlayniteToolkit
             markPlace();
             markColor();
             draw();
+            if (begin != null && begin.Logo != null)
+            {
+                logoSource = begin.Logo;
+                anchor = begin.Spot;
+                markPlace();
+                rebuildBase();
+                draw();
+                readability();
+            }
+
+            if (silent)
+            {
+                if (back != null && logo != null)
+                {
+                    save();
+                }
+
+                window.Close();
+                return result;
+            }
+
             return window.ShowDialog() == true ? result : null;
         }
     }

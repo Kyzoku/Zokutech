@@ -33,7 +33,8 @@ namespace PlayniteToolkit
 
         private static readonly string Xaml = @"
 <StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""540"">
+            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Orientation=""Horizontal"">
+  <StackPanel Width=""540"">
     <StackPanel Orientation=""Horizontal"">
         <Grid Width=""256"" Height=""200"" ClipToBounds=""True"" Cursor=""Cross"" x:Name=""grdSV"" Background=""Transparent"">
             <Image x:Name=""imgSV"" Stretch=""Fill""/>
@@ -54,14 +55,11 @@ namespace PlayniteToolkit
                 <TextBlock " + Fg + @" Text=""Hex"" Width=""40"" VerticalAlignment=""Center""/>
                 <TextBox x:Name=""txtHex""/>
             </DockPanel>
-            <Button x:Name=""btnPick"" Content=""Pick From Picture"" Padding=""10,3"" Margin=""0,10,0,0""/>
+            <Button x:Name=""btnPick"" Content=""Pick from Picture"" Padding=""10,3"" Margin=""0,10,0,0""/>
             <TextBlock " + Fg + @" x:Name=""txtPick"" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,4,0,0""
                        Text=""Shows the picture you're building; click it to take a color.""/>
         </StackPanel>
     </StackPanel>
-    <Border x:Name=""brdShot"" Visibility=""Collapsed"" Margin=""0,12,0,0"" HorizontalAlignment=""Center"">
-        <Image x:Name=""imgShot"" Stretch=""Uniform"" MaxHeight=""240"" MaxWidth=""500"" Cursor=""Cross""/>
-    </Border>
     " + Head("FROM THIS PICTURE", "hdrFromPic") + @"
     <WrapPanel x:Name=""pnlFromPic""/>
     " + Head("RECENT", "hdrRecent") + @"
@@ -72,6 +70,10 @@ namespace PlayniteToolkit
         <Button x:Name=""btnOk"" Content=""Use This Color"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
         <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
     </StackPanel>
+  </StackPanel>
+  <Border x:Name=""brdShot"" Visibility=""Collapsed"" Margin=""20,0,0,0"" VerticalAlignment=""Top"">
+      <Image x:Name=""imgShot"" Stretch=""Uniform"" HorizontalAlignment=""Left"" VerticalAlignment=""Top"" Cursor=""Cross""/>
+  </Border>
 </StackPanel>";
 
         private static readonly string[] Basics = { "000000", "444444", "888888", "FFFFFF", "E53935", "FB8C00", "FDD835", "43A047", "1E88E5", "8E24AA", "5A1E14", "14213D" };
@@ -391,10 +393,40 @@ namespace PlayniteToolkit
                     var shotPx = Px.From(shot, int.MaxValue);
                     var image = (Image)root.FindName("imgShot");
                     image.Source = shot;
+                    var home = new Point(); // where the window was before the picture opened
                     ((Button)root.FindName("btnPick")).Click += delegate
                     {
                         var holder = (UIElement)root.FindName("brdShot");
-                        holder.Visibility = holder.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                        var window = Window.GetWindow(root);
+                        if (window == null)
+                        {
+                            return;
+                        }
+
+                        var opening = holder.Visibility != Visibility.Visible;
+                        if (opening)
+                        {
+                            home = WindowSize.Position(window);
+                            // as large as fits beside the controls on this screen
+                            var screen = WindowSize.WorkArea(window);
+                            image.MaxWidth = Math.Max(300, Math.Min(920, screen.Width - 660));
+                            image.MaxHeight = Math.Max(240, Math.Min(760, screen.Height - 110));
+                        }
+
+                        holder.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+
+                        // move once the window has taken its new size
+                        window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, new Action(() =>
+                        {
+                            if (opening)
+                            {
+                                WindowSize.Center(window);
+                            }
+                            else
+                            {
+                                WindowSize.MoveTo(window, home);
+                            }
+                        }));
                     };
                     Action<Point> take = p =>
                     {
