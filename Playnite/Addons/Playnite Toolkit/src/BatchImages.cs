@@ -501,6 +501,7 @@ namespace PlayniteToolkit
             window.Width = 1050;
             window.Height = 720;
             window.ResizeMode = ResizeMode.CanResize;
+            WindowSize.Keep(window, "get-images-review");
             window.Owner = api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             return window.ShowDialog() == true;

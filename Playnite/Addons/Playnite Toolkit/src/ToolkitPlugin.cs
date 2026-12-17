@@ -33,6 +33,7 @@ namespace PlayniteToolkit
         private readonly ClaudeEdits claude;
         private readonly OwnedGamesSync owned;
         private readonly MediaBorders borders;
+        private readonly ArtQueue artQueue;
         private readonly ImageSources sources;
         private readonly ConsistencyCheck check;
         private readonly SteamGuides guides;
@@ -79,6 +80,7 @@ namespace PlayniteToolkit
             ages = new AppAges(api, GetPluginUserDataPath());
             updates = new AppUpdates(api, GetPluginUserDataPath(), ages);
             ages.Changed = updates.SyncHeaders;
+            artQueue = new ArtQueue(api, borders, updates);
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
@@ -210,6 +212,10 @@ namespace PlayniteToolkit
                 }
 
                 yield return Item(more, "Add or Fix Image Borders...", () => borders.FixCurrent(selected));
+                yield return Item(more, "-", null);
+                yield return Item(more, "Art Queue...", () => artQueue.Show(selected[0]));
+                yield return Item(more, "Mark Art Done", () => artQueue.MarkDone(selected));
+                yield return Item(more, "Mark Art Not Done", () => artQueue.MarkNotDone(selected));
             }
 
             if (anyApp)
@@ -267,6 +273,7 @@ namespace PlayniteToolkit
             const string setup = "Settings";
             const string steam = "Steam Guides";
             const string apps = "Apps";
+            const string art = "Art";
             var tools = new[]
             {
                 new ToolEntry(transfer, "Import Game(s)...", "Adds games exported from another Playnite.", games.Import),
@@ -275,6 +282,7 @@ namespace PlayniteToolkit
                 new ToolEntry(transfer, "Clean Up Leftover Extension Data...", "Finds data folders that no installed add-on uses. The ones you tick go to the Recycle Bin.", pack.CleanUpExtensionData),
                 new ToolEntry(transfer, "Clean Up Toolkit Backups...", "Removes old copies the Toolkit kept of replaced pictures, Claude edits and packs, plus leftover downloads. You see the sizes first.", cleanup.Run),
                 new ToolEntry(transfer, "Restore Extension Data...", "Puts folders back from a backup made by the cleanup.", pack.RestoreExtensionData),
+                new ToolEntry(art, "Art Queue...", "Games whose header, cover or background isn't marked done yet, with a report of how far along you are. Set, build or approve art in one window.", artQueue.Show),
                 new ToolEntry(edits, "Export Unfinished Games...", "Saves the next games that aren't finished to a file for Claude to work on. Changes nothing.", claude.ExportUnfinished),
                 new ToolEntry(edits, "Apply Edits from Claude...", "Shows old and new values from Claude's file, then changes only what you leave ticked.", claude.Apply),
                 new ToolEntry(edits, "Undo Last Claude Edits", "Puts back the values from before the last Apply.", claude.Undo),
@@ -306,10 +314,14 @@ namespace PlayniteToolkit
             // Unpack ends with "now exit Playnite", so the window mustn't come back over it
             tools.First(t => t.Name == "Unpack Theme & Settings...").StayClosed = true;
 
-            var groups = new[] { ToolkitWindow.Home, "LIBRARY", apps, steam, edits, list, "MAINTENANCE", transfer, setup };
+            var groups = new[] { ToolkitWindow.Home, "LIBRARY", art, apps, steam, edits, list, "MAINTENANCE", transfer, setup };
             ToolkitWindow.SizeFile = System.IO.Path.Combine(GetPluginUserDataPath(), "window-size.txt");
             ToolkitWindow.Show(PlayniteApi, groups, tools, () => HomePage(tools), Run,
-                new Dictionary<string, Func<Action<ToolEntry>, System.Windows.UIElement>> { { apps, updates.AppsView } });
+                new Dictionary<string, Func<Action<ToolEntry>, System.Windows.UIElement>>
+                {
+                    { apps, updates.AppsView },
+                    { art, p => artQueue.ArtView(p, tools.First(t => t.Name == "Art Queue...")) }
+                });
         }
 
         private HomeData HomePage(ToolEntry[] tools)
@@ -363,6 +375,20 @@ namespace PlayniteToolkit
                     ? "Last checked " + lastCheck.Value.ToString("MMM d, yyyy") + ". Also runs by itself each month."
                     : "Not checked yet."
             });
+            try
+            {
+                var art = artQueue.Counts();
+                home.Quick.Add(new QuickAction
+                {
+                    Tool = tool("Art Queue..."),
+                    Note = string.Format("Not done yet: {0:N0} headers, {1:N0} covers, {2:N0} backgrounds.", art[3] - art[0], art[3] - art[1], art[3] - art[2])
+                });
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't count the art for the Home page");
+            }
+
             home.Quick.Add(new QuickAction
             {
                 Tool = tool("Export Unfinished Games..."),

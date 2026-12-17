@@ -661,6 +661,7 @@ namespace PlayniteToolkit
                         game.Modified = DateTime.Now;
                         api.Database.Games.Update(game);
                         RemoveOld(game, old);
+                        ArtMarks.SetMany(new[] { game.Id }, new[] { ImageKind.Icon, ImageKind.Cover, ImageKind.Background }, true);
 
                         entry.Color = row.Color;
                         entry.Style = row.Style;

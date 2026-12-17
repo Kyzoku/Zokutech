@@ -350,7 +350,7 @@ namespace PlayniteToolkit
         {
             // the box is filled like the table, with a lighter outline
             box.SetBinding(Control.BackgroundProperty, new System.Windows.Data.Binding("Background") { Source = searchBox });
-            box.BorderBrush = new SolidColorBrush(Color.FromArgb(0xAA, 0xFF, 0xFF, 0xFF));
+            box.BorderBrush = ArtQueue.BoxEdge;
         }
 
         /// <summary>Source boxes for just the chosen apps.</summary>

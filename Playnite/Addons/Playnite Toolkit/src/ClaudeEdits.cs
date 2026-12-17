@@ -1230,6 +1230,7 @@ namespace PlayniteToolkit
             window.Width = 1180;
             window.Height = 760;
             window.ResizeMode = ResizeMode.CanResize;
+            WindowSize.Keep(window, "apply-edits");
             window.Owner = api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
 

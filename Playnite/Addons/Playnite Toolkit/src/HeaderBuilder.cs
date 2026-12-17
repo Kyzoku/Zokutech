@@ -136,6 +136,7 @@ namespace PlayniteToolkit
                         </StackPanel>
                     </DockPanel>
                     " + SliderRow("Buffer", "Edge Buffer", 0, 0.15, 0.04) + SliderRow("Logo", "Logo Size", 0.1, 1.5, 0.6) + @"
+                    <CheckBox x:Name=""chkGuide"" Content=""Show Edge Buffer Line"" IsChecked=""True"" Margin=""0,4,0,0""/>
                     <CheckBox x:Name=""chkTrim"" Content=""Trim Empty Edges"" IsChecked=""True"" Margin=""0,4,0,0""/>
                     " + Line + Head("LOGO COLOR", 0) + @"
                     <UniformGrid Columns=""4"">
@@ -1010,6 +1011,7 @@ namespace PlayniteToolkit
             window.Content = content;
             window.SizeToContent = SizeToContent.Manual;
             window.ResizeMode = ResizeMode.CanResize;
+            WindowSize.Keep(window, "dialog-" + key);
             var screen = SystemParameters.WorkArea;
             var sizes = store.Get("window");
             window.MinWidth = Math.Min(760, screen.Width);
@@ -1367,6 +1369,7 @@ namespace PlayniteToolkit
             window.Content = content;
             window.SizeToContent = SizeToContent.Manual;
             window.ResizeMode = ResizeMode.CanResize;
+            WindowSize.Keep(window, "builder-" + kindKey);
             var screen = SystemParameters.WorkArea;
             var sizes = store.Get("window");
             window.MinWidth = Math.Min(1000, screen.Width - 40);
@@ -1959,6 +1962,24 @@ namespace PlayniteToolkit
             addTo(canvas, shownScene);
             var guide = new Rectangle { Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0xB3, 0x47)), StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 4, 3 } };
             guideCanvas.Children.Add(guide);
+
+            // the dashed edge buffer line can be hidden; remembered for every header and cover
+            var showGuide = (CheckBox)find("chkGuide");
+            var guideKeep = store.Get("window");
+            string guideValue;
+            if (guideKeep != null && guideKeep.TryGetValue("guide", out guideValue) && guideValue == "0")
+            {
+                showGuide.IsChecked = false;
+            }
+
+            guideCanvas.Visibility = showGuide.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
+            showGuide.Click += delegate
+            {
+                guideCanvas.Visibility = showGuide.IsChecked == true ? Visibility.Visible : Visibility.Hidden;
+                var keepGuide = store.Get("window") ?? new Dictionary<string, string>();
+                keepGuide["guide"] = showGuide.IsChecked == true ? "1" : "0";
+                store.Set("window", keepGuide);
+            };
 
             // the 3 x 3 placement grid
             var placeButtons = new Button[9];
@@ -2623,7 +2644,7 @@ namespace PlayniteToolkit
                 }
             }, false);
             var moreMenu = new ContextMenu();
-            var coversItem = new MenuItem { Header = "Covers With No Logo" };
+            var coversItem = new MenuItem { Header = "Covers" };
             coversItem.Click += delegate { coversRun(); };
             moreMenu.Items.Add(coversItem);
             gridMore.Click += delegate

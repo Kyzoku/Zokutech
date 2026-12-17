@@ -74,6 +74,7 @@ namespace PlayniteToolkit
             window.MinWidth = 640;
             window.MinHeight = 420;
             window.ResizeMode = ResizeMode.CanResize;
+            WindowSize.Keep(window, "picker");
             window.Owner = api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             window.Closing += delegate

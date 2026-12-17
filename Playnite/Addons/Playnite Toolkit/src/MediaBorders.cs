@@ -53,6 +53,7 @@ namespace PlayniteToolkit
             this.api = api;
             backupDir = System.IO.Path.Combine(dataPath, "image-backups");
             this.dataPath = dataPath;
+            ArtMarks.Init(dataPath);
         }
 
         // ------------------------------------------------------------ one image from a site or a file
@@ -149,6 +150,26 @@ namespace PlayniteToolkit
         </StackPanel>
     </StackPanel>
 </Grid>";
+
+        // where Set Image starts when opened from the Art Queue
+        private ImageKind startKind = ImageKind.Icon;
+        private bool startBuild;
+
+        /// <summary>Set Image with one picture type already chosen; build opens the header or cover builder straight away.</summary>
+        public void SetImage(Game game, ImageKind kind, bool build)
+        {
+            startKind = kind;
+            startBuild = build && kind != ImageKind.Background;
+            try
+            {
+                SetImage(game);
+            }
+            finally
+            {
+                startKind = ImageKind.Icon;
+                startBuild = false;
+            }
+        }
 
         public void SetImage(Game game)
         {
@@ -540,6 +561,24 @@ namespace PlayniteToolkit
                     box.ReleaseMouseCapture();
                     render();
                 };
+
+                if (startKind != ImageKind.Icon)
+                {
+                    ((RadioButton)root.FindName(startKind == ImageKind.Cover ? "rdoCover" : "rdoBackground")).IsChecked = true;
+                }
+
+                if (startBuild)
+                {
+                    var buildOnce = true;
+                    root.Loaded += delegate
+                    {
+                        if (buildOnce)
+                        {
+                            buildOnce = false;
+                            root.Dispatcher.BeginInvoke(new Action(() => build.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent))));
+                        }
+                    };
+                }
             });
 
             if (content == null || choices.Count == 0)
@@ -765,7 +804,7 @@ namespace PlayniteToolkit
                     var result = path == null ? null : Build(path, change.Kind, out problem);
                     if (result != null)
                     {
-                        Save(change.Game, change.Kind, result, null, stamp);
+                        Save(change.Game, change.Kind, result, null, stamp, false); // a border alone isn't choosing the art
                         count++;
                     }
                 }
@@ -839,6 +878,7 @@ namespace PlayniteToolkit
             window.Width = 760;
             window.Height = 700;
             window.ResizeMode = ResizeMode.CanResize;
+            WindowSize.Keep(window, "border-review");
             window.Owner = api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
@@ -966,7 +1006,7 @@ namespace PlayniteToolkit
         }
 
         /// <summary>Puts a new picture on a game, keeping a copy of the old one.</summary>
-        private void Save(Game game, ImageKind kind, Pixels picture, string readyFile, string stamp)
+        private void Save(Game game, ImageKind kind, Pixels picture, string readyFile, string stamp, bool markDone = true)
         {
             Util.Log("Saving " + kind + " for " + game.Name + (readyFile != null ? " from " + System.IO.Path.GetFileName(readyFile) : " (bordered)"));
             var current = api.Database.Games.Get(game.Id);
@@ -1018,6 +1058,10 @@ namespace PlayniteToolkit
 
                 current.Modified = DateTime.Now;
                 api.Database.Games.Update(current);
+                if (markDone)
+                {
+                    ArtMarks.Set(current.Id, kind, true);
+                }
 
                 if (oldPath != null && !System.IO.Path.IsPathRooted(old) &&
                     old != current.Icon && old != current.CoverImage && old != current.BackgroundImage)
