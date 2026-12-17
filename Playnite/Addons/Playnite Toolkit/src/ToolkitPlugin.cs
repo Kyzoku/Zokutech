@@ -80,12 +80,18 @@ namespace PlayniteToolkit
             ages = new AppAges(api, GetPluginUserDataPath());
             updates = new AppUpdates(api, GetPluginUserDataPath(), ages);
             ages.Changed = updates.SyncHeaders;
+            updates.OpenApps = () => Run(() =>
+            {
+                ToolkitWindow.lastPage = "Apps";
+                AppUpdates.StartFilter = 5;
+                OpenToolkit();
+            });
             artQueue = new ArtQueue(api, borders, updates);
 
             AddConvertersSupport(new AddConvertersSupportArgs
             {
                 SourceName = "PlayniteToolkit",
-                Converters = new List<IValueConverter> { new LinkRowConverter(), new LinkKindConverter(), new LinkGlyphConverter() }
+                Converters = new List<IValueConverter> { new LinkRowConverter(), new LinkKindConverter(), new LinkGlyphConverter(), new HasPlayActionConverter() }
             });
         }
 
@@ -114,6 +120,16 @@ namespace PlayniteToolkit
             CheckAppUpdatesIfDue();
             try
             {
+                updates.WatchInstalled();
+                updates.CheckInstalledInBackground();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Playnite Toolkit: couldn't start the installed check");
+            }
+
+            try
+            {
                 launchBox.RunIfDue();
             }
             catch (Exception ex)
@@ -125,6 +141,15 @@ namespace PlayniteToolkit
         public override void OnLibraryUpdated(OnLibraryUpdatedEventArgs args)
         {
             owned.SyncInBackground();
+            try
+            {
+                updates.CheckInstalledInBackground();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Playnite Toolkit: couldn't start the installed check");
+            }
+
             CheckGuidesIfDue();
             UpdateAppAges();
         }
@@ -232,6 +257,7 @@ namespace PlayniteToolkit
                 }
             }
 
+            yield return Item(Title, "Set Installed File...", () => updates.SetInstalledFiles(selected.ToList()));
             yield return Item(Title, "-", null);
             yield return Item(Title, "Export for Claude...", () => claude.ExportSelected(selected));
             yield return Item(Title, "Export for Another Playnite...", () => games.Export(selected));

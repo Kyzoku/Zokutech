@@ -357,6 +357,42 @@ def row_hover_lines(t):
     assert t.count(old) == 1
     return t.replace(old, old + '\r\n                            <Setter Property="Visibility" Value="Visible" TargetName="HoverLines"/>', 1)
 
+def no_action_play(t):
+    """Play shows as a gray, disabled-looking "No Action" when an entry has nothing to run (Playnite Toolkit's converter)."""
+    i = t.index('x:Key="PlayButton"')
+    j = t.index('<Style.Triggers>', i) + len('<Style.Triggers>')
+    trig = ('\r\n            <!-- Custom: nothing to run, so a grayed "No Action" that can\'t be clicked -->'
+            '\r\n            <DataTrigger Binding="{Binding Game, Converter={PluginConverter Plugin=PlayniteToolkit, Converter=HasPlayActionConverter}, FallbackValue=True}" Value="False">'
+            '\r\n                <Setter Property="IsHitTestVisible" Value="False" />'
+            '\r\n                <Setter Property="Focusable" Value="False" />'
+            '\r\n                <Setter Property="Foreground" Value="#8C8C8C" />'
+            '\r\n                <Setter Property="Template">'
+            '\r\n                    <Setter.Value>'
+            '\r\n                        <ControlTemplate TargetType="{x:Type Button}">'
+            '\r\n                            <Grid>'
+            '\r\n                                <Border Background="#3A3A3A" BorderBrush="#4A4A4A" BorderThickness="1" CornerRadius="2,2,2,2" />'
+            '\r\n                                <DockPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,5">'
+            '\r\n                                    <Viewbox Stretch="Uniform" Width="20" VerticalAlignment="Center" Margin="0,5,8,0">'
+            '\r\n                                        <Canvas Width="256" Height="256">'
+            '\r\n                                            <Path Fill="#6E6E6E" Data="M65.321 33.521c-11.274-6.615-20.342-1.471-20.342 11.52V210.96c0 12.989 9.068 18.135 20.342 11.521l137.244-82.348 c11.274-6.618 11.274-17.646 0-24.509L65.321 33.521z" />'
+            '\r\n                                        </Canvas>'
+            '\r\n                                    </Viewbox>'
+            '\r\n                                    <ContentPresenter RecognizesAccessKey="True" VerticalAlignment="Center" />'
+            '\r\n                                </DockPanel>'
+            '\r\n                            </Grid>'
+            '\r\n                        </ControlTemplate>'
+            '\r\n                    </Setter.Value>'
+            '\r\n                </Setter>'
+            '\r\n                <Setter Property="Cursor" Value="Arrow" />'
+            '\r\n                <Setter Property="ContentTemplate">'
+            '\r\n                    <Setter.Value>'
+            '\r\n                        <DataTemplate><TextBlock Text="No Action" /></DataTemplate>'
+            '\r\n                    </Setter.Value>'
+            '\r\n                </Setter>'
+            '\r\n            </DataTrigger>')
+    return t[:j] + trig + t[j:]
+
+
 def build(out, version, border, band=False):
     with zipfile.ZipFile(BASE) as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zout:
         for it in zin.infolist():
@@ -381,6 +417,10 @@ def build(out, version, border, band=False):
                 t = row_top_space(bold_list_names(no_hover_bounce(data.decode('utf-8-sig'))))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
+            elif it.filename == 'DerivedStyles/PlayButton.xaml':
+                t = no_action_play(data.decode('utf-8-sig'))
+                ET.fromstring(t)
+                data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DerivedStyles/PropertyItemButton.xaml':
                 t = file_link_icons(data.decode('utf-8-sig'))
                 ET.fromstring(t)
@@ -402,7 +442,7 @@ def build(out, version, border, band=False):
 MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
 MY_NAME = 'Helium Tweaked'
 
-variants = [('title in play bar', '1.71.5.41', True, True)]
+variants = [('title in play bar', '1.71.5.43', True, True)]
 for label, ver, border, band in variants:
     mine = OUTDIR + f'{MY_NAME}.pthm'
     build(mine, ver, border, band)

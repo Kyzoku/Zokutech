@@ -125,6 +125,55 @@ namespace PlayniteToolkit
         }
     }
 
+    /// <summary>The selected game -> false when it has nothing Play can run (no play action and no store add-on to launch it).</summary>
+    public class HasPlayActionConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            try
+            {
+                var game = value as Playnite.SDK.Models.Game;
+                if (game == null && value != null)
+                {
+                    var inner = value.GetType().GetProperty("Game");
+                    game = inner == null ? null : inner.GetValue(value, null) as Playnite.SDK.Models.Game;
+                }
+
+                if (game == null)
+                {
+                    return true;
+                }
+
+                if (game.PluginId != Guid.Empty && game.IncludeLibraryPluginAction)
+                {
+                    return true;
+                }
+
+                if (game.GameActions != null)
+                {
+                    foreach (var action in game.GameActions)
+                    {
+                        if (action != null && action.IsPlayAction)
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            throw new NotSupportedException();
+        }
+    }
+
     /// <summary>Url -> kind name (Folder, Pdf, Image, ... , Web).</summary>
     public class LinkKindConverter : IValueConverter
     {

@@ -57,7 +57,7 @@ namespace PlayniteToolkit
         public const string Home = "Home";
 
         // remembered until Playnite closes
-        private static string lastPage = Home;
+        internal static string lastPage = Home;
         private static double lastWidth = 1100;
         private static double lastHeight = 700;
         private static bool open;

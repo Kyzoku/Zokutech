@@ -21,11 +21,13 @@ namespace PlayniteToolkit
             public string Source;
             public string Status;
             public bool NoArt;
+            public bool NotInstalled;
+            public bool NoFile;
             public CheckBox Tick;
             public FrameworkElement Row;
         }
 
-        private static readonly string[] Filters = { "All", "Update Found", "Check Due", "No Artwork", "No Source" };
+        private static readonly string[] Filters = { "All", "Update Found", "Check Due", "No Artwork", "No Source", "Not Installed", "No Installed File" };
 
         public UIElement AppsView(Action<ToolEntry> pick)
         {
@@ -33,6 +35,7 @@ namespace PlayniteToolkit
             var art = LoadArt();
             var due = new HashSet<Guid>(Due(state).Select(a => a.Id));
             var pending = new HashSet<Guid>(state.Pending.Select(p => p.Id));
+            var withFile = new HashSet<Guid>(LoadInstalled().Files.Keys);
             var lines = new List<AppLine>();
             foreach (var app in Apps(state).OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase))
             {
@@ -55,11 +58,14 @@ namespace PlayniteToolkit
                         : app.Source == null ? "No Source"
                         : due.Contains(app.Id) ? "Check Due"
                         : Checkable(app) ? "Up to Date" : "Manual",
-                    NoArt = !art.Games.ContainsKey(app.Id)
+                    NoArt = !art.Games.ContainsKey(app.Id),
+                    NotInstalled = !game.IsInstalled,
+                    NoFile = !withFile.Contains(app.Id)
                 });
             }
 
-            var filter = 0;
+            var filter = StartFilter;
+            StartFilter = 0;
             var search = new TextBox { Width = 260, Padding = new Thickness(6, 4, 6, 4), FontSize = 12, VerticalContentAlignment = VerticalAlignment.Center };
             var hint = new TextBlock { Text = "Search Apps...", IsHitTestVisible = false, Opacity = 0.5, FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
             hint.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
@@ -84,7 +90,9 @@ namespace PlayniteToolkit
                             || (filter == 1 && line.Status == "Update Found")
                             || (filter == 2 && line.Status == "Check Due")
                             || (filter == 3 && line.NoArt)
-                            || (filter == 4 && line.Status == "No Source"));
+                            || (filter == 4 && line.Status == "No Source")
+                            || (filter == 5 && line.NotInstalled)
+                            || (filter == 6 && line.NoFile));
                     line.Row.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
                     if (ok)
                     {
@@ -140,6 +148,7 @@ namespace PlayniteToolkit
             tool("Download Waiting Installers", DownloadQueued);
             tool("All Update Sources", EditSources);
             tool("Update App Ages", ages.UpdateNow);
+            tool("Check Installed", CheckInstalledNow);
             tool("Open Logos Folder", OpenLogos);
 
             var top = new StackPanel();
@@ -268,15 +277,19 @@ namespace PlayniteToolkit
                 LightBox(line.Tick, search);
                 line.Tick.Click += delegate { apply(); };
                 put(g, 0, line.Tick);
-                var cells = new[] { line.Name, line.Age, line.Version, line.Source, line.Status };
+                var cells = new[] { line.Name, line.Age, line.Version, line.Source, line.NotInstalled ? "Not Installed" : line.Status };
                 for (var c = 0; c < cells.Length; c++)
                 {
                     var cell = Note(cells[c]);
                     cell.TextTrimming = TextTrimming.CharacterEllipsis;
                     cell.TextWrapping = TextWrapping.NoWrap;
                     cell.Margin = new Thickness(8, 0, 8, 0);
-                    cell.ToolTip = cells[c];
-                    if (c == 4 && line.Status == "Update Found")
+                    cell.ToolTip = c == 4 && line.NotInstalled ? "Not Installed (" + line.Status + ")" : cells[c];
+                    if (c == 4 && line.NotInstalled)
+                    {
+                        cell.Foreground = Brushes.Orange;
+                    }
+                    else if (c == 4 && line.Status == "Update Found")
                     {
                         cell.Foreground = Brushes.LightGreen;
                     }
@@ -317,6 +330,7 @@ namespace PlayniteToolkit
             act("Edit Source", false, games => () => EditSourcesFor(games));
             act("Create Artwork", false, games => () => CreateArt(games));
             act("Download Installer", false, games => () => DownloadFor(games));
+            act("Set Installed File", false, games => () => SetInstalledFiles(games));
 
             var panel = new DockPanel();
             DockPanel.SetDock(top, Dock.Top);
