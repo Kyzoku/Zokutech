@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
+
+namespace PlayniteToolkit
+{
+    /// <summary>
+    /// The Toolkit's shared look: one set of colors, spacing and small building blocks (cards, setting rows,
+    /// switches, progress bars), so every page is built from the same parts. Text follows the Playnite theme.
+    /// </summary>
+    internal static class Ui
+    {
+        public static readonly Color Good = Color.FromRgb(0x5F, 0xC9, 0x7A);
+        public static readonly Color Warn = Color.FromRgb(0xE3, 0xC0, 0x3A);
+        public static readonly Color Bad = Color.FromRgb(0xE5, 0x6B, 0x5D);
+        public static readonly Color Accent = Color.FromRgb(0x16, 0x68, 0xC4);
+
+        /// <summary>Windows' built-in icon font (Windows 10 and 11).</summary>
+        public const string IconFont = "Segoe MDL2 Assets";
+
+        private static Style switchStyle;
+
+        // ------------------------------------------------------------ text
+
+        public static TextBlock Text(string text)
+        {
+            var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+            block.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            return block;
+        }
+
+        /// <summary>Smaller, softer text for explanations.</summary>
+        public static TextBlock Muted(string text)
+        {
+            var block = Text(text);
+            block.FontSize = 12;
+            block.Opacity = 0.65;
+            return block;
+        }
+
+        public static TextBlock Bold(string text)
+        {
+            var block = Text(text);
+            block.FontWeight = FontWeights.Bold;
+            return block;
+        }
+
+        public static TextBlock Heading(string text)
+        {
+            var block = Text(text);
+            block.FontSize = 18;
+            block.FontWeight = FontWeights.Bold;
+            block.Margin = new Thickness(0, 0, 0, 10);
+            return block;
+        }
+
+        /// <summary>A small section title, like "Image Progress".</summary>
+        public static TextBlock Subheading(string text)
+        {
+            var block = Text(text);
+            block.FontSize = 14;
+            block.FontWeight = FontWeights.Bold;
+            block.Margin = new Thickness(0, 18, 0, 8);
+            return block;
+        }
+
+        // ------------------------------------------------------------ controls
+
+        public static Button Button(string text, Action click)
+        {
+            var button = new Button { Content = text, Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 0) };
+            if (click != null)
+            {
+                button.Click += delegate { click(); };
+            }
+
+            return button;
+        }
+
+        /// <summary>
+        /// A switch. <paramref name="changed"/> gets the wanted state and returns the state that really results
+        /// (a task that needs a first look can stay off); the switch follows the returned value.
+        /// </summary>
+        public static CheckBox Switch(bool on, Func<bool, bool> changed)
+        {
+            var box = new CheckBox { IsChecked = on, VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand };
+            try
+            {
+                if (switchStyle == null)
+                {
+                    switchStyle = (Style)XamlReader.Parse(SwitchXaml);
+                }
+
+                box.Style = switchStyle;
+            }
+            catch (Exception)
+            {
+                // a plain check box still works
+            }
+
+            var settling = false;
+            RoutedEventHandler handler = (s, e) =>
+            {
+                if (settling)
+                {
+                    return;
+                }
+
+                var result = changed(box.IsChecked == true);
+                if (result != (box.IsChecked == true))
+                {
+                    settling = true;
+                    box.IsChecked = result;
+                    settling = false;
+                }
+            };
+            box.Checked += handler;
+            box.Unchecked += handler;
+            return box;
+        }
+
+        private const string SwitchXaml =
+            "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+            "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='CheckBox'>" +
+            "<Setter Property='Template'><Setter.Value>" +
+            "<ControlTemplate TargetType='CheckBox'>" +
+            "<Border x:Name='track' Width='38' Height='20' CornerRadius='10' Background='#555B66' BorderBrush='#6B7280' BorderThickness='1'>" +
+            "<Ellipse x:Name='thumb' Width='14' Height='14' Fill='#D1D5DB' HorizontalAlignment='Left' Margin='2,0,0,0'/>" +
+            "</Border>" +
+            "<ControlTemplate.Triggers>" +
+            "<Trigger Property='IsChecked' Value='True'>" +
+            "<Setter TargetName='track' Property='Background' Value='#1668C4'/>" +
+            "<Setter TargetName='track' Property='BorderBrush' Value='#1668C4'/>" +
+            "<Setter TargetName='thumb' Property='HorizontalAlignment' Value='Right'/>" +
+            "<Setter TargetName='thumb' Property='Margin' Value='0,0,2,0'/>" +
+            "<Setter TargetName='thumb' Property='Fill' Value='White'/>" +
+            "</Trigger>" +
+            "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.4'/></Trigger>" +
+            "</ControlTemplate.Triggers>" +
+            "</ControlTemplate></Setter.Value></Setter></Style>";
+
+        // ------------------------------------------------------------ containers
+
+        /// <summary>A rounded panel. An alert card has a red edge.</summary>
+        public static Border Card(UIElement child, bool alert)
+        {
+            return new Border
+            {
+                Background = new SolidColorBrush(alert ? Color.FromArgb(40, Bad.R, Bad.G, Bad.B) : Color.FromArgb(34, 128, 128, 128)),
+                BorderBrush = new SolidColorBrush(alert ? Color.FromArgb(160, Bad.R, Bad.G, Bad.B) : Color.FromArgb(70, 128, 128, 128)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(14, 12, 14, 12),
+                Child = child
+            };
+        }
+
+        /// <summary>A dashboard card: a big value, a title, a line of help, then buttons.</summary>
+        public static Border StatCard(string value, Color color, bool dim, string title, string help, bool alert, IEnumerable<UIElement> buttons)
+        {
+            var inside = new StackPanel();
+            var number = new TextBlock { Text = value, FontSize = 28, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(color) };
+            if (dim)
+            {
+                number.Opacity = 0.45;
+            }
+
+            inside.Children.Add(number);
+            inside.Children.Add(Bold(title));
+            var note = Muted(help);
+            note.Margin = new Thickness(0, 2, 0, 10);
+            note.MinHeight = 30;
+            inside.Children.Add(note);
+            var row = new WrapPanel();
+            foreach (var button in buttons)
+            {
+                row.Children.Add(button);
+            }
+
+            inside.Children.Add(row);
+            var card = Card(inside, alert);
+            card.Margin = new Thickness(0, 0, 10, 10);
+            return card;
+        }
+
+        /// <summary>A titled group of rows, like one section of the Settings page.</summary>
+        public static Border Section(string title, IEnumerable<UIElement> rows)
+        {
+            var stack = new StackPanel();
+            var head = Bold(title);
+            head.Margin = new Thickness(14, 10, 14, 8);
+            stack.Children.Add(head);
+            foreach (var row in rows)
+            {
+                stack.Children.Add(new Border
+                {
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(50, 128, 128, 128)),
+                    BorderThickness = new Thickness(0, 1, 0, 0),
+                    Padding = new Thickness(14, 9, 14, 9),
+                    Child = row
+                });
+            }
+
+            var section = Card(stack, false);
+            section.Padding = new Thickness(0);
+            section.Margin = new Thickness(0, 0, 0, 12);
+            return section;
+        }
+
+        /// <summary>One line in a section: a name with a note under it on the left, controls on the right.</summary>
+        public static Grid SettingRow(string title, string note, IEnumerable<UIElement> right)
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            left.Children.Add(Text(title));
+            if (!string.IsNullOrEmpty(note))
+            {
+                var small = Muted(note);
+                small.Margin = new Thickness(0, 1, 12, 0);
+                left.Children.Add(small);
+            }
+
+            grid.Children.Add(left);
+
+            var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var item in right)
+            {
+                var element = item as FrameworkElement;
+                if (element != null && !(element is Button))
+                {
+                    element.Margin = new Thickness(0, 0, 10, 0);
+                }
+
+                controls.Children.Add(item);
+            }
+
+            Grid.SetColumn(controls, 1);
+            grid.Children.Add(controls);
+            return grid;
+        }
+
+        /// <summary>A thin progress bar, 0 to 1.</summary>
+        public static FrameworkElement Bar(double fraction)
+        {
+            fraction = Math.Max(0, Math.Min(1, fraction));
+            var grid = new Grid { Height = 6, Margin = new Thickness(0, 6, 0, 2) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fraction, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - fraction, GridUnitType.Star) });
+            var back = new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromArgb(60, 128, 128, 128)) };
+            Grid.SetColumnSpan(back, 2);
+            grid.Children.Add(back);
+            grid.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Accent) });
+            return grid;
+        }
+
+        /// <summary>A colored word on the right of a row: "Set", "Failed".</summary>
+        public static TextBlock Status(string text, Color color)
+        {
+            return new TextBlock
+            {
+                Text = text,
+                Foreground = new SolidColorBrush(color),
+                VerticalAlignment = VerticalAlignment.Center,
+                FontWeight = FontWeights.SemiBold
+            };
+        }
+
+        /// <summary>A short grey time note on the right of a row.</summary>
+        public static TextBlock When(string text)
+        {
+            var block = Muted(text);
+            block.VerticalAlignment = VerticalAlignment.Center;
+            block.TextAlignment = TextAlignment.Right;
+            block.MinWidth = 110;
+            return block;
+        }
+
+        /// <summary>"Today 8:12 AM", "Yesterday", "Dec 3", or "Never".</summary>
+        public static string Ago(DateTime? time)
+        {
+            if (!time.HasValue)
+            {
+                return "Not yet";
+            }
+
+            var t = time.Value;
+            if (t.Date == DateTime.Today)
+            {
+                return "Today " + t.ToString("h:mm tt");
+            }
+
+            if (t.Date == DateTime.Today.AddDays(-1))
+            {
+                return "Yesterday";
+            }
+
+            return t.ToString(t.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy");
+        }
+    }
+}

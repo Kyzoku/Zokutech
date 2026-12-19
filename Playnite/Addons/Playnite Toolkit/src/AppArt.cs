@@ -324,7 +324,7 @@ namespace PlayniteToolkit
                 details.Content = Note(needed.Length > 0 ? needed : "Nothing to draw.");
             }
 
-            window.Title = "App Artwork - " + rows.Count + " ready";
+            window.Title = "App Images - " + rows.Count + " ready";
             window.Content = panel;
             window.Width = Math.Min(1100, SystemParameters.WorkArea.Width * 0.95);
             window.Height = Math.Min(760, SystemParameters.WorkArea.Height * 0.9);
@@ -518,7 +518,7 @@ namespace PlayniteToolkit
 
                         progress.CurrentProgressValue++;
                     }
-                }, new GlobalProgressOptions("Drawing artwork...", true) { IsIndeterminate = false });
+                }, new GlobalProgressOptions("Drawing images...", true) { IsIndeterminate = false });
             }
 
             if (failed.Count > 0)
@@ -687,11 +687,11 @@ namespace PlayniteToolkit
 
             if (failed.Count == 0)
             {
-                Toast.Show(api, "New artwork on " + done + " app(s).");
+                Toast.Show(api, "New images on " + done + " app(s).");
             }
             else
             {
-                api.Dialogs.ShowMessage("New artwork on " + done + " app(s).\n\nProblems:\n" + string.Join("\n", failed.ToArray()), ToolkitPlugin.Title);
+                api.Dialogs.ShowMessage("New images on " + done + " app(s).\n\nProblems:\n" + string.Join("\n", failed.ToArray()), ToolkitPlugin.Title);
             }
         }
 
@@ -737,7 +737,7 @@ namespace PlayniteToolkit
             var chosen = games.Where(g => art.Games.ContainsKey(g.Id)).ToList();
             if (chosen.Count == 0)
             {
-                Toast.Show(api, "The Toolkit hasn't made artwork for these.");
+                Toast.Show(api, "The Toolkit hasn't made images for these.");
                 return;
             }
 

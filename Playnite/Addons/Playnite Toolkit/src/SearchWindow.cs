@@ -252,6 +252,7 @@ namespace PlayniteToolkit
             var heading = new TextBlock { Text = "Search Sites", FontSize = 18, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 10) };
             heading.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
             Grid.SetRow(heading, 0);
+            heading.Visibility = Visibility.Collapsed; // the window header shows the page name
             root.Children.Add(heading);
 
             var top = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };

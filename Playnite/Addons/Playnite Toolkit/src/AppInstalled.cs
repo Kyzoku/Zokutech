@@ -682,6 +682,7 @@ namespace PlayniteToolkit
                 try
                 {
                     var result = CheckInstalled();
+                    AutoTasks.Ran(AutoTasks.Installed);
                     if (result.NewlyGone.Count > 0)
                     {
                         api.Notifications.Add(new NotificationMessage("toolkit-app-gone-" + DateTime.Now.Ticks,

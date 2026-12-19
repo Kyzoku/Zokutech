@@ -41,6 +41,27 @@ namespace PlayniteToolkit
         }
 
         /// <summary>Run at startup and after library updates. Does nothing until the first preview is accepted.</summary>
+        /// <summary>True once the first preview was accepted and the ages are kept up to date by themselves.</summary>
+        public bool IsOn
+        {
+            get { return File.Exists(onFile); }
+        }
+
+        /// <summary>Stops the automatic run (the Settings switch).</summary>
+        public void TurnOff()
+        {
+            try
+            {
+                if (File.Exists(onFile))
+                {
+                    File.Delete(onFile);
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
         public void RunIfOn()
         {
             if (!File.Exists(onFile))
@@ -50,6 +71,7 @@ namespace PlayniteToolkit
 
             var problems = new List<string>();
             var changes = Find(problems);
+            AutoTasks.Ran(AutoTasks.Ages);
             if (changes.Count == 0)
             {
                 return;

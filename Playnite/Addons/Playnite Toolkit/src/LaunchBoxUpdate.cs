@@ -155,6 +155,25 @@ namespace PlayniteToolkit
             }
         }
 
+        /// <summary>True when the monthly update is switched on.</summary>
+        public bool IsAuto
+        {
+            get { return Load().Auto; }
+        }
+
+        public void SetAuto(bool on)
+        {
+            var state = Load();
+            state.Auto = on;
+            Save(state);
+        }
+
+        /// <summary>When the database was last downloaded.</summary>
+        public DateTime? LastUpdate()
+        {
+            return Load().Last;
+        }
+
         /// <summary>At start-up: if monthly updates are on and the database is a month old (or missing), updates it in the background.</summary>
         public void RunIfDue()
         {

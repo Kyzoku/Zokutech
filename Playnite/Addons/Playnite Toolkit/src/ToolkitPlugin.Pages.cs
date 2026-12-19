@@ -1,0 +1,413 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Playnite.SDK;
+
+namespace PlayniteToolkit
+{
+    /// <summary>The Home dashboard and the Settings page.</summary>
+    public partial class ToolkitPlugin
+    {
+        // ------------------------------------------------------------ Home
+
+        private static CardAction Act(string label, ToolEntry tool, bool enabled)
+        {
+            return new CardAction { Label = label, Tool = tool, Enabled = enabled };
+        }
+
+        private HomeData HomePage(ToolEntry[] tools)
+        {
+            Func<string, ToolEntry> tool = name => tools.First(t => t.Name == name);
+            var home = new HomeData();
+            int found = 0, manual = 0, installers = 0, unfinished = 0, noGuides = 0;
+            DateTime? lastCheck = null;
+            try
+            {
+                updates.Summary(out found, out manual, out installers, out lastCheck);
+                unfinished = claude.UnfinishedCount();
+                noGuides = guides.MissingCount();
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't fill the Home page");
+            }
+
+            home.Cards.Add(new HomeCard
+            {
+                Value = found.ToString(),
+                Color = Ui.Good,
+                Dim = found == 0,
+                Title = "App Updates Found",
+                Help = lastCheck.HasValue ? "Waiting for you to apply them. Checked " + Ui.Ago(lastCheck) + "." : "Not checked yet.",
+                Actions = new List<CardAction>
+                {
+                    Act("Review", tool("Review Found Updates..."), found > 0),
+                    Act("Check Now", tool("Check for App Updates"), true)
+                }
+            });
+            home.Cards.Add(new HomeCard
+            {
+                Value = installers.ToString(),
+                Color = Ui.Warn,
+                Dim = installers == 0,
+                Title = "Installers to Download",
+                Help = "Updated apps, or a saved copy older than the release",
+                Actions = new List<CardAction> { Act("Download", tool("Download Installers..."), installers > 0) }
+            });
+            home.Cards.Add(new HomeCard
+            {
+                Value = manual.ToString(),
+                Color = Ui.Warn,
+                Dim = manual == 0,
+                Title = "Manual Checks Due",
+                Help = "Apps you check yourself",
+                Actions = new List<CardAction> { Act("Open List", tool("Manual Checks Due..."), manual > 0) }
+            });
+            home.Cards.Add(new HomeCard
+            {
+                Value = noGuides.ToString(),
+                Color = Ui.Warn,
+                Dim = noGuides == 0,
+                Title = "Guides to Recheck",
+                Help = "Steam Guides links marked as having no guides. They are rechecked each month.",
+                Actions = new List<CardAction> { Act("Recheck", tool("Recheck Missing Guides"), noGuides > 0) }
+            });
+            home.Cards.Add(new HomeCard
+            {
+                Value = unfinished.ToString("N0"),
+                Color = Color.FromRgb(0x6B, 0xA6, 0xFF),
+                Dim = unfinished == 0,
+                Title = "Games Not Finished",
+                Help = "Games Claude hasn't completed yet",
+                Actions = new List<CardAction>
+                {
+                    Act("Export", tool("Export Unfinished Games..."), true),
+                    Act("Apply Edits", tool("Apply Edits from Claude..."), true)
+                }
+            });
+            home.Cards.Add(OwnedCard(tool));
+
+            try
+            {
+                var counts = artQueue.Counts();
+                home.ProgressTitle = "Image Progress";
+                string[] names = { "Headers", "Covers", "Backgrounds" };
+                for (var i = 0; i < 3; i++)
+                {
+                    home.Progress.Add(new ProgressItem
+                    {
+                        Title = names[i],
+                        Text = counts[i].ToString("N0") + " of " + counts[3].ToString("N0") + " done",
+                        Fraction = counts[3] == 0 ? 0 : (double)counts[i] / counts[3]
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't count the images for the Home page");
+            }
+
+            home.Footer = Act("Open Image Queue", tool("Image Queue..."), true);
+            try
+            {
+                var bytes = cleanup.TotalBytes();
+                if (bytes > 50L * 1024 * 1024)
+                {
+                    home.FooterNote = Util.FormatSize(bytes) + " of old backups can be cleared on the Cleanup page.";
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't size the backups for the Home page");
+            }
+
+            return home;
+        }
+
+        private HomeCard OwnedCard(Func<string, ToolEntry> tool)
+        {
+            var card = new HomeCard { Title = "Owned Games Upload" };
+            OwnedGamesSync.OwnedStatus status = null;
+            try
+            {
+                status = owned.Status();
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't read the owned games status");
+            }
+
+            if (status == null || !status.SetUp)
+            {
+                card.Value = "Off";
+                card.Dim = true;
+                card.Color = Ui.Warn;
+                card.Help = "Not set up yet. Needs a GitHub token.";
+                card.Actions.Add(Act("Set Up", tool("Owned Games Upload..."), true));
+            }
+            else if (status.Error != null)
+            {
+                card.Value = "Failed";
+                card.Color = Ui.Bad;
+                card.Alert = true;
+                card.Help = Shorten(status.Error, 90) + (status.LastOk.HasValue ? " Last good upload " + Ui.Ago(status.LastOk) + "." : string.Empty);
+                card.Actions.Add(Act("Retry Now", tool("Update Owned Games List Now"), true));
+                card.Actions.Add(Act("Fix Token", tool("Owned Games Upload..."), true));
+            }
+            else
+            {
+                card.Value = status.LastOk.HasValue ? status.Games.ToString("N0") : "New";
+                card.Color = Ui.Good;
+                card.Dim = !status.LastOk.HasValue;
+                card.Help = status.LastOk.HasValue
+                    ? "Games on the list. Uploaded " + Ui.Ago(status.LastOk) + (AutoTasks.IsOn(AutoTasks.Owned) ? "." : ". Automatic upload is off.")
+                    : "Not uploaded yet.";
+                card.Actions.Add(Act("Update Now", tool("Update Owned Games List Now"), true));
+            }
+
+            return card;
+        }
+
+        private static string Shorten(string text, int length)
+        {
+            text = (text ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+            return text.Length <= length ? text : text.Substring(0, length - 1) + "…";
+        }
+
+        // ------------------------------------------------------------ Settings
+
+        private static UIElement TaskRow(string title, string note, string last, Color? lastColor, bool on, Func<bool, bool> changed)
+        {
+            var when = Ui.When(last);
+            if (lastColor.HasValue)
+            {
+                when.Foreground = new SolidColorBrush(lastColor.Value);
+                when.Opacity = 1;
+            }
+
+            return Ui.SettingRow(title, note, new UIElement[] { when, Ui.Switch(on, changed) });
+        }
+
+        private UIElement SettingsView(Action<ToolEntry> pick, ToolEntry[] tools)
+        {
+            Func<string, ToolEntry> tool = name => tools.First(t => t.Name == name);
+            var panel = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
+
+            // ---- automatic tasks
+            var ownedStatus = owned.Status();
+            string ownedLast;
+            Color? ownedColor = null;
+            if (!ownedStatus.SetUp)
+            {
+                ownedLast = "Not set up";
+            }
+            else if (ownedStatus.Error != null)
+            {
+                ownedLast = "Failed " + Ui.Ago(ownedStatus.LastTry);
+                ownedColor = Ui.Bad;
+            }
+            else
+            {
+                ownedLast = Ui.Ago(ownedStatus.LastOk);
+            }
+
+            var tasks = new List<UIElement>
+            {
+                TaskRow("App Update Check", "Looks for new app versions once a day, in the background.",
+                    Ui.Ago(updates.LastCheckTime()), null, AutoTasks.IsOn(AutoTasks.AppUpdates),
+                    on => { AutoTasks.SetOn(AutoTasks.AppUpdates, on); return on; }),
+                TaskRow("Steam Guides Recheck", "Rechecks links marked as having no guides, on the first start each month.",
+                    Ui.Ago(AutoTasks.LastRan(AutoTasks.Guides)), null, AutoTasks.IsOn(AutoTasks.Guides),
+                    on => { AutoTasks.SetOn(AutoTasks.Guides, on); return on; }),
+                TaskRow("Installed Check", "Marks apps and games as installed or not, after Playnite starts and after library updates.",
+                    Ui.Ago(AutoTasks.LastRan(AutoTasks.Installed)), null, AutoTasks.IsOn(AutoTasks.Installed),
+                    on => { AutoTasks.SetOn(AutoTasks.Installed, on); return on; }),
+                TaskRow("App Ages", "Sets each app's age region and platform status from its release date. Turning it on shows a preview first.",
+                    Ui.Ago(AutoTasks.LastRan(AutoTasks.Ages)), null, ages.IsOn,
+                    on =>
+                    {
+                        if (on)
+                        {
+                            Run(() => ages.UpdateNow()); // shows what would change; saying no leaves it off
+                        }
+                        else
+                        {
+                            ages.TurnOff();
+                        }
+
+                        return ages.IsOn;
+                    }),
+                TaskRow("LaunchBox Database", "Downloads LaunchBox's picture database once a month (about 190 MB).",
+                    Ui.Ago(launchBox.LastUpdate()), null, launchBox.IsAuto,
+                    on => { launchBox.SetAuto(on); return on; }),
+                TaskRow("Owned Games Upload", "Uploads your owned games list to GitHub when it changes.",
+                    ownedLast, ownedColor, AutoTasks.IsOn(AutoTasks.Owned),
+                    on => { AutoTasks.SetOn(AutoTasks.Owned, on); return on; })
+            };
+            panel.Children.Add(Ui.Section("Automatic Tasks", tasks));
+
+            // ---- keys and sources
+            var keys = new List<UIElement>
+            {
+                KeyRow("SteamGridDB", "API key for pictures", sources.IsReady(ImageSite.SteamGridDb), pick, tool("Image Sources...")),
+                KeyRow("IGDB (Twitch)", "Client ID and secret", sources.IsReady(ImageSite.Igdb), pick, tool("Image Sources...")),
+                KeyRow("RAWG", "API key for backgrounds and screenshots", sources.IsReady(ImageSite.Rawg), pick, tool("Image Sources...")),
+                KeyRow("GitHub Token", "For the owned games upload", ownedStatus.SetUp, pick, tool("Owned Games Upload...")),
+                Ui.SettingRow("LaunchBox Database", "Download it now, or choose monthly updates.", new UIElement[]
+                {
+                    Ui.Button("Open", () => pick(tool("LaunchBox Database...")))
+                })
+            };
+            panel.Children.Add(Ui.Section("Keys and Sources", keys));
+
+            // ---- Claude export and window
+            var folder = claude.CurrentFolder();
+            var openFolder = Ui.Button("Open", () => OpenFolder(folder));
+            openFolder.IsEnabled = folder != null;
+            var window = new List<UIElement>
+            {
+                Ui.SettingRow("Exchange Folder", folder ?? "Not chosen yet. You are asked the first time you export.", new UIElement[]
+                {
+                    openFolder,
+                    Ui.Button("Change", () => pick(tool("Change Export Folder for Claude...")))
+                }),
+                Ui.SettingRow("Window Icon and Name", "Tells this Playnite apart from another one.", new UIElement[]
+                {
+                    Ui.Button("Change", () => pick(tool("Window Icon & Name..."))),
+                    Ui.Button("Reset", () => pick(tool("Reset Window Icon & Name")))
+                })
+            };
+            panel.Children.Add(Ui.Section("Claude Export and Window", window));
+
+            // ---- about
+            var about = new List<UIElement>
+            {
+                Ui.SettingRow("Playnite Toolkit " + ToolkitVersion(), "by Kryzalin", new UIElement[]
+                {
+                    Ui.Button("Open Data Folder", () => OpenFolder(GetPluginUserDataPath())),
+                    Ui.Button("Open Log", () => pick(tool("Open Toolkit Log"))),
+                    Ui.Button("Copy Diagnostics", CopyDiagnostics)
+                })
+            };
+            panel.Children.Add(Ui.Section("About and Support", about));
+
+            return new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = panel
+            };
+        }
+
+        private static UIElement KeyRow(string title, string note, bool isSet, Action<ToolEntry> pick, ToolEntry tool)
+        {
+            return Ui.SettingRow(title, note, new UIElement[]
+            {
+                Ui.Status(isSet ? "Set" : "Not Set", isSet ? Ui.Good : Ui.Warn),
+                Ui.Button(isSet ? "Change" : "Add Key", () => pick(tool))
+            });
+        }
+
+        private void OpenFolder(string folder)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(folder) && Directory.Exists(folder))
+                {
+                    System.Diagnostics.Process.Start("explorer.exe", "\"" + folder + "\"");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't open a folder");
+            }
+        }
+
+        private static string PlayniteVersion()
+        {
+            try
+            {
+                var exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+                return System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileVersion;
+            }
+            catch (Exception)
+            {
+                return "unknown";
+            }
+        }
+
+        private string ToolkitVersion()
+        {
+            try
+            {
+                var folder = Path.GetDirectoryName(typeof(ToolkitPlugin).Assembly.Location);
+                var yaml = Path.Combine(folder, "extension.yaml");
+                if (File.Exists(yaml))
+                {
+                    foreach (var line in File.ReadAllLines(yaml))
+                    {
+                        if (line.StartsWith("Version:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return line.Substring(8).Trim();
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+
+            return typeof(ToolkitPlugin).Assembly.GetName().Version.ToString();
+        }
+
+        /// <summary>Puts a short report on the clipboard to paste into a chat when something goes wrong. No keys or tokens in it.</summary>
+        private void CopyDiagnostics()
+        {
+            var text = new StringBuilder();
+            text.AppendLine("Playnite Toolkit " + ToolkitVersion());
+            text.AppendLine("Playnite " + PlayniteVersion());
+            text.AppendLine("Windows " + Environment.OSVersion.Version);
+            text.AppendLine("Games: " + PlayniteApi.Database.Games.Count);
+            text.AppendLine();
+            text.AppendLine("Automatic tasks:");
+            text.AppendLine("  App update check: " + (AutoTasks.IsOn(AutoTasks.AppUpdates) ? "on" : "off"));
+            text.AppendLine("  Steam Guides recheck: " + (AutoTasks.IsOn(AutoTasks.Guides) ? "on" : "off"));
+            text.AppendLine("  Installed check: " + (AutoTasks.IsOn(AutoTasks.Installed) ? "on" : "off"));
+            text.AppendLine("  App ages: " + (ages.IsOn ? "on" : "off"));
+            text.AppendLine("  LaunchBox database: " + (launchBox.IsAuto ? "on" : "off"));
+            text.AppendLine("  Owned games upload: " + (AutoTasks.IsOn(AutoTasks.Owned) ? "on" : "off"));
+            text.AppendLine();
+            text.AppendLine("Last lines of toolkit.log:");
+            try
+            {
+                if (Util.LogFile != null && File.Exists(Util.LogFile))
+                {
+                    var lines = File.ReadAllLines(Util.LogFile);
+                    foreach (var line in lines.Skip(Math.Max(0, lines.Length - 25)))
+                    {
+                        text.AppendLine(line);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+
+            try
+            {
+                Clipboard.SetText(text.ToString());
+                Toast.Show(PlayniteApi, "Copied. Paste it into your chat.");
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't copy the diagnostics");
+                PlayniteApi.Dialogs.ShowErrorMessage("Couldn't reach the clipboard: " + ex.Message, Title);
+            }
+        }
+    }
+}

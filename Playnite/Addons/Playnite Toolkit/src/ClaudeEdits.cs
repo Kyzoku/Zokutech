@@ -99,6 +99,12 @@ namespace PlayniteToolkit
             return null;
         }
 
+        /// <summary>The remembered exchange folder, or null when none was chosen yet.</summary>
+        public string CurrentFolder()
+        {
+            return LoadExportFolder();
+        }
+
         private void SaveExportFolder(string folder)
         {
             Directory.CreateDirectory(dataDir);

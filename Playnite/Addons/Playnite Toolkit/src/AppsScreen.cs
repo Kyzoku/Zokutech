@@ -27,7 +27,7 @@ namespace PlayniteToolkit
             public FrameworkElement Row;
         }
 
-        private static readonly string[] Filters = { "All", "Update Found", "Check Due", "No Artwork", "No Source", "Not Installed", "No Installed File" };
+        private static readonly string[] Filters = { "All", "Update Found", "Check Due", "No Images", "No Source", "Not Installed", "No Installed File" };
 
         public UIElement AppsView(Action<ToolEntry> pick)
         {
@@ -328,7 +328,7 @@ namespace PlayniteToolkit
             };
             act("Check for Updates", false, games => () => CheckSelected(games));
             act("Edit Source", false, games => () => EditSourcesFor(games));
-            act("Create Artwork", false, games => () => CreateArt(games));
+            act("Create App Images", false, games => () => CreateArt(games));
             act("Download Installer", false, games => () => DownloadFor(games));
             act("Set Installed File", false, games => () => SetInstalledFiles(games));
 

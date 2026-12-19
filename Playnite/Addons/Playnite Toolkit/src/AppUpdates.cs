@@ -377,13 +377,18 @@ namespace PlayniteToolkit
             lastCheck = state.LastCheck;
         }
 
-        /// <summary>Once per calendar month, quietly; a notification says if there is something to review.</summary>
+        /// <summary>When the last check finished, if there was one.</summary>
+        public DateTime? LastCheckTime()
+        {
+            return Load().LastCheck;
+        }
+
+        /// <summary>Once per day, quietly; a notification appears only when more updates are waiting than before.</summary>
         public void RunIfDue()
         {
             var state = Load();
             if (state.Sources.Count == 0 ||
-                (state.LastCheck.HasValue && state.LastCheck.Value.Year == DateTime.Now.Year &&
-                    state.LastCheck.Value.Month == DateTime.Now.Month))
+                (state.LastCheck.HasValue && state.LastCheck.Value.Date == DateTime.Today))
             {
                 return;
             }
@@ -402,19 +407,21 @@ namespace PlayniteToolkit
                     var problems = new List<string>();
                     Check(apps, found, problems, CancellationToken.None, null);
                     var latest = Load();
+                    var waitingBefore = latest.Pending.Count;
                     latest.LastCheck = DateTime.Now;
                     latest.Pending = found;
                     Save(latest);
-                    if (found.Count > 0)
+                    AutoTasks.Ran(AutoTasks.AppUpdates);
+                    if (found.Count > waitingBefore)
                     {
                         api.Notifications.Add(new NotificationMessage("toolkit-app-updates",
-                            "Playnite Toolkit: " + found.Count + " app update(s) found. Click to review.",
+                            "Playnite Toolkit: " + found.Count + " app update(s) waiting. Click to review.",
                             NotificationType.Info, () => Review(problems)));
                     }
                 }
                 catch (Exception ex)
                 {
-                    logger.Error(ex, "Playnite Toolkit: monthly app update check failed");
+                    logger.Error(ex, "Playnite Toolkit: daily app update check failed");
                 }
                 finally
                 {

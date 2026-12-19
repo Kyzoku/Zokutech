@@ -73,6 +73,75 @@ namespace PlayniteToolkit
         private string SettingsFile { get { return Path.Combine(dataDir, "settings.json"); } }
         private string CacheFile { get { return Path.Combine(dataDir, "steam-matches.json"); } }
         private string UnmatchedFile { get { return Path.Combine(dataDir, "unmatched.txt"); } }
+        private string StatusFile { get { return Path.Combine(dataDir, "status.json"); } }
+
+        /// <summary>Asked before each automatic run; false while the Settings switch is off.</summary>
+        public Func<bool> Enabled;
+
+        /// <summary>How the last uploads went, for the Home page and Settings.</summary>
+        public class OwnedStatus
+        {
+            public DateTime? LastOk { get; set; }
+            public DateTime? LastTry { get; set; }
+            public int Games { get; set; }
+            public string Error { get; set; }
+            public bool SetUp { get; set; }
+            public int Unmatched { get; set; }
+        }
+
+        private void RecordStatus(int games, string error)
+        {
+            try
+            {
+                var status = Load<OwnedStatus>(StatusFile) ?? new OwnedStatus();
+                status.LastTry = DateTime.Now;
+                status.Games = games;
+                if (error == null)
+                {
+                    status.LastOk = DateTime.Now;
+                }
+
+                status.Error = error;
+                Save(StatusFile, status);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        public OwnedStatus Status()
+        {
+            OwnedStatus status = null;
+            try
+            {
+                status = Load<OwnedStatus>(StatusFile);
+            }
+            catch (Exception)
+            {
+            }
+
+            status = status ?? new OwnedStatus();
+            status.SetUp = Ready() != null;
+            try
+            {
+                status.Unmatched = 0;
+                if (File.Exists(UnmatchedFile))
+                {
+                    foreach (var line in File.ReadAllLines(UnmatchedFile))
+                    {
+                        if (line.Trim().Length > 0)
+                        {
+                            status.Unmatched++;
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+
+            return status;
+        }
 
         private static HttpClient CreateClient()
         {
@@ -235,6 +304,11 @@ namespace PlayniteToolkit
         /// <summary>Called on Playnite start and after library updates.</summary>
         public void SyncInBackground()
         {
+            if (Enabled != null && !Enabled())
+            {
+                return;
+            }
+
             var settings = Ready();
             if (settings == null)
             {
@@ -264,6 +338,11 @@ namespace PlayniteToolkit
         public void SyncOnExit()
         {
             closing.Cancel();
+            if (Enabled != null && !Enabled())
+            {
+                return;
+            }
+
             var settings = Ready();
             if (settings == null)
             {
@@ -353,6 +432,25 @@ namespace PlayniteToolkit
         }
 
         private string Sync(Settings settings, List<Entry> games, bool lookUp, CancellationToken cancel, Action<int, string> report)
+        {
+            try
+            {
+                var message = SyncCore(settings, games, lookUp, cancel, report);
+                RecordStatus(games.Count, null);
+                return message;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                RecordStatus(games.Count, ex.Message);
+                throw;
+            }
+        }
+
+        private string SyncCore(Settings settings, List<Entry> games, bool lookUp, CancellationToken cancel, Action<int, string> report)
         {
             // one run at a time; a later run waits and then uploads only if something changed
             while (!Monitor.TryEnter(gate, 200))

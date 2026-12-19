@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Playnite.SDK;
 
@@ -11,10 +12,11 @@ namespace PlayniteToolkit
     internal class ToolEntry
     {
         public string Page;
+        public string Section; // a small title above this tool when several share a page
         public string Name;
         public string Help;
         public Action Run;
-        public bool StayClosed; // don't bring the window back after this one
+        public bool StayClosed; // the window closes after this one and doesn't come back
 
         public ToolEntry(string page, string name, string help, Action run)
         {
@@ -23,34 +25,70 @@ namespace PlayniteToolkit
             Help = help;
             Run = run;
         }
+
+        public ToolEntry In(string section)
+        {
+            Section = section;
+            return this;
+        }
     }
 
-    /// <summary>A number on the Home page that wants attention, with the tool that deals with it.</summary>
+    /// <summary>One line of the side list: a heading in capitals, or a page with its icon.</summary>
+    internal class PageDef
+    {
+        public string Name;
+        public string Glyph;
+        public bool IsHeading;
+
+        public static PageDef Head(string name)
+        {
+            return new PageDef { Name = name, IsHeading = true };
+        }
+
+        public static PageDef Page(string name, string glyph)
+        {
+            return new PageDef { Name = name, Glyph = glyph };
+        }
+    }
+
+    internal class CardAction
+    {
+        public string Label;
+        public ToolEntry Tool;
+        public bool Enabled = true;
+    }
+
+    /// <summary>A card on the Home page: a value that wants attention and the tools that deal with it.</summary>
     internal class HomeCard
     {
-        public int Count;
+        public string Value;
+        public Color Color;
+        public bool Dim;
+        public bool Alert;
         public string Title;
         public string Help;
-        public string Button;
-        public Color Color;
-        public ToolEntry Tool;
+        public List<CardAction> Actions = new List<CardAction>();
     }
 
-    internal class QuickAction
+    internal class ProgressItem
     {
-        public ToolEntry Tool;
-        public string Note;
+        public string Title;
+        public string Text;
+        public double Fraction;
     }
 
     internal class HomeData
     {
         public List<HomeCard> Cards = new List<HomeCard>();
-        public List<QuickAction> Quick = new List<QuickAction>();
+        public string ProgressTitle;
+        public List<ProgressItem> Progress = new List<ProgressItem>();
+        public CardAction Footer;
+        public string FooterNote;
     }
 
     /// <summary>
-    /// The Toolkit window: groups down the side, a Home page, and a search over every tool.
-    /// It comes back after a tool finishes, on the same page.
+    /// The Toolkit window: pages in groups down the side, a Home dashboard and a search over every tool.
+    /// A tool opens on top of the window and the window stays where it is.
     /// </summary>
     internal static class ToolkitWindow
     {
@@ -58,10 +96,11 @@ namespace PlayniteToolkit
 
         // remembered until Playnite closes
         internal static string lastPage = Home;
-        private static double lastWidth = 1100;
-        private static double lastHeight = 700;
+        private static double lastWidth = 1180;
+        private static double lastHeight = 740;
         private static bool open;
         private static bool sizeLoaded;
+        private static Action showAgain; // brings the open window to lastPage
 
         /// <summary>Where the window size is kept between Playnite sessions (set by the plugin).</summary>
         public static string SizeFile;
@@ -82,7 +121,7 @@ namespace PlayniteToolkit
                     double w, h;
                     var inv = System.Globalization.CultureInfo.InvariantCulture;
                     if (parts.Length == 2 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float, inv, out w)
-                        && double.TryParse(parts[1], System.Globalization.NumberStyles.Float, inv, out h) && w >= 720 && h >= 460)
+                        && double.TryParse(parts[1], System.Globalization.NumberStyles.Float, inv, out h) && w >= 800 && h >= 500)
                     {
                         lastWidth = w;
                         lastHeight = h;
@@ -109,91 +148,106 @@ namespace PlayniteToolkit
             }
         }
 
-        /// <param name="groups">Side list in order: a heading (in capitals) or a page name.</param>
-        public static void Show(IPlayniteAPI api, string[] groups, ToolEntry[] entries, Func<HomeData> home, Action<Action> run,
+        /// <param name="pages">The side list in order.</param>
+        /// <param name="custom">Pages that draw themselves (their own lists and scrolling).</param>
+        public static void Show(IPlayniteAPI api, PageDef[] pages, ToolEntry[] entries, Func<HomeData> home, Action<Action> run,
             Dictionary<string, Func<Action<ToolEntry>, UIElement>> custom)
         {
             if (open)
             {
-                return; // a tool opened from here asked for the window again
+                // asked for again from inside the window (a notification, a menu item): go to the page asked for
+                if (showAgain != null)
+                {
+                    showAgain();
+                }
+
+                return;
             }
 
             open = true;
             try
             {
-                while (true)
-                {
-                    var chosen = Choose(api, groups, entries, home(), custom);
-                    if (chosen == null)
-                    {
-                        return;
-                    }
-
-                    // run after the window is gone, so the tool's own dialogs sit on Playnite
-                    Util.Log("Tool: " + chosen.Name);
-                    run(chosen.Run);
-                    if (chosen.StayClosed)
-                    {
-                        return;
-                    }
-                }
+                Display(api, pages, entries, home, run, custom);
             }
             finally
             {
                 open = false;
+                showAgain = null;
             }
         }
 
-        /// <summary>Shows the window until a tool is clicked (returned) or it is closed (null).</summary>
-        private static ToolEntry Choose(IPlayniteAPI api, string[] groups, ToolEntry[] entries, HomeData home,
+        private static void Display(IPlayniteAPI api, PageDef[] pages, ToolEntry[] entries, Func<HomeData> home, Action<Action> run,
             Dictionary<string, Func<Action<ToolEntry>, UIElement>> custom)
         {
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
             Look.Apply(window);
-            ToolEntry chosen = null;
-            Action<ToolEntry> pick = entry =>
-            {
-                chosen = entry;
-                window.Close();
-            };
 
-            var side = new ListBox { Width = 190, Margin = new Thickness(0, 0, 12, 0) };
+            var side = new ListBox { Width = 200, Margin = new Thickness(0, 0, 14, 0) };
             TextBlock fontSample = null;
-            foreach (var name in groups)
+            foreach (var page in pages)
             {
-                var heading = name != Home && name == name.ToUpperInvariant();
-                var text = Label(name);
+                var text = Ui.Text(page.Name);
                 if (fontSample == null)
                 {
                     fontSample = text;
                 }
 
-                if (heading)
+                object itemContent = text;
+                if (page.IsHeading)
                 {
                     text.FontSize = 11;
                     text.FontWeight = FontWeights.Bold;
-                    text.Opacity = 0.6;
+                    text.Opacity = 0.55;
+                }
+                else
+                {
+                    var line = new StackPanel { Orientation = Orientation.Horizontal };
+                    var icon = new TextBlock
+                    {
+                        Text = page.Glyph ?? string.Empty,
+                        FontFamily = new FontFamily(Ui.IconFont),
+                        FontSize = 15,
+                        Width = 24,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Opacity = 0.85
+                    };
+                    icon.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                    line.Children.Add(icon);
+                    text.VerticalAlignment = VerticalAlignment.Center;
+                    line.Children.Add(text);
+                    itemContent = line;
                 }
 
                 side.Items.Add(new ListBoxItem
                 {
-                    Content = text,
-                    Tag = heading ? null : name,
-                    IsEnabled = !heading,
-                    Padding = heading ? new Thickness(8, 12, 8, 2) : new Thickness(8, 6, 8, 6)
+                    Content = itemContent,
+                    Tag = page.IsHeading ? null : page.Name,
+                    IsEnabled = !page.IsHeading,
+                    Padding = page.IsHeading ? new Thickness(8, 14, 8, 2) : new Thickness(8, 7, 8, 7)
                 });
             }
 
-            var search = new TextBox { Padding = new Thickness(6, 4, 6, 4), FontSize = 12 };
-            var hint = Label("Search all tools...");
+            var title = Ui.Text(string.Empty);
+            title.FontSize = 20;
+            title.FontWeight = FontWeights.Bold;
+            title.VerticalAlignment = VerticalAlignment.Center;
+
+            var search = new TextBox { Padding = new Thickness(8, 5, 8, 5), FontSize = 12, Width = 270 };
+            var hint = Ui.Text("Search all tools...");
             hint.Opacity = 0.5;
             hint.FontSize = 12;
             hint.IsHitTestVisible = false;
-            hint.Margin = new Thickness(10, 0, 0, 0);
+            hint.Margin = new Thickness(12, 0, 0, 0);
             hint.VerticalAlignment = VerticalAlignment.Center;
-            var searchBox = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            hint.HorizontalAlignment = HorizontalAlignment.Left;
+            var searchBox = new Grid { VerticalAlignment = VerticalAlignment.Center };
             searchBox.Children.Add(search);
             searchBox.Children.Add(hint);
+
+            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
+            DockPanel.SetDock(searchBox, Dock.Right);
+            header.Children.Add(searchBox);
+            header.Children.Add(title);
 
             var body = new ScrollViewer
             {
@@ -201,39 +255,64 @@ namespace PlayniteToolkit
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
 
-            Action draw = () =>
+            Action draw = null;
+            Action<ToolEntry> pick = chosen =>
             {
-                var panel = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
+                Util.Log("Tool: " + chosen.Name);
+                run(chosen.Run);
+                if (chosen.StayClosed)
+                {
+                    window.Close();
+                    return;
+                }
+
+                draw(); // the numbers may have changed
+            };
+
+            draw = () =>
+            {
+                var panel = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
                 var wanted = search.Text.Trim();
                 hint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
                 if (wanted.Length > 0)
                 {
-                    var matches = entries.Where(e => Has(e.Name, wanted) || Has(e.Help, wanted) || Has(e.Page, wanted)).ToList();
-                    panel.Children.Add(Heading(matches.Count + (matches.Count == 1 ? " tool found" : " tools found")));
-                    foreach (var entry in matches)
+                    title.Text = "Search";
+                    var matches = entries.Where(t => Has(t.Name, wanted) || Has(t.Help, wanted) || Has(t.Page, wanted)).ToList();
+                    panel.Children.Add(Ui.Subheading(matches.Count + (matches.Count == 1 ? " tool found" : " tools found")));
+                    foreach (var match in matches)
                     {
-                        panel.Children.Add(Row(entry, entry.Page + ": " + entry.Help, pick));
+                        panel.Children.Add(Row(match, match.Page + ": " + match.Help, pick));
                     }
-                }
-                else if (lastPage == Home)
-                {
-                    DrawHome(panel, home, pick);
                 }
                 else
                 {
-                    panel.Children.Add(Heading(lastPage));
-                    foreach (var entry in entries.Where(e => e.Page == lastPage))
+                    title.Text = lastPage;
+                    if (custom.ContainsKey(lastPage))
                     {
-                        panel.Children.Add(Row(entry, entry.Help, pick));
+                        // a page with its own list and scrolling
+                        body.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                        body.Content = custom[lastPage](pick);
+                        return;
                     }
-                }
 
-                if (wanted.Length == 0 && custom.ContainsKey(lastPage))
-                {
-                    // a page with its own list and scrolling
-                    body.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-                    body.Content = custom[lastPage](pick);
-                    return;
+                    if (lastPage == Home)
+                    {
+                        DrawHome(panel, home(), pick);
+                    }
+                    else
+                    {
+                        string section = null;
+                        foreach (var tool in entries.Where(t => t.Page == lastPage))
+                        {
+                            if (tool.Section != null && tool.Section != section)
+                            {
+                                section = tool.Section;
+                                panel.Children.Add(Ui.Subheading(section));
+                            }
+
+                            panel.Children.Add(Row(tool, tool.Help, pick));
+                        }
+                    }
                 }
 
                 body.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -241,16 +320,18 @@ namespace PlayniteToolkit
                 body.ScrollToTop();
             };
 
-            side.SelectedItem = side.Items.Cast<ListBoxItem>().FirstOrDefault(i => (string)i.Tag == lastPage) ?? side.Items[0];
+            Func<ListBoxItem> wantedItem = () => side.Items.Cast<ListBoxItem>().FirstOrDefault(i => (string)i.Tag == lastPage)
+                ?? side.Items.Cast<ListBoxItem>().First(i => i.Tag != null);
+            side.SelectedItem = wantedItem();
             side.SelectionChanged += delegate
             {
-                var item = side.SelectedItem as ListBoxItem;
-                if (item == null || item.Tag == null)
+                var selected = side.SelectedItem as ListBoxItem;
+                if (selected == null || selected.Tag == null)
                 {
                     return;
                 }
 
-                lastPage = (string)item.Tag;
+                lastPage = (string)selected.Tag;
                 if (search.Text.Length > 0)
                 {
                     search.Text = string.Empty; // draws the page
@@ -261,25 +342,57 @@ namespace PlayniteToolkit
                 }
             };
             search.TextChanged += delegate { draw(); };
+            showAgain = () =>
+            {
+                if (search.Text.Length > 0)
+                {
+                    search.Text = string.Empty;
+                }
+
+                var target = wantedItem();
+                if (side.SelectedItem == target)
+                {
+                    draw();
+                }
+                else
+                {
+                    side.SelectedItem = target;
+                }
+
+                window.Activate();
+            };
+            window.PreviewKeyDown += (sender, args) =>
+            {
+                if (args.Key == Key.Escape && search.Text.Length > 0)
+                {
+                    search.Text = string.Empty;
+                    args.Handled = true;
+                }
+                else if (args.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+                {
+                    search.Focus();
+                    args.Handled = true;
+                }
+            };
             draw();
 
             var right = new DockPanel();
-            DockPanel.SetDock(searchBox, Dock.Top);
-            right.Children.Add(searchBox);
+            DockPanel.SetDock(header, Dock.Top);
+            right.Children.Add(header);
             right.Children.Add(body);
 
-            var content = new DockPanel { Margin = new Thickness(12) };
+            var frame = new DockPanel { Margin = new Thickness(14) };
             DockPanel.SetDock(side, Dock.Left);
-            content.Children.Add(side);
-            content.Children.Add(right);
+            frame.Children.Add(side);
+            frame.Children.Add(right);
 
             window.Title = ToolkitPlugin.Title;
-            window.Content = content;
+            window.Content = frame;
             LoadSize();
             window.Width = Math.Min(lastWidth, SystemParameters.WorkArea.Width);
             window.Height = Math.Min(lastHeight, SystemParameters.WorkArea.Height);
-            window.MinWidth = 720;
-            window.MinHeight = 460;
+            window.MinWidth = 800;
+            window.MinHeight = 500;
             window.ResizeMode = ResizeMode.CanResize;
             WindowSize.Keep(window, "toolkit");
             window.Owner = api.Dialogs.GetCurrentAppWindow();
@@ -300,101 +413,76 @@ namespace PlayniteToolkit
                 }
             };
             window.ShowDialog();
-            return chosen;
         }
 
         private static void DrawHome(Panel panel, HomeData home, Action<ToolEntry> pick)
         {
-            panel.Children.Add(Heading("Needs Your Attention"));
-            var cards = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+            var cards = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
             foreach (var card in home.Cards)
             {
-                var inside = new StackPanel();
-                var number = new TextBlock
+                var buttons = new List<UIElement>();
+                foreach (var action in card.Actions)
                 {
-                    Text = card.Count.ToString(),
-                    FontSize = 30,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = new SolidColorBrush(card.Color)
-                };
-                if (card.Count == 0)
-                {
-                    number.Opacity = 0.45;
+                    var tool = action.Tool;
+                    var button = Ui.Button(action.Label, () => pick(tool));
+                    button.IsEnabled = action.Enabled;
+                    buttons.Add(button);
                 }
 
-                inside.Children.Add(number);
-                var title = Label(card.Title);
-                title.FontWeight = FontWeights.Bold;
-                inside.Children.Add(title);
-                var help = Label(card.Help);
-                help.Opacity = 0.7;
-                help.MinHeight = 36;
-                help.Margin = new Thickness(0, 4, 0, 8);
-                inside.Children.Add(help);
-                var button = MakeButton(card.Button);
-                button.IsEnabled = card.Count > 0;
-                var tool = card.Tool;
-                button.Click += delegate { pick(tool); };
-                inside.Children.Add(button);
-
-                cards.Children.Add(new Border
-                {
-                    Background = new SolidColorBrush(Color.FromArgb(34, 128, 128, 128)),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(70, 128, 128, 128)),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(8),
-                    Padding = new Thickness(12),
-                    Margin = new Thickness(0, 0, 10, 0),
-                    Child = inside
-                });
+                cards.Children.Add(Ui.StatCard(card.Value, card.Color, card.Dim, card.Title, card.Help, card.Alert, buttons));
             }
 
             panel.Children.Add(cards);
-            var quick = Heading("Quick Actions");
-            quick.Margin = new Thickness(0, 20, 0, 4);
-            panel.Children.Add(quick);
-            foreach (var action in home.Quick)
+
+            if (home.Progress.Count > 0)
             {
-                panel.Children.Add(Row(action.Tool, action.Note, pick));
+                panel.Children.Add(Ui.Subheading(home.ProgressTitle ?? "Progress"));
+                var bars = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
+                foreach (var item in home.Progress)
+                {
+                    var inside = new StackPanel();
+                    inside.Children.Add(Ui.Bold(item.Title));
+                    inside.Children.Add(Ui.Muted(item.Text));
+                    inside.Children.Add(Ui.Bar(item.Fraction));
+                    var box = Ui.Card(inside, false);
+                    box.Margin = new Thickness(0, 0, 10, 10);
+                    bars.Children.Add(box);
+                }
+
+                panel.Children.Add(bars);
+            }
+
+            if (home.Footer != null)
+            {
+                var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+                var footTool = home.Footer.Tool;
+                line.Children.Add(Ui.Button(home.Footer.Label, () => pick(footTool)));
+                if (!string.IsNullOrEmpty(home.FooterNote))
+                {
+                    var note = Ui.Muted(home.FooterNote);
+                    note.VerticalAlignment = VerticalAlignment.Center;
+                    note.Margin = new Thickness(6, 0, 0, 0);
+                    line.Children.Add(note);
+                }
+
+                panel.Children.Add(line);
             }
         }
 
         private static FrameworkElement Row(ToolEntry entry, string help, Action<ToolEntry> pick)
         {
-            var row = new DockPanel { Margin = new Thickness(0, 6, 0, 6) };
-            var button = MakeButton(entry.Name);
-            button.Width = 250;
-            button.Margin = new Thickness(0, 0, 14, 0);
+            var row = new DockPanel { Margin = new Thickness(0, 5, 0, 5) };
+            var button = new Button { Content = entry.Name, Padding = new Thickness(15, 6, 15, 6), Width = 260 };
+            button.Margin = new Thickness(0, 0, 16, 0);
             button.VerticalAlignment = VerticalAlignment.Top;
             button.Click += delegate { pick(entry); };
             DockPanel.SetDock(button, Dock.Left);
             row.Children.Add(button);
 
-            var text = Label(help);
+            var text = Ui.Text(help);
             text.VerticalAlignment = VerticalAlignment.Center;
             row.Children.Add(text);
             return row;
-        }
-
-        private static Button MakeButton(string text)
-        {
-            return new Button { Content = text, Padding = new Thickness(15, 5, 15, 5) };
-        }
-
-        private static TextBlock Label(string text)
-        {
-            var block = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
-            block.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            return block;
-        }
-
-        private static TextBlock Heading(string text)
-        {
-            var block = Label(text);
-            block.FontSize = 18;
-            block.FontWeight = FontWeights.Bold;
-            block.Margin = new Thickness(0, 0, 0, 10);
-            return block;
         }
 
         private static bool Has(string text, string wanted)

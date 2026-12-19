@@ -160,7 +160,7 @@ namespace PlayniteToolkit
         public void RunIfDue()
         {
             var now = DateTime.Now;
-            var quarterStart = new DateTime(now.Year, (now.Month - 1) / 3 * 3 + 1, 1);
+            var quarterStart = new DateTime(now.Year, now.Month, 1); // the start of this month
             var quarter = quarterStart.ToString("yyyy-MM");
             var state = Load();
             if (state.LastQuarter == null)
@@ -192,6 +192,7 @@ namespace PlayniteToolkit
                         var latest = Load();
                         latest.LastQuarter = quarter;
                         Save(latest);
+                        AutoTasks.Ran(AutoTasks.Guides);
                     }
 
                     if (closing.IsCancellationRequested || targets.Count == 0)
@@ -207,7 +208,7 @@ namespace PlayniteToolkit
                 }
                 catch (Exception ex)
                 {
-                    logger.Error(ex, "Playnite Toolkit: quarterly Steam Guides check failed");
+                    logger.Error(ex, "Playnite Toolkit: monthly Steam Guides check failed");
                 }
                 finally
                 {
@@ -219,6 +220,12 @@ namespace PlayniteToolkit
         public void Stop()
         {
             closing.Cancel();
+        }
+
+        /// <summary>How many Steam Guides links are marked as having no guides.</summary>
+        public int MissingCount()
+        {
+            return Find(api.Database.Games, IsMissing).Count;
         }
 
         // ================================================================ work

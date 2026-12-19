@@ -141,12 +141,13 @@ namespace PlayniteToolkit
         {
             var games = api.Database.Games.Where(g => !AppUpdates.IsApp(g)).ToList();
             var panel = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
-            var heading = Text("Art");
+            var heading = Text("Images");
+            heading.Visibility = Visibility.Collapsed; // the window header shows the page name
             heading.FontSize = 20;
             heading.FontWeight = FontWeights.Bold;
             heading.Margin = new Thickness(0, 0, 0, 4);
             panel.Children.Add(heading);
-            var intro = Text("How many games have art you've marked done. Apps are left out; they have their own artwork tool.");
+            var intro = Text("How many games have images you've marked done. Apps are left out; they have their own image tool.");
             intro.Opacity = 0.75;
             intro.TextWrapping = TextWrapping.Wrap;
             intro.Margin = new Thickness(0, 0, 0, 14);
@@ -194,7 +195,7 @@ namespace PlayniteToolkit
             row.Children.Add(open);
             row.Children.Add(help);
             panel.Children.Add(row);
-            var tip = Text("Tip: right-click games → Playnite Toolkit → Image Tools → Mark Art Done approves the art they have without opening the queue. Saving art through Set Image, the builder, Get Images or Copy Images marks it done by itself.");
+            var tip = Text("Tip: right-click games → Playnite Toolkit → Image Tools → Mark Images Done approves the images they have without opening the queue. Saving images through Set Image, the builder, Get Images or Copy Images marks it done by itself.");
             tip.TextWrapping = TextWrapping.Wrap;
             tip.Opacity = 0.65;
             tip.FontSize = 12;
@@ -266,15 +267,15 @@ namespace PlayniteToolkit
 
             Util.Log("Art Queue: marked " + count + " pictures done on " + games.Count + " games");
             Toast.Show(api, count == 0
-                ? "None of the selected games has any art to mark."
-                : count + " picture" + (count == 1 ? string.Empty : "s") + " marked done. Missing art stays in the queue.");
+                ? "None of the selected games has any images to mark."
+                : count + " picture" + (count == 1 ? string.Empty : "s") + " marked done. Missing images stay in the queue.");
         }
 
         public void MarkNotDone(List<Game> games)
         {
             ArtMarks.SetMany(games.Select(g => g.Id), AllKinds, false);
             Util.Log("Art Queue: cleared done marks on " + games.Count + " games");
-            Toast.Show(api, "Art marked not done on " + games.Count + " game" + (games.Count == 1 ? string.Empty : "s") + ".");
+            Toast.Show(api, "Images marked not done on " + games.Count + " game" + (games.Count == 1 ? string.Empty : "s") + ".");
         }
 
         // ------------------------------------------------------------ the window
@@ -396,8 +397,8 @@ namespace PlayniteToolkit
 
             var previous = new Button { Content = "◀ Previous", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0) };
             var skip = new Button { Content = "Skip ▶", Padding = new Thickness(12, 5, 12, 5) };
-            var approve = new Button { Content = "Mark Shown Art Done and Next", Padding = new Thickness(14, 5, 14, 5), FontWeight = FontWeights.Bold };
-            approve.ToolTip = "Marks the header, cover and background this game has as done, then shows the next game. Missing art stays in the queue.";
+            var approve = new Button { Content = "Mark Shown Images Done and Next", Padding = new Thickness(14, 5, 14, 5), FontWeight = FontWeights.Bold };
+            approve.ToolTip = "Marks the header, cover and background this game has as done, then shows the next game. Missing images stay in the queue.";
             var nav = new DockPanel { Margin = new Thickness(0, 18, 0, 0) };
             DockPanel.SetDock(approve, Dock.Right);
             nav.Children.Add(approve);
@@ -407,9 +408,9 @@ namespace PlayniteToolkit
             nav.Children.Add(navLeft);
 
             var appBar = new DockPanel { Margin = new Thickness(0, 0, 0, 12), Visibility = Visibility.Collapsed };
-            var appArt = new Button { Content = "Create Artwork...", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(12, 0, 0, 0) };
+            var appArt = new Button { Content = "Create App Images...", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(12, 0, 0, 0) };
             DockPanel.SetDock(appArt, Dock.Right);
-            var appNote = Text("This is an app. Its header, cover and background are made together by Create Artwork.");
+            var appNote = Text("This is an app. Its header, cover and background are made together by Create App Images.");
             appNote.TextWrapping = TextWrapping.Wrap;
             appNote.Opacity = 0.8;
             appBar.Children.Add(appArt);
@@ -709,7 +710,7 @@ namespace PlayniteToolkit
                 Util.Log("Art Queue: marked " + count + " pictures done on " + ticked.Count + " ticked games");
                 var at = current == null ? 0 : shown.IndexOf(current);
                 refilter(current == null ? (Guid?)null : current.Game.Id, at);
-                Toast.Show(api, count + " picture" + (count == 1 ? string.Empty : "s") + " marked done. Missing art stays in the queue.");
+                Toast.Show(api, count + " picture" + (count == 1 ? string.Empty : "s") + " marked done. Missing images stay in the queue.");
             };
 
             selectAll.Click += delegate
@@ -774,7 +775,7 @@ namespace PlayniteToolkit
             // ---- show it
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true, ShowCloseButton = true });
             Look.Apply(window);
-            window.Title = "Art Queue";
+            window.Title = "Image Queue";
             window.Content = root;
             window.ResizeMode = ResizeMode.CanResize;
             window.MinWidth = 900;

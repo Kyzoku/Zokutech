@@ -59,6 +59,37 @@ namespace PlayniteToolkit
     </StackPanel>
 </StackPanel>";
 
+        private static long cachedBytes = -1;
+        private static DateTime cachedAt;
+
+        /// <summary>The size of everything the cleanup would list (checked at most every ten minutes).</summary>
+        public long TotalBytes()
+        {
+            if (cachedBytes >= 0 && (DateTime.Now - cachedAt).TotalMinutes < 10)
+            {
+                return cachedBytes;
+            }
+
+            long total = 0;
+            try
+            {
+                foreach (var group in Find())
+                {
+                    foreach (var item in group.Items)
+                    {
+                        total += item.Item3;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+
+            cachedBytes = total;
+            cachedAt = DateTime.Now;
+            return total;
+        }
+
         private List<Group> Find()
         {
             var groups = new List<Group>();
