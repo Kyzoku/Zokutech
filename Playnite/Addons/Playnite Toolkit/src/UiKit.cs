@@ -142,6 +142,82 @@ namespace PlayniteToolkit
             "</ControlTemplate.Triggers>" +
             "</ControlTemplate></Setter.Value></Setter></Style>";
 
+        // ------------------------------------------------------------ segmented control
+
+        private static ResourceDictionary segStyles;
+
+        private const string SegStyleXaml =
+            "<Style x:Key='KEY' TargetType='Button'>" +
+            "<Setter Property='Foreground' Value='{DynamicResource TextBrush}'/>" +
+            "<Setter Property='Cursor' Value='Hand'/>" +
+            "<Setter Property='Padding' Value='14,5'/>" +
+            "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>" +
+            "<Border x:Name='bg' Background='Transparent' CornerRadius='RADIUS'>" +
+            "<ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
+            "<ControlTemplate.Triggers>" +
+            "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='#2B4766'/></Trigger>" +
+            "<Trigger Property='Tag' Value='Selected'><Setter TargetName='bg' Property='Background' Value='#1668C4'/>" +
+            "<Setter Property='Foreground' Value='White'/><Setter Property='FontWeight' Value='Bold'/></Trigger>" +
+            "</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
+
+        private static ResourceDictionary SegStyles()
+        {
+            if (segStyles == null)
+            {
+                var xaml = "<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
+                    "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>" +
+                    SegStyleXaml.Replace("KEY", "SegFirst").Replace("RADIUS", "7,0,0,7") +
+                    SegStyleXaml.Replace("KEY", "SegMiddle").Replace("RADIUS", "0") +
+                    SegStyleXaml.Replace("KEY", "SegLast").Replace("RADIUS", "0,7,7,0") +
+                    SegStyleXaml.Replace("KEY", "SegOnly").Replace("RADIUS", "7") +
+                    "</ResourceDictionary>";
+                segStyles = (ResourceDictionary)XamlReader.Parse(xaml);
+            }
+
+            return segStyles;
+        }
+
+        /// <summary>Joined choice buttons, like ( Missing | Unchecked | Needs Work ). The chosen one is blue; <paramref name="changed"/> gets its index.</summary>
+        public static FrameworkElement Segmented(IList<string> labels, int selected, Action<int> changed)
+        {
+            var styles = SegStyles();
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var buttons = new List<Button>();
+            for (var i = 0; i < labels.Count; i++)
+            {
+                if (i > 0)
+                {
+                    row.Children.Add(new Border { Width = 1, Background = new SolidColorBrush(Color.FromRgb(0x4B, 0x55, 0x63)) });
+                }
+
+                var key = labels.Count == 1 ? "SegOnly" : (i == 0 ? "SegFirst" : (i == labels.Count - 1 ? "SegLast" : "SegMiddle"));
+                var button = new Button { Content = labels[i], Style = (Style)styles[key] };
+                button.Tag = i == selected ? Look.Selected : null;
+                var index = i;
+                button.Click += delegate
+                {
+                    for (var k = 0; k < buttons.Count; k++)
+                    {
+                        buttons[k].Tag = k == index ? Look.Selected : null;
+                    }
+
+                    changed(index);
+                };
+                buttons.Add(button);
+                row.Children.Add(button);
+            }
+
+            return new Border
+            {
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x4B, 0x55, 0x63)),
+                Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x42, 0x4E)),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Child = row
+            };
+        }
+
         // ------------------------------------------------------------ containers
 
         /// <summary>A rounded panel. An alert card has a red edge.</summary>

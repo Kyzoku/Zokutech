@@ -576,6 +576,7 @@ namespace PlayniteToolkit
                 VerticalAlignment = VerticalAlignment.Center
             };
             percent.Text = Math.Round(value * 100) + "%";
+            Sliders.Attach(slider);
             slider.ValueChanged += delegate
             {
                 percent.Text = Math.Round(slider.Value * 100) + "%";

@@ -6,8 +6,9 @@ using Newtonsoft.Json;
 namespace PlayniteToolkit
 {
     /// <summary>
-    /// Which pictures you've marked as done (header, cover, background), per game.
+    /// Which pictures you've marked as done (header, cover, background), per game, and which are flagged Needs Work.
     /// Kept in art-done.json in the Toolkit's data folder, so Playnite's tags stay clean.
+    /// Bits 1, 2, 4 = header, cover, background done; bits 8, 16, 32 = the same three flagged Needs Work.
     /// </summary>
     internal static class ArtMarks
     {
@@ -59,6 +60,37 @@ namespace PlayniteToolkit
             }
         }
 
+        public static bool NeedsWork(Guid game, ImageKind kind)
+        {
+            lock (gate)
+            {
+                int value;
+                return All().TryGetValue(game, out value) && (value & (Bit(kind) << 3)) != 0;
+            }
+        }
+
+        /// <summary>Flags (or clears) Needs Work on one picture type. Flagging takes the done mark off.</summary>
+        public static void SetNeedsWork(Guid game, ImageKind kind, bool needs)
+        {
+            lock (gate)
+            {
+                var all = All();
+                int value;
+                all.TryGetValue(game, out value);
+                value = needs ? (value | (Bit(kind) << 3)) & ~Bit(kind) : value & ~(Bit(kind) << 3);
+                if (value == 0)
+                {
+                    all.Remove(game);
+                }
+                else
+                {
+                    all[game] = value;
+                }
+
+                Write(all);
+            }
+        }
+
         public static void Set(Guid game, ImageKind kind, bool done)
         {
             SetMany(new[] { game }, new[] { kind }, done);
@@ -80,7 +112,8 @@ namespace PlayniteToolkit
                 {
                     int value;
                     all.TryGetValue(game, out value);
-                    value = done ? value | bits : value & ~bits;
+                    // done clears Needs Work; not done clears both
+                    value = done ? (value | bits) & ~(bits << 3) : value & ~(bits | (bits << 3));
                     if (value == 0)
                     {
                         all.Remove(game);
@@ -91,17 +124,22 @@ namespace PlayniteToolkit
                     }
                 }
 
-                try
+                Write(all);
+            }
+        }
+
+        private static void Write(Dictionary<Guid, int> all)
+        {
+            try
+            {
+                if (file != null)
                 {
-                    if (file != null)
-                    {
-                        Util.WriteText(file, JsonConvert.SerializeObject(all));
-                    }
+                    Util.WriteText(file, JsonConvert.SerializeObject(all));
                 }
-                catch (Exception ex)
-                {
-                    Util.Log("Couldn't save art-done.json: " + ex.Message);
-                }
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Couldn't save art-done.json: " + ex.Message);
             }
         }
     }

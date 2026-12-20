@@ -99,11 +99,38 @@ namespace PlayniteToolkit
                 SourceName = "PlayniteToolkit",
                 Converters = new List<IValueConverter> { new LinkRowConverter(), new LinkKindConverter(), new LinkGlyphConverter(), new HasPlayActionConverter() }
             });
+
+            // buttons a theme can place on the game details page (ContentControl named PlayniteToolkit_SearchButton, ...)
+            AddCustomElementSupport(new AddCustomElementSupportArgs
+            {
+                SourceName = "PlayniteToolkit",
+                ElementList = new List<string> { "SearchButton", "SetImageButton" }
+            });
         }
 
         public override Guid Id
         {
             get { return pluginId; }
+        }
+
+        public override System.Windows.Controls.Control GetGameViewControl(GetGameViewControlArgs args)
+        {
+            if (args.Name == "SearchButton")
+            {
+                return new GameButtonControl("Search", "Search sites for this game", "DetailsViewToolkitSearchButton", game => Run(() =>
+                {
+                    search.Pending = game;
+                    ToolkitWindow.lastPage = PageSearch;
+                    OpenToolkit();
+                }));
+            }
+
+            if (args.Name == "SetImageButton")
+            {
+                return new GameButtonControl("Set Image", "Set Image", "DetailsViewToolkitImageButton", game => Run(() => borders.SetImage(game)));
+            }
+
+            return null;
         }
 
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
@@ -248,16 +275,30 @@ namespace PlayniteToolkit
 
         public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
         {
+            // Same order every time. Items that don't apply to the selection are left out, not moved.
             var selected = args.Games;
             var anyApp = selected.Any(AppUpdates.IsApp);
             var anyGame = selected.Any(g => !AppUpdates.IsApp(g));
             var single = selected.Count == 1;
-            var more = Title + "|Image Tools"; // "|" makes a submenu
+            var images = Title + "|Images"; // "|" makes a submenu
+            var install = Title + "|Install";
+            var appTools = Title + "|App Tools";
             var steam = Title + "|Steam Guides";
+            var transfer = Title + "|Transfer";
 
             if (single)
             {
                 yield return Item(Title, "Set Image...", () => borders.SetImage(selected[0]));
+            }
+
+            if (anyGame)
+            {
+                yield return Item(Title, "Get Images...", () => borders.GetImages(selected));
+                yield return Item(Title, "Image Queue...", () => artQueue.Show(selected[0]));
+            }
+
+            if (single)
+            {
                 yield return Item(Title, "Search...", () =>
                 {
                     search.Pending = selected[0];
@@ -266,46 +307,43 @@ namespace PlayniteToolkit
                 });
             }
 
+            yield return Item(Title, "Export for Claude...", () => claude.ExportSelected(selected));
+            yield return Item(Title, "-", null);
+
             if (anyGame)
             {
-                yield return Item(Title, "Get Images...", () => borders.GetImages(selected));
+                yield return Item(images, "Mark Images Done", () => artQueue.MarkDone(selected));
+                yield return Item(images, "Mark Images Not Done", () => artQueue.MarkNotDone(selected));
                 if (single)
                 {
-                    yield return Item(more, "Copy Images to Other Copies...", () => borders.CopyImages(selected[0]));
+                    yield return Item(images, "Copy Images to Other Copies...", () => borders.CopyImages(selected[0]));
                 }
-
-                yield return Item(more, "Add or Fix Image Borders...", () => borders.FixCurrent(selected));
-                yield return Item(more, "-", null);
-                yield return Item(more, "Image Queue...", () => artQueue.Show(selected[0]));
-                yield return Item(more, "Mark Images Done", () => artQueue.MarkDone(selected));
-                yield return Item(more, "Mark Images Not Done", () => artQueue.MarkNotDone(selected));
             }
+
+            yield return Item(images, "Add or Fix Image Borders...", () => borders.FixCurrent(selected));
+
+            yield return Item(install, "Set Installed File...", () => updates.SetInstalledFiles(selected.ToList()));
+            yield return Item(install, "Check Installed", () => updates.CheckInstalledNow());
 
             if (anyApp)
             {
-                yield return Item(Title, "Create App Images...", () => updates.CreateArt(selected));
-                yield return Item(Title, "Restore Previous Images", () => updates.RestoreArt(selected));
-                yield return Item(Title, "-", null);
-                yield return Item(Title, "Check for Update", () => updates.CheckSelected(selected));
-                yield return Item(Title, "Download Installer...", () => updates.DownloadFor(selected));
-                if (!anyGame)
-                {
-                    yield return Item(more, "Get Images...", () => borders.GetImages(selected));
-                    yield return Item(more, "Add or Fix Image Borders...", () => borders.FixCurrent(selected));
-                }
+                yield return Item(appTools, "Create App Images...", () => updates.CreateArt(selected));
+                yield return Item(appTools, "Restore Previous Images", () => updates.RestoreArt(selected));
+                yield return Item(appTools, "-", null);
+                yield return Item(appTools, "Check for Update", () => updates.CheckSelected(selected));
+                yield return Item(appTools, "Download Installer...", () => updates.DownloadFor(selected));
             }
-
-            yield return Item(Title, "Set Installed File...", () => updates.SetInstalledFiles(selected.ToList()));
-            yield return Item(Title, "-", null);
-            yield return Item(Title, "Export for Claude...", () => claude.ExportSelected(selected));
-            yield return Item(Title, "Export for Another Playnite...", () => games.Export(selected));
 
             if (anyGame)
             {
-                yield return Item(Title, "-", null);
                 yield return Item(steam, "Check Steam Guides Links", () => guides.CheckSelected(selected));
                 yield return Item(steam, "Add Missing Steam Guides Links...", () => guides.AddToSelected(selected));
             }
+
+            yield return Item(transfer, "Export for Another Playnite...", () => games.Export(selected));
+
+            yield return Item(Title, "-", null);
+            yield return Item(Title, "Open Toolkit...", () => OpenToolkit());
         }
 
         private GameMenuItem Item(string section, string text, Action action)
@@ -385,7 +423,7 @@ namespace PlayniteToolkit
 
             var pages = new[]
             {
-                PageDef.Page(ToolkitWindow.Home, "\uE80F"),
+                PageDef.Page(ToolkitWindow.Home, "\uE8A9"),
                 PageDef.Head("LIBRARY"),
                 PageDef.Page(PageImages, "\uE91B"),
                 PageDef.Page(PageSearch, "\uE721"),
@@ -405,7 +443,8 @@ namespace PlayniteToolkit
                 new Dictionary<string, Func<Action<ToolEntry>, System.Windows.UIElement>>
                 {
                     { PageApps, updates.AppsView },
-                    { PageImages, p => artQueue.ArtView(p, tools.First(t => t.Name == "Image Queue...")) },
+                    { PageImages, p => artQueue.ArtView(p, tools.First(t => t.Name == "Image Queue..."),
+                        new[] { tools.First(t => t.Name == "Image Sources..."), tools.First(t => t.Name == "LaunchBox Database...") }) },
                     { PageSearch, p => search.Page() },
                     { PageSettings, p => SettingsView(p, tools) }
                 });

@@ -64,18 +64,19 @@ namespace PlayniteToolkit
         {
             Missing,
             Unchecked,
+            NeedsWork,
             Done
         }
 
         private static readonly ImageKind[] AllKinds = { ImageKind.Icon, ImageKind.Cover, ImageKind.Background };
-        private static readonly string[] ArtChoices = { "All Art", "Header", "Cover", "Background" };
-        private static readonly string[] StatusChoices = { "Not Done (All)", "Missing", "Unchecked", "Done", "Everything" };
+        private static readonly string[] ArtChoices = { "All Images", "Header", "Cover", "Background" };
+        private static readonly string[] StatusChoices = { "Not Done (All)", "Missing", "Unchecked", "Needs Work", "Done", "Everything" };
         private static readonly string[] SortChoices = { "Recently Added", "Name" };
 
         // the window remembers its filters while Playnite runs
         private static int lastArt = 1;
         private static int lastStatus;
-        private static int lastSort;
+        private static int lastSort = 1; // by Name
         private static bool lastSkipApps = true;
 
         private readonly IPlayniteAPI api;
@@ -103,7 +104,7 @@ namespace PlayniteToolkit
 </DataTemplate>";
 
         private static readonly ArtChip DoneChip = Chip("#43A047", "#43A047", "#FFFFFF");
-        private static readonly ArtChip UncheckedChip = Chip("#B7791F", "#B7791F", "#FFFFFF");
+        private static readonly ArtChip UncheckedChip = Chip("#7C5CBF", "#7C5CBF", "#FFFFFF");
         // the outline of the list's tick boxes (also used on the Apps screen)
         internal static readonly Brush BoxEdge = Frozen(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF));
 
@@ -114,6 +115,7 @@ namespace PlayniteToolkit
             return brush;
         }
 
+        private static readonly ArtChip NeedsWorkChip = Chip("#E8821A", "#E8821A", "#FFFFFF");
         private static readonly ArtChip MissingChip = Chip("#00000000", "#888D99", "#A9ADB6");
 
         public ArtQueue(IPlayniteAPI api, MediaBorders borders, AppUpdates updates)
@@ -126,7 +128,7 @@ namespace PlayniteToolkit
         /// <summary>How many games (apps left out) have each picture type marked done: header, cover, background, then the game count.</summary>
         public int[] Counts()
         {
-            var games = api.Database.Games.Where(g => !AppUpdates.IsApp(g)).ToList();
+            var games = api.Database.Games.ToList(); // apps too: their images are marked done as well
             return new[]
             {
                 games.Count(g => ArtMarks.IsDone(g.Id, ImageKind.Icon)),
@@ -136,10 +138,19 @@ namespace PlayniteToolkit
             };
         }
 
-        /// <summary>The Art page in the Toolkit window: a card per picture type, then the Art Queue button.</summary>
-        public UIElement ArtView(Action<ToolEntry> pick, ToolEntry queue)
+        /// <summary>The Images page in the Toolkit window: a card per picture type, then Get Images for All Missing and the Image Queue.</summary>
+        public UIElement ArtView(Action<ToolEntry> pick, ToolEntry queue, ToolEntry[] extras)
         {
-            var games = api.Database.Games.Where(g => !AppUpdates.IsApp(g)).ToList();
+            var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            Action rebuild = null;
+            rebuild = () => { scroll.Content = ImagesPanel(pick, queue, extras, rebuild); };
+            rebuild();
+            return scroll;
+        }
+
+        private UIElement ImagesPanel(Action<ToolEntry> pick, ToolEntry queue, ToolEntry[] extras, Action rebuild)
+        {
+            var games = api.Database.Games.ToList();
             var panel = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
             var heading = Text("Images");
             heading.Visibility = Visibility.Collapsed; // the window header shows the page name
@@ -147,11 +158,7 @@ namespace PlayniteToolkit
             heading.FontWeight = FontWeights.Bold;
             heading.Margin = new Thickness(0, 0, 0, 4);
             panel.Children.Add(heading);
-            var intro = Text("How many games have images you've marked done. Apps are left out; they have their own image tool.");
-            intro.Opacity = 0.75;
-            intro.TextWrapping = TextWrapping.Wrap;
-            intro.Margin = new Thickness(0, 0, 0, 14);
-            panel.Children.Add(intro);
+            heading.Margin = new Thickness(0, 0, 0, 14);
 
             var cards = new UniformGrid { Columns = 3, Margin = new Thickness(0, 0, -10, 0) };
             foreach (var kind in AllKinds)
@@ -167,12 +174,12 @@ namespace PlayniteToolkit
                 big.FontWeight = FontWeights.Bold;
                 big.Foreground = DoneChip.Fill;
                 big.Margin = new Thickness(0, 4, 0, 0);
-                var of = Text("of " + games.Count.ToString("N0") + " done (" + (games.Count == 0 ? 0 : done * 100 / games.Count) + "%)");
+                var of = Text("of " + games.Count.ToString("N0") + " Done (" + (games.Count == 0 ? 0 : done * 100 / games.Count) + "%)");
                 of.Opacity = 0.8;
                 var bar = new ProgressBar { Height = 8, Minimum = 0, Maximum = Math.Max(1, games.Count), Value = done, Margin = new Thickness(0, 8, 0, 8), Foreground = DoneChip.Fill };
                 var rest = new StackPanel { Orientation = Orientation.Horizontal };
-                rest.Children.Add(Legend(UncheckedChip, unchecked_.ToString("N0") + " unchecked"));
-                rest.Children.Add(Legend(MissingChip, missing.ToString("N0") + " missing"));
+                rest.Children.Add(Legend(UncheckedChip, unchecked_.ToString("N0") + " Unchecked"));
+                rest.Children.Add(Legend(MissingChip, missing.ToString("N0") + " Missing"));
                 inside.Children.Add(name);
                 inside.Children.Add(big);
                 inside.Children.Add(of);
@@ -185,23 +192,153 @@ namespace PlayniteToolkit
 
             panel.Children.Add(cards);
 
-            var row = new DockPanel { Margin = new Thickness(0, 20, 0, 6) };
-            var open = new Button { Content = queue.Name, Width = 250, Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Top };
-            open.Click += delegate { pick(queue); };
-            DockPanel.SetDock(open, Dock.Left);
-            var help = Text(queue.Help);
-            help.TextWrapping = TextWrapping.Wrap;
-            help.Opacity = 0.8;
-            row.Children.Add(open);
-            row.Children.Add(help);
-            panel.Children.Add(row);
-            var tip = Text("Tip: right-click games → Playnite Toolkit → Image Tools → Mark Images Done approves the images they have without opening the queue. Saving images through Set Image, the builder, Get Images or Copy Images marks it done by itself.");
-            tip.TextWrapping = TextWrapping.Wrap;
-            tip.Opacity = 0.65;
-            tip.FontSize = 12;
-            tip.Margin = new Thickness(0, 10, 0, 0);
-            panel.Children.Add(tip);
-            return new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = panel };
+            panel.Children.Add(JobStrip(pick, queue, extras, rebuild));
+            return panel;
+        }
+
+        // ------------------------------------------------------------ Get Images for All Missing
+
+        private void RunSafely(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                Util.Log("ERROR: " + ex.GetType().Name + ": " + ex.Message + " | " + (ex.StackTrace ?? string.Empty).Split('\n').FirstOrDefault());
+                api.Dialogs.ShowErrorMessage("Something went wrong:\n" + ex.Message, ToolkitPlugin.Title);
+            }
+        }
+
+        private static StackPanel Field(string label, FrameworkElement control, HorizontalAlignment align)
+        {
+            var holder = new StackPanel();
+            var small = Text(label);
+            small.FontSize = 12;
+            small.Opacity = 0.7;
+            small.Margin = new Thickness(0, 0, 0, 4);
+            small.HorizontalAlignment = align;
+            control.HorizontalAlignment = align;
+            holder.Children.Add(small);
+            holder.Children.Add(control);
+            return holder;
+        }
+
+        private UIElement JobStrip(Action<ToolEntry> pick, ToolEntry queue, ToolEntry[] extras, Action rebuild)
+        {
+            var status = borders.JobStatusNow();
+            var inside = new StackPanel();
+            var title = Text("Find Images");
+            title.FontSize = 15;
+            title.FontWeight = FontWeights.Bold;
+            inside.Children.Add(title);
+            var note = Text("Find and review images a batch at a time.");
+            note.Opacity = 0.7;
+            note.FontSize = 12;
+            note.Margin = new Thickness(0, 2, 0, 0);
+            inside.Children.Add(note);
+
+            var filterLabels = new List<string>();
+            for (var i = 0; i < MediaBorders.JobFilters.Length; i++)
+            {
+                filterLabels.Add(MediaBorders.JobFilters[i] + " (" + status.Counts[i].ToString("N0") + ")");
+            }
+
+            var filterBar = Ui.Segmented(filterLabels, status.Filter, index =>
+            {
+                borders.SetJobFilter(index);
+                inside.Dispatcher.BeginInvoke(rebuild);
+            });
+            var typeBar = Ui.Segmented(MediaBorders.JobTypes, status.Type, index =>
+            {
+                borders.SetJobType(index);
+                inside.Dispatcher.BeginInvoke(rebuild);
+            });
+            var sizeLabels = MediaBorders.JobSizes.Select(count => count.ToString()).ToList();
+            var sizeBar = Ui.Segmented(sizeLabels, Array.IndexOf(MediaBorders.JobSizes, status.Size), index =>
+            {
+                borders.SetJobSize(MediaBorders.JobSizes[index]);
+                inside.Dispatcher.BeginInvoke(rebuild);
+            });
+            // the three switches sit together on the left and wrap if the window is narrow
+            var pickers = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+            var whichField = Field("Which Games", filterBar, HorizontalAlignment.Left);
+            var typeField = Field("Image Type", typeBar, HorizontalAlignment.Left);
+            var sizeField = Field("Games per Batch", sizeBar, HorizontalAlignment.Left);
+            whichField.Margin = new Thickness(0, 0, 28, 8);
+            typeField.Margin = new Thickness(0, 0, 28, 8);
+            sizeField.Margin = new Thickness(0, 0, 0, 8);
+            pickers.Children.Add(whichField);
+            pickers.Children.Add(typeField);
+            pickers.Children.Add(sizeField);
+            inside.Children.Add(pickers);
+
+            var finished = status.Matching > 0 && status.Pending.Count == 0;
+            var head = Text(status.Matching == 0 ? "Nothing to Do" : status.Percent + "% Complete");
+            head.FontSize = 22;
+            head.FontWeight = FontWeights.Bold;
+            head.Margin = new Thickness(0, 16, 0, 0);
+            inside.Children.Add(head);
+            var sub = Text(status.Matching == 0
+                ? "No games match this filter."
+                : finished
+                    ? "All " + status.Total.ToString("N0") + " Games Checked"
+                    : "Batch " + status.Batch + " of " + status.Batches + " \u00B7 " + status.Pending.Count.ToString("N0") + " Games Left");
+            sub.Opacity = 0.75;
+            inside.Children.Add(sub);
+            var bar = Ui.Bar(status.Percent / 100.0);
+            bar.Margin = new Thickness(0, 8, 0, 0);
+            inside.Children.Add(bar);
+
+            var buttons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+            var start = Ui.Button(finished ? "Start New Job" : "Start Next Batch", () =>
+            {
+                RunSafely(borders.RunJob);
+                rebuild();
+            });
+            start.Tag = Look.Selected;
+            start.Padding = new Thickness(18, 6, 18, 6);
+            start.IsEnabled = status.Matching > 0;
+            buttons.Children.Add(start);
+            var queueButton = Ui.Button(queue.Name, () => pick(queue));
+            queueButton.Padding = new Thickness(14, 6, 14, 6);
+            buttons.Children.Add(queueButton);
+
+            var menu = new ContextMenu();
+            Action<string, Action> add = (text, action) =>
+            {
+                var entry = new MenuItem { Header = text };
+                entry.Click += delegate { action(); };
+                menu.Items.Add(entry);
+            };
+            foreach (var extra in extras)
+            {
+                var tool = extra;
+                add(tool.Name, () => pick(tool));
+            }
+
+            add("Add or Fix Image Borders...", () => { RunSafely(borders.FixAllBorders); rebuild(); });
+            var skippedCount = borders.SkippedCount();
+            if (skippedCount > 0)
+            {
+                add("Skipped Images (" + skippedCount + ")...", () => RunSafely(borders.ShowSkipped));
+            }
+
+            var more = Ui.Button("More \u25BE", null);
+            more.Padding = new Thickness(14, 6, 14, 6);
+            more.Click += delegate
+            {
+                menu.PlacementTarget = more;
+                menu.Placement = PlacementMode.Bottom;
+                menu.IsOpen = true;
+            };
+            buttons.Children.Add(more);
+            inside.Children.Add(buttons);
+
+            var card = Card(inside);
+            card.Margin = new Thickness(0, 20, 0, 0);
+            return card;
         }
 
         private static ArtChip Chip(string fill, string edge, string text)
@@ -227,12 +364,17 @@ namespace PlayniteToolkit
                 return ArtState.Done;
             }
 
-            return string.IsNullOrEmpty(Value(game, kind)) ? ArtState.Missing : ArtState.Unchecked;
+            if (string.IsNullOrEmpty(Value(game, kind)))
+            {
+                return ArtState.Missing;
+            }
+
+            return ArtMarks.NeedsWork(game.Id, kind) ? ArtState.NeedsWork : ArtState.Unchecked;
         }
 
         private static ArtChip ChipFor(ArtState state)
         {
-            return state == ArtState.Done ? DoneChip : (state == ArtState.Unchecked ? UncheckedChip : MissingChip);
+            return state == ArtState.Done ? DoneChip : (state == ArtState.NeedsWork ? NeedsWorkChip : (state == ArtState.Unchecked ? UncheckedChip : MissingChip));
         }
 
         private static void Fill(ArtRow row)
@@ -289,6 +431,7 @@ namespace PlayniteToolkit
             public Image Picture;
             public FrameworkElement Empty;
             public Button Mark;
+            public Button NeedsWork;
             public Button SetButton;
             public Button BuildButton;
         }
@@ -334,7 +477,7 @@ namespace PlayniteToolkit
             var skipApps = new CheckBox { Content = "Skip Apps", IsChecked = lastSkipApps, VerticalAlignment = VerticalAlignment.Center };
             skipApps.SetResourceReference(Control.ForegroundProperty, "TextBrush");
             var filters = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
-            filters.Children.Add(FilterLabel("Art"));
+            filters.Children.Add(FilterLabel("Images"));
             filters.Children.Add(artBox);
             filters.Children.Add(FilterLabel("Status"));
             filters.Children.Add(statusBox);
@@ -366,7 +509,8 @@ namespace PlayniteToolkit
             listTop.Children.Add(countText);
             var legend = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
             legend.Children.Add(Legend(DoneChip, "Done"));
-            legend.Children.Add(Legend(UncheckedChip, "Has Art, Unchecked"));
+            legend.Children.Add(Legend(UncheckedChip, "Has Image, Unchecked"));
+            legend.Children.Add(Legend(NeedsWorkChip, "Needs Work"));
             legend.Children.Add(Legend(MissingChip, "Missing"));
             var left = new DockPanel();
             DockPanel.SetDock(listTop, Dock.Top);
@@ -385,9 +529,10 @@ namespace PlayniteToolkit
             title.Margin = new Thickness(0, 0, 0, 12);
             Action<Slot, bool> setImage = null; // filled in below
             Action<Slot> markOne = null;
-            var header = MakeSlot(ImageKind.Icon, 314, 147, 13, true, s => setImage(s, false), s => setImage(s, true), s => markOne(s));
-            var cover = MakeSlot(ImageKind.Cover, 175, 262, 0, true, s => setImage(s, false), s => setImage(s, true), s => markOne(s));
-            var background = MakeSlot(ImageKind.Background, 511, 165, 0, false, s => setImage(s, false), null, s => markOne(s));
+            Action<Slot> needsOne = null;
+            var header = MakeSlot(ImageKind.Icon, 314, 147, 13, true, s => setImage(s, false), s => setImage(s, true), s => markOne(s), s => needsOne(s));
+            var cover = MakeSlot(ImageKind.Cover, 175, 262, 0, true, s => setImage(s, false), s => setImage(s, true), s => markOne(s), s => needsOne(s));
+            var background = MakeSlot(ImageKind.Background, 511, 165, 0, false, s => setImage(s, false), null, s => markOne(s), s => needsOne(s));
             var slots = new[] { header.Item1, cover.Item1, background.Item1 };
             var topSlots = new WrapPanel();
             header.Item2.Margin = new Thickness(0, 0, 22, 12);
@@ -397,7 +542,7 @@ namespace PlayniteToolkit
 
             var previous = new Button { Content = "◀ Previous", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0) };
             var skip = new Button { Content = "Skip ▶", Padding = new Thickness(12, 5, 12, 5) };
-            var approve = new Button { Content = "Mark Shown Images Done and Next", Padding = new Thickness(14, 5, 14, 5), FontWeight = FontWeights.Bold };
+            var approve = new Button { Content = "Mark All Done and Next", Padding = new Thickness(14, 5, 14, 5), FontWeight = FontWeights.Bold };
             approve.ToolTip = "Marks the header, cover and background this game has as done, then shows the next game. Missing images stay in the queue.";
             var nav = new DockPanel { Margin = new Thickness(0, 18, 0, 0) };
             DockPanel.SetDock(approve, Dock.Right);
@@ -485,6 +630,8 @@ namespace PlayniteToolkit
                     case 2:
                         return states.Any(s => s == ArtState.Unchecked);
                     case 3:
+                        return states.Any(s => s == ArtState.NeedsWork);
+                    case 4:
                         return states.All(s => s == ArtState.Done);
                     default:
                         return true;
@@ -507,7 +654,7 @@ namespace PlayniteToolkit
             Action updateTicked = () =>
             {
                 var on = shown.Count(r => r.Ticked);
-                markTicked.Content = (statusBox.SelectedIndex == 3 ? "Mark Ticked Not Done (" : "Mark Ticked Done (") + on + ")";
+                markTicked.Content = (statusBox.SelectedIndex == 4 ? "Mark Ticked Not Done (" : "Mark Ticked Done (") + on + ")";
                 markTicked.IsEnabled = on > 0;
             };
 
@@ -640,6 +787,20 @@ namespace PlayniteToolkit
                 showGame();
             };
 
+            needsOne = slot =>
+            {
+                if (current == null)
+                {
+                    return;
+                }
+
+                var flagged = State(current.Game, slot.Kind) == ArtState.NeedsWork;
+                ArtMarks.SetNeedsWork(current.Game.Id, slot.Kind, !flagged);
+                Fill(current);
+                updateStats();
+                showGame();
+            };
+
             Action<int> go = step =>
             {
                 var at = shown.IndexOf(current) + step;
@@ -680,7 +841,7 @@ namespace PlayniteToolkit
             {
                 var ticked = shown.Where(r => r.Ticked).ToList();
                 var count = 0;
-                if (statusBox.SelectedIndex == 3)
+                if (statusBox.SelectedIndex == 4)
                 {
                     // the Done list: take the marks off again
                     ArtMarks.SetMany(ticked.Select(r => r.Game.Id), kinds(), false);
@@ -726,6 +887,28 @@ namespace PlayniteToolkit
                 {
                     r.Ticked = false;
                 }
+            };
+
+            // double-click a game: open Set Image on its first image that isn't done; the list stays where it was
+            list.MouseDoubleClick += (sender, args) =>
+            {
+                var hit = args.OriginalSource as DependencyObject;
+                if (current == null || AppUpdates.IsApp(current.Game) || hit == null || ItemsControl.ContainerFromElement(list, hit) == null)
+                {
+                    return;
+                }
+
+                var openKind = ImageKind.Icon;
+                foreach (var candidate in AllKinds)
+                {
+                    if (State(current.Game, candidate) != ArtState.Done)
+                    {
+                        openKind = candidate;
+                        break;
+                    }
+                }
+
+                setImage(slots.First(x => x.Kind == openKind), false);
             };
 
             list.SelectionChanged += delegate
@@ -812,7 +995,7 @@ namespace PlayniteToolkit
         // ------------------------------------------------------------ pieces
 
         private Tuple<Slot, FrameworkElement> MakeSlot(ImageKind kind, double width, double height, double radius, bool canBuild,
-            Action<Slot> set, Action<Slot> build, Action<Slot> mark)
+            Action<Slot> set, Action<Slot> build, Action<Slot> mark, Action<Slot> needsWork)
         {
             var slot = new Slot { Kind = kind, Width = width, Height = height };
             var name = Text(Word(kind));
@@ -862,6 +1045,9 @@ namespace PlayniteToolkit
             slot.Mark = new Button { Content = "Mark Done", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 6) };
             slot.Mark.Click += delegate { mark(slot); };
             buttons.Children.Add(slot.Mark);
+            slot.NeedsWork = new Button { Content = "Needs Work", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 6) };
+            slot.NeedsWork.Click += delegate { needsWork(slot); };
+            buttons.Children.Add(slot.NeedsWork);
 
             var stack = new StackPanel();
             stack.Children.Add(labelRow);
@@ -911,11 +1097,13 @@ namespace PlayniteToolkit
             slot.Picture.Source = picture;
             slot.Empty.Visibility = picture == null ? Visibility.Visible : Visibility.Collapsed;
 
-            var status = state == ArtState.Done ? "Done" : (state == ArtState.Unchecked ? "Unchecked" : "Missing");
+            var status = state == ArtState.Done ? "Done" : (state == ArtState.NeedsWork ? "Needs Work" : (state == ArtState.Unchecked ? "Unchecked" : "Missing"));
             var size = FileSize(value);
             slot.Status.Text = size == null ? status : status + " · " + size;
             slot.Mark.Content = state == ArtState.Done ? "Mark Not Done" : "Mark Done";
             slot.Mark.IsEnabled = state != ArtState.Missing;
+            slot.NeedsWork.Content = state == ArtState.NeedsWork ? "Clear Needs Work" : "Needs Work";
+            slot.NeedsWork.IsEnabled = state != ArtState.Missing;
         }
 
         /// <summary>"1920 x 620" for a picture file, read from its header only.</summary>

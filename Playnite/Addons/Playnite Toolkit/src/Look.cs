@@ -66,6 +66,7 @@ namespace PlayniteToolkit
                 if (content != null)
                 {
                     content.Resources[typeof(System.Windows.Controls.Button)] = XamlReader.Parse(ButtonXaml);
+                    Sliders.Enhance(content); // arrow keys, mouse wheel and a number box on every slider
                 }
             };
         }

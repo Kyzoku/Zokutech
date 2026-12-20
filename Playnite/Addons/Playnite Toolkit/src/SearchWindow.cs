@@ -39,7 +39,6 @@ namespace PlayniteToolkit
 
         private Game currentGame;
         private string currentName = string.Empty;
-        private bool showLinked;
         private readonly HashSet<string> selected = new HashSet<string>();
 
         public SearchWindow(IPlayniteAPI api, string dataPath)
@@ -215,18 +214,53 @@ namespace PlayniteToolkit
             }
         }
 
-        private object ButtonContent(SearchSite site, bool linked)
+        /// <summary>
+        /// Opens an address once Ctrl is let go. A browser started while Ctrl is held opens the page in a background tab.
+        /// </summary>
+        private static void OpenAfterCtrl(string address)
         {
-            var label = site.Name + (linked ? " (Linked)" : string.Empty);
-            var image = IconImage(site.Icon);
-            if (image == null)
+            Func<bool> ctrlDown = () => Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl);
+            if (!ctrlDown())
             {
-                return label;
+                OpenAddress(address);
+                return;
             }
 
+            var waited = 0;
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            timer.Tick += delegate
+            {
+                waited += 40;
+                if (!ctrlDown() || waited >= 3000)
+                {
+                    timer.Stop();
+                    OpenAddress(address);
+                }
+            };
+            timer.Start();
+        }
+
+        private object ButtonContent(SearchSite site, bool linked)
+        {
+            var image = IconImage(site.Icon);
+            if (image == null && !linked)
+            {
+                return site.Name;
+            }
+
+            // a site the game already links is dimmer and ends with a green check mark
             var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new Image { Source = image, Width = 18, Height = 18, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center });
-            row.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            if (image != null)
+            {
+                row.Children.Add(new Image { Source = image, Width = 18, Height = 18, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = linked ? 0.7 : 1 });
+            }
+
+            row.Children.Add(new TextBlock { Text = site.Name, VerticalAlignment = VerticalAlignment.Center, Opacity = linked ? 0.7 : 1 });
+            if (linked)
+            {
+                row.Children.Add(new TextBlock { Text = "\u2713", Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80)), FontWeight = FontWeights.Bold, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "This game already links this site." });
+            }
+
             return row;
         }
 
@@ -256,8 +290,8 @@ namespace PlayniteToolkit
             root.Children.Add(heading);
 
             var top = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-            var pickBtn = new Button { Content = "Pick Game...", Margin = new Thickness(8, 0, 0, 0) };
-            var clearBtn = new Button { Content = "Clear", Margin = new Thickness(8, 0, 0, 0) };
+            var pickBtn = new Button { Content = "Pick Game...", Margin = new Thickness(8, 0, 0, 0), Focusable = false };
+            var clearBtn = new Button { Content = "Clear", Margin = new Thickness(8, 0, 0, 0), Focusable = false };
             var nameBox = new TextBox { Text = currentName, Padding = new Thickness(6, 4, 6, 4) };
             DockPanel.SetDock(pickBtn, Dock.Right);
             DockPanel.SetDock(clearBtn, Dock.Right);
@@ -275,7 +309,7 @@ namespace PlayniteToolkit
             var notes = new StackPanel { Margin = new Thickness(0, 8, 0, 8) };
             var note = new TextBlock { Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
             note.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            var tip = new TextBlock { Text = "Tip: click a site to open it. Ctrl+click several sites to tick them, then press Open Selected.", Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+            var tip = new TextBlock { Text = "Click sites to tick them, then press Enter or Open Selected. Ctrl+click opens a site right away. A check mark means this game already links that site.", Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
             tip.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
             notes.Children.Add(note);
             notes.Children.Add(tip);
@@ -284,14 +318,11 @@ namespace PlayniteToolkit
 
             var bar = new DockPanel { LastChildFill = false };
             var openBtn = new Button { Content = "Open Selected (0)", Padding = new Thickness(14, 6, 14, 6), Tag = Look.Selected };
-            var linkedBtn = new Button { Content = "Show Linked", Margin = new Thickness(8, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
             var editBtn = new Button { Content = "Edit Sites...", HorizontalAlignment = HorizontalAlignment.Left };
             DockPanel.SetDock(openBtn, Dock.Right);
             DockPanel.SetDock(editBtn, Dock.Left);
-            DockPanel.SetDock(linkedBtn, Dock.Left);
             bar.Children.Add(openBtn);
             bar.Children.Add(editBtn);
-            bar.Children.Add(linkedBtn);
             Grid.SetRow(bar, 4);
             root.Children.Add(bar);
 
@@ -303,27 +334,10 @@ namespace PlayniteToolkit
             {
                 list.Children.Clear();
                 var picked = game();
-                var hidden = 0;
                 var visible = new HashSet<string>();
                 foreach (var groupName in sites.Select(s => s.Group).Distinct())
                 {
-                    var members = new List<SearchSite>();
-                    foreach (var s in sites.Where(s => s.Group == groupName))
-                    {
-                        if (IsLinked(picked, s) && !showLinked)
-                        {
-                            hidden++;
-                        }
-                        else
-                        {
-                            members.Add(s);
-                        }
-                    }
-
-                    if (members.Count == 0)
-                    {
-                        continue;
-                    }
+                    var members = sites.Where(s => s.Group == groupName).ToList();
 
                     var header = new TextBlock { Text = groupName, Opacity = 0.7, FontSize = 12, Margin = new Thickness(0, 6, 0, 6) };
                     header.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
@@ -337,12 +351,13 @@ namespace PlayniteToolkit
                         {
                             Content = ButtonContent(current, IsLinked(picked, current)),
                             Margin = new Thickness(0, 0, 8, 8),
-                            ToolTip = "Click to open. Ctrl+click to tick for Open Selected.",
+                            Focusable = false, // so Enter keeps working in the name box after clicking sites
+                            ToolTip = "Click to tick. Ctrl+click to open now.",
                             Tag = selected.Contains(current.Name) ? Look.Selected : null
                         };
                         button.Click += delegate
                         {
-                            if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+                            if ((Keyboard.Modifiers & ModifierKeys.Control) != ModifierKeys.Control)
                             {
                                 if (!selected.Remove(current.Name))
                                 {
@@ -355,7 +370,7 @@ namespace PlayniteToolkit
                             }
                             else
                             {
-                                OpenAddress(AddressFor(current, nameBox.Text.Trim()));
+                                OpenAfterCtrl(AddressFor(current, nameBox.Text.Trim()));
                             }
                         };
                         wrap.Children.Add(button);
@@ -367,16 +382,7 @@ namespace PlayniteToolkit
                 selected.IntersectWith(visible);
                 openBtn.Content = "Open Selected (" + selected.Count + ")";
                 openBtn.IsEnabled = selected.Count > 0;
-                linkedBtn.Content = showLinked ? "Hide Linked" : "Show Linked";
-                linkedBtn.IsEnabled = showLinked || hidden > 0;
-                if (hidden > 0 && !showLinked)
-                {
-                    note.Text = hidden + (hidden == 1 ? " site is" : " sites are") + " hidden because this game already links " + (hidden == 1 ? "it." : "them.");
-                }
-                else
-                {
-                    note.Text = picked == null ? "Pick a game from your library to hide the sites it already links." : string.Empty;
-                }
+                note.Text = picked == null ? "Pick a game from your library to see which sites it already links." : string.Empty;
             };
 
             nameBox.TextChanged += delegate
@@ -399,10 +405,18 @@ namespace PlayniteToolkit
                     nameBox.Text = chosen.Name ?? string.Empty; // redraws through TextChanged
                     rebuild();
                 }
+
+                nameBox.Focus();
             };
-            openBtn.Click += delegate
+            Action openTicked = () =>
             {
-                foreach (var site in sites.Where(s => selected.Contains(s.Name)).ToList())
+                var ticked = sites.Where(s => selected.Contains(s.Name)).ToList();
+                if (ticked.Count == 0 && sites.Count > 0)
+                {
+                    ticked.Add(sites[0]); // nothing ticked: the first site in the list is the default
+                }
+
+                foreach (var site in ticked)
                 {
                     OpenAddress(AddressFor(site, nameBox.Text.Trim()));
                 }
@@ -410,10 +424,14 @@ namespace PlayniteToolkit
                 selected.Clear();
                 rebuild();
             };
-            linkedBtn.Click += delegate
+            openBtn.Click += delegate { openTicked(); };
+            nameBox.KeyDown += (sender, args) =>
             {
-                showLinked = !showLinked;
-                rebuild();
+                if (args.Key == Key.Enter)
+                {
+                    args.Handled = true;
+                    openTicked();
+                }
             };
             editBtn.Click += delegate
             {
@@ -428,6 +446,7 @@ namespace PlayniteToolkit
             };
 
             rebuild();
+            root.Loaded += delegate { nameBox.Focus(); }; // Enter works as soon as the page opens
             return root;
         }
 

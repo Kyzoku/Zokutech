@@ -92,7 +92,7 @@ namespace PlayniteToolkit
     /// </summary>
     internal static class ToolkitWindow
     {
-        public const string Home = "Home";
+        public const string Home = "Dashboard";
 
         // remembered until Playnite closes
         internal static string lastPage = Home;

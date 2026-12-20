@@ -91,7 +91,7 @@ namespace PlayniteToolkit
             var temp = Util.NewTempDir();
             try
             {
-                var found = Collect(games, wanted, giveCopies, againBox.IsChecked == true, replace, skipped, library, temp);
+                var found = Collect(games, game => wanted, PerRun, null, giveCopies, againBox.IsChecked == true, replace, skipped, library, temp);
                 if (found.Count == 0)
                 {
                     Toast.Show(api, "Nothing to do: the selected images are finished, or were skipped before.");
@@ -114,8 +114,8 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ finding
 
-        private List<Proposal> Collect(List<Game> games, List<ImageKind> wanted, bool giveCopies, bool again, bool replace,
-            HashSet<string> skipped, ILookup<string, Game> library, string temp)
+        private List<Proposal> Collect(List<Game> games, Func<Game, List<ImageKind>> kindsFor, int limit, HashSet<Guid> processed,
+            bool giveCopies, bool again, bool replace, HashSet<string> skipped, ILookup<string, Game> library, string temp)
         {
             var found = new List<Proposal>();
             var seen = new HashSet<string>();
@@ -129,7 +129,7 @@ namespace PlayniteToolkit
                 var shown = 0;
                 foreach (var game in games.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase))
                 {
-                    if (progress.CancelToken.IsCancellationRequested || shown >= PerRun || errors >= 5)
+                    if (progress.CancelToken.IsCancellationRequested || shown >= limit || errors >= 5)
                     {
                         break;
                     }
@@ -137,7 +137,8 @@ namespace PlayniteToolkit
                     progress.CurrentProgressValue++;
                     progress.Text = game.Name + "  (" + shown + " to review)";
                     var before = found.Count;
-                    foreach (var kind in wanted)
+                    var failed = false;
+                    foreach (var kind in kindsFor(game))
                     {
                         // one row per name when the result is shared with the copies
                         var name = SeriesDates.Key(game.Name);
@@ -203,11 +204,17 @@ namespace PlayniteToolkit
                                 // a site problem, not a missing picture: leave it for the next run
                                 errors++;
                                 lastError = ex.Message;
+                                failed = true;
                                 continue;
                             }
                         }
 
                         found.Add(item);
+                    }
+
+                    if (!failed && processed != null)
+                    {
+                        processed.Add(game.Id); // looked at completely (a site problem leaves the game for later)
                     }
 
                     // games with nothing found don't use up the run's limit, as they are tried again every time

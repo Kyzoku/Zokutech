@@ -800,6 +800,7 @@ namespace PlayniteToolkit
                         value.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
                         DockPanel.SetDock(value, Dock.Right);
                         var slider = new Slider { Minimum = 0.3, Maximum = 2, Value = lineSizes[index], VerticalAlignment = VerticalAlignment.Center };
+                        Sliders.Attach(slider);
                         value.Text = Math.Round(slider.Value * 100) + "%";
                         slider.ValueChanged += delegate
                         {

@@ -393,12 +393,63 @@ def no_action_play(t):
     return t[:j] + trig + t[j:]
 
 
+def toolkit_buttons(t):
+    """Details page: Search and Set Image buttons from the Playnite Toolkit add-on, left of the pencil (Edit) button.
+    The Toolkit supplies the buttons as custom elements (PlayniteToolkit_SearchButton, PlayniteToolkit_SetImageButton);
+    without the add-on these two ContentControls stay empty and take no room."""
+    nl = '\r\n' if '\r\n' in t else '\n'
+    marker = '<!-- Custom: pencil button to open the Edit Game window -->'
+    assert t.count(marker) == 1, 'pencil button marker not found in DetailsViewGameOverview.xaml'
+    i = t.index(marker)
+    ind = t[t.rfind('\n', 0, i) + 1:i]
+    add = (marker.replace('pencil button to open the Edit Game window', 'Playnite Toolkit buttons (Search, Set Image); empty without the add-on') + nl
+           + ind + '<ContentControl x:Name="PlayniteToolkit_SearchButton" Focusable="False" />' + nl
+           + ind + '<ContentControl x:Name="PlayniteToolkit_SetImageButton" Focusable="False" />' + nl + ind)
+    return t[:i] + add + t[i:]
+
+
+# Material icon paths for the two Toolkit buttons (24 x 24)
+SEARCH_PATH = ('M15.5,14h-0.79l-0.28-0.27C15.41,12.59,16,11.11,16,9.5C16,5.91,13.09,3,9.5,3S3,5.91,3,9.5S5.91,16,9.5,16'
+               'c1.61,0,3.09-0.59,4.23-1.57l0.27,0.28v0.79l5,4.99L20.49,19L15.5,14z M9.5,14C7.01,14,5,11.99,5,9.5S7.01,5,9.5,5'
+               'S14,7.01,14,9.5S11.99,14,9.5,14z')
+IMAGE_PATH = ('M21,19V5c0-1.1-0.9-2-2-2H5C3.9,3,3,3.9,3,5v14c0,1.1,0.9,2,2,2h14C20.1,21,21,20.1,21,19z '
+              'M8.5,13.5l2.5,3.01L14.5,12l4.5,6H5L8.5,13.5z')
+
+
+def toolkit_button_styles(t):
+    """DefaultControls/Button.xaml: two styles copied from the pencil button, with a search and a picture icon."""
+    nl = '\r\n' if '\r\n' in t else '\n'
+    start_marker = '<!-- Custom: pencil button that opens the Edit Game window -->'
+    assert t.count(start_marker) == 1, 'pencil style marker not found in Button.xaml'
+    a = t.index(start_marker)
+    a = t.rfind('\n', 0, a) + 1
+    e = t.index('</Style>', a) + len('</Style>')
+    block = t[a:e]
+    m = re.search(r'<Path Fill="#ffffff" Data="[^"]*"', block)
+    assert m and block.count('x:Key="DetailsViewPencilButton"') == 1
+    copies = ''
+    for key, path, label in (('DetailsViewToolkitSearchButton', SEARCH_PATH, 'Search'),
+                             ('DetailsViewToolkitImageButton', IMAGE_PATH, 'Set Image')):
+        c = block.replace('x:Key="DetailsViewPencilButton"', 'x:Key="%s"' % key)
+        c = c.replace(m.group(0), '<Path Fill="#ffffff" Data="%s"' % path)
+        c = re.sub(r'<!-- Custom: pencil button that opens the Edit Game window -->',
+                   '<!-- Custom: %s button (Playnite Toolkit) -->' % label, c)
+        copies += nl + nl + c
+    return t[:e] + copies + t[e:]
+
+
 def build(out, version, border, band=False):
     with zipfile.ZipFile(BASE) as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zout:
         for it in zin.infolist():
             data = zin.read(it.filename)
             if it.filename in ('Views/DetailsViewGameOverview.xaml', 'Views/GridViewGameOverview.xaml'):
                 t = capped_fields_left(gallery(nomirror(data.decode('utf-8-sig'), band)))
+                if it.filename == 'Views/DetailsViewGameOverview.xaml':
+                    t = toolkit_buttons(t)
+                ET.fromstring(t)
+                data = b'\xef\xbb\xbf' + t.encode('utf-8')
+            elif it.filename == 'DefaultControls/Button.xaml':
+                t = toolkit_button_styles(data.decode('utf-8-sig'))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'Views/LibraryDetailsView.xaml':
@@ -442,7 +493,7 @@ def build(out, version, border, band=False):
 MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
 MY_NAME = 'Helium Tweaked'
 
-variants = [('title in play bar', '1.71.5.43', True, True)]
+variants = [('title in play bar', '1.71.5.44', True, True)]
 for label, ver, border, band in variants:
     mine = OUTDIR + f'{MY_NAME}.pthm'
     build(mine, ver, border, band)
