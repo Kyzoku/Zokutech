@@ -1362,8 +1362,8 @@ namespace PlayniteToolkit
                 // Make Claude's note hard to miss: its own tinted box right under the title.
                 var noteBox = new Border
                 {
-                    Background = new SolidColorBrush(Color.FromArgb(0x33, 0x4A, 0x90, 0xD9)),
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(0xAA, 0x4A, 0x90, 0xD9)),
+                    Background = Tk.TintBrush,
+                    BorderBrush = Tk.AccentBrush,
                     BorderThickness = new Thickness(3, 0, 0, 0),
                     Padding = new Thickness(10, 6, 10, 6),
                     Margin = new Thickness(0, 6, 0, 6)

@@ -68,16 +68,16 @@ namespace PlayniteToolkit
             <Setter Property=""Template"">
                 <Setter.Value>
                     <ControlTemplate TargetType=""RadioButton"">
-                        <Border x:Name=""frame"" BorderThickness=""2"" CornerRadius=""8"" Padding=""8,6"" BorderBrush=""#46808080"" Background=""#22808080"">
+                        <Border x:Name=""frame"" BorderThickness=""2"" CornerRadius=""8"" Padding=""8,6"" BorderBrush=""@TILEBORDER@"" Background=""@TILE@"">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property=""IsChecked"" Value=""True"">
-                                <Setter TargetName=""frame"" Property=""BorderBrush"" Value=""#1E90FF""/>
-                                <Setter TargetName=""frame"" Property=""Background"" Value=""#801668C4""/>
+                                <Setter TargetName=""frame"" Property=""BorderBrush"" Value=""@ACCENT@""/>
+                                <Setter TargetName=""frame"" Property=""Background"" Value=""@TINT@""/>
                             </Trigger>
                             <Trigger Property=""IsMouseOver"" Value=""True"">
-                                <Setter TargetName=""frame"" Property=""Background"" Value=""#38808080""/>
+                                <Setter TargetName=""frame"" Property=""Background"" Value=""@TILEHOVER@""/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -96,11 +96,11 @@ namespace PlayniteToolkit
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property=""IsMouseOver"" Value=""True"">
-                                <Setter TargetName=""bg"" Property=""Background"" Value=""#2B4766""/>
+                                <Setter TargetName=""bg"" Property=""Background"" Value=""@MENUHOVER@""/>
                             </Trigger>
                             <Trigger Property=""Tag"" Value=""Selected"">
-                                <Setter TargetName=""bg"" Property=""Background"" Value=""#1668C4""/>
-                                <Setter Property=""Foreground"" Value=""White""/>
+                                <Setter TargetName=""bg"" Property=""Background"" Value=""@MENUHOVER@""/>
+                                <Setter Property=""Foreground"" Value=""@ONDEEP@""/>
                                 <Setter Property=""FontWeight"" Value=""Bold""/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -120,11 +120,11 @@ namespace PlayniteToolkit
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property=""IsMouseOver"" Value=""True"">
-                                <Setter TargetName=""bg"" Property=""Background"" Value=""#2B4766""/>
+                                <Setter TargetName=""bg"" Property=""Background"" Value=""@MENUHOVER@""/>
                             </Trigger>
                             <Trigger Property=""Tag"" Value=""Selected"">
-                                <Setter TargetName=""bg"" Property=""Background"" Value=""#1668C4""/>
-                                <Setter Property=""Foreground"" Value=""White""/>
+                                <Setter TargetName=""bg"" Property=""Background"" Value=""@MENUHOVER@""/>
+                                <Setter Property=""Foreground"" Value=""@ONDEEP@""/>
                                 <Setter Property=""FontWeight"" Value=""Bold""/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -144,11 +144,11 @@ namespace PlayniteToolkit
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property=""IsMouseOver"" Value=""True"">
-                                <Setter TargetName=""bg"" Property=""Background"" Value=""#2B4766""/>
+                                <Setter TargetName=""bg"" Property=""Background"" Value=""@MENUHOVER@""/>
                             </Trigger>
                             <Trigger Property=""Tag"" Value=""Selected"">
-                                <Setter TargetName=""bg"" Property=""Background"" Value=""#1668C4""/>
-                                <Setter Property=""Foreground"" Value=""White""/>
+                                <Setter TargetName=""bg"" Property=""Background"" Value=""@MENUHOVER@""/>
+                                <Setter Property=""Foreground"" Value=""@ONDEEP@""/>
                                 <Setter Property=""FontWeight"" Value=""Bold""/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -160,13 +160,13 @@ namespace PlayniteToolkit
             <Setter Property=""Template"">
                 <Setter.Value>
                     <ControlTemplate TargetType=""CheckBox"">
-                        <Border x:Name=""track"" Width=""38"" Height=""20"" CornerRadius=""10"" Background=""#555B66"" BorderBrush=""#6B7280"" BorderThickness=""1"">
-                            <Ellipse x:Name=""thumb"" Width=""14"" Height=""14"" Fill=""#D1D5DB"" HorizontalAlignment=""Left"" Margin=""2,0,0,0""/>
+                        <Border x:Name=""track"" Width=""38"" Height=""20"" CornerRadius=""10"" Background=""@CONTROL@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"">
+                            <Ellipse x:Name=""thumb"" Width=""14"" Height=""14"" Fill=""@MUTED@"" HorizontalAlignment=""Left"" Margin=""2,0,0,0""/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property=""IsChecked"" Value=""True"">
-                                <Setter TargetName=""track"" Property=""Background"" Value=""#1668C4""/>
-                                <Setter TargetName=""track"" Property=""BorderBrush"" Value=""#1668C4""/>
+                                <Setter TargetName=""track"" Property=""Background"" Value=""@MENUHOVER@""/>
+                                <Setter TargetName=""track"" Property=""BorderBrush"" Value=""@TILEBORDER@""/>
                                 <Setter TargetName=""thumb"" Property=""HorizontalAlignment"" Value=""Right""/>
                                 <Setter TargetName=""thumb"" Property=""Margin"" Value=""0,0,2,0""/>
                                 <Setter TargetName=""thumb"" Property=""Fill"" Value=""White""/>
@@ -183,7 +183,7 @@ namespace PlayniteToolkit
             <Setter Property=""Template"">
                 <Setter.Value>
                     <ControlTemplate TargetType=""ContextMenu"">
-                        <Border Background=""#2A2F38"" BorderBrush=""#4B5563"" BorderThickness=""1"" CornerRadius=""10"" Padding=""6"" MinWidth=""210"">
+                        <Border Background=""@MENU@"" BorderBrush=""@MENUBORDER@"" BorderThickness=""1"" CornerRadius=""10"" Padding=""6"" MinWidth=""210"">
                             <StackPanel IsItemsHost=""True""/>
                         </Border>
                     </ControlTemplate>
@@ -191,7 +191,7 @@ namespace PlayniteToolkit
             </Setter>
         </Style>
         <Style x:Key=""MenuRow"" TargetType=""MenuItem"">
-            <Setter Property=""Foreground"" Value=""#E6E8EC""/>
+            <Setter Property=""Foreground"" Value=""@TEXT@""/>
             <Setter Property=""Template"">
                 <Setter.Value>
                     <ControlTemplate TargetType=""MenuItem"">
@@ -203,7 +203,7 @@ namespace PlayniteToolkit
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property=""IsHighlighted"" Value=""True"">
-                                <Setter TargetName=""bd"" Property=""Background"" Value=""#2B4766""/>
+                                <Setter TargetName=""bd"" Property=""Background"" Value=""@MENUHOVER@""/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -214,7 +214,7 @@ namespace PlayniteToolkit
             <Setter Property=""Template"">
                 <Setter.Value>
                     <ControlTemplate TargetType=""Separator"">
-                        <Border Height=""1"" Margin=""8,4"" Background=""#4B5563""/>
+                        <Border Height=""1"" Margin=""8,4"" Background=""@TILEBORDER@""/>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -267,14 +267,14 @@ namespace PlayniteToolkit
             </RadioButton>
         </UniformGrid>
         <DockPanel Margin=""0,14,0,0"">
-            <Border DockPanel.Dock=""Right"" CornerRadius=""8"" BorderThickness=""1"" BorderBrush=""#4B5563"" Background=""#3A424E"" VerticalAlignment=""Center"">
+            <Border DockPanel.Dock=""Right"" CornerRadius=""8"" BorderThickness=""1"" BorderBrush=""@TILEBORDER@"" Background=""@CONTROL@"" VerticalAlignment=""Center"">
                 <StackPanel Orientation=""Horizontal"">
                     <Button x:Name=""btnViewCurrent"" Content=""Current"" Style=""{StaticResource SegFirst}""/>
-                    <Border Width=""1"" Background=""#4B5563""/>
+                    <Border Width=""1"" Background=""@TILEBORDER@""/>
                     <Button x:Name=""btnViewNew"" Content=""New"" Style=""{StaticResource Seg}""/>
-                    <Border Width=""1"" Background=""#4B5563""/>
+                    <Border Width=""1"" Background=""@TILEBORDER@""/>
                     <Button x:Name=""btnViewBoth"" Content=""Side by Side"" Style=""{StaticResource Seg}""/>
-                    <Border Width=""1"" Background=""#4B5563""/>
+                    <Border Width=""1"" Background=""@TILEBORDER@""/>
                     <Button x:Name=""btnViewReal"" Content=""Real Size"" Style=""{StaticResource SegLast}""
                             ToolTip=""Shows the pictures the size they have in Playnite's lists.""/>
                 </StackPanel>
@@ -290,20 +290,20 @@ namespace PlayniteToolkit
                     <Button.ContextMenu>
                         <ContextMenu Style=""{StaticResource MenuBox}"">
                             <MenuItem x:Name=""mnuSteam"" Header=""Steam"" Style=""{StaticResource MenuRow}"">
-                                <MenuItem.Icon><TextBlock Text=""&#xE774;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""#8FB8FF""/></MenuItem.Icon>
+                                <MenuItem.Icon><TextBlock Text=""&#xE774;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""@ACCENT@""/></MenuItem.Icon>
                             </MenuItem>
                             <MenuItem x:Name=""mnuSgdb"" Header=""SteamGridDB"" Style=""{StaticResource MenuRow}"">
-                                <MenuItem.Icon><TextBlock Text=""&#xE8B9;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""#8FB8FF""/></MenuItem.Icon>
+                                <MenuItem.Icon><TextBlock Text=""&#xE8B9;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""@ACCENT@""/></MenuItem.Icon>
                             </MenuItem>
                             <MenuItem x:Name=""mnuOthers"" Header=""Other Sources"" Style=""{StaticResource MenuRow}"">
-                                <MenuItem.Icon><TextBlock Text=""&#xE71D;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""#8FB8FF""/></MenuItem.Icon>
+                                <MenuItem.Icon><TextBlock Text=""&#xE71D;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""@ACCENT@""/></MenuItem.Icon>
                             </MenuItem>
                             <Separator Style=""{StaticResource MenuLine}""/>
                             <MenuItem x:Name=""mnuFile"" Header=""File..."" Style=""{StaticResource MenuRow}"">
-                                <MenuItem.Icon><TextBlock Text=""&#xE8E5;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""#8FB8FF""/></MenuItem.Icon>
+                                <MenuItem.Icon><TextBlock Text=""&#xE8E5;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""@ACCENT@""/></MenuItem.Icon>
                             </MenuItem>
                             <MenuItem x:Name=""mnuWeb"" Header=""Search the Web"" Style=""{StaticResource MenuRow}"" ToolTip=""Opens a Google image search for large pictures of this game in your browser. Copy or drag a picture you like back into this window."">
-                                <MenuItem.Icon><TextBlock Text=""&#xE721;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""#8FB8FF""/></MenuItem.Icon>
+                                <MenuItem.Icon><TextBlock Text=""&#xE721;"" FontFamily=""Segoe MDL2 Assets"" FontSize=""14"" VerticalAlignment=""Center"" Foreground=""@ACCENT@""/></MenuItem.Icon>
                             </MenuItem>
                         </ContextMenu>
                     </Button.ContextMenu>
@@ -318,7 +318,7 @@ namespace PlayniteToolkit
             </StackPanel>
         </DockPanel>
         <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtFile"" Margin=""0,10,0,8"" Opacity=""0.7"" FontSize=""12"" TextWrapping=""Wrap"" Text=""No new picture yet. Drop or paste one here, or use Get Picture.""/>
-        <Border x:Name=""brdStage"" Height=""412"" CornerRadius=""12"" BorderThickness=""1"" BorderBrush=""#46808080"" Background=""#22808080"" Padding=""12,12,12,6"">
+        <Border x:Name=""brdStage"" Height=""412"" CornerRadius=""12"" BorderThickness=""1"" BorderBrush=""@TILEBORDER@"" Background=""@TILE@"" Padding=""12,12,12,6"">
         <ScrollViewer VerticalScrollBarVisibility=""Auto"" HorizontalScrollBarVisibility=""Disabled"">
         <WrapPanel x:Name=""pnlStage"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"">
             <StackPanel x:Name=""pnlCurrent"" Margin=""0,0,12,6"">

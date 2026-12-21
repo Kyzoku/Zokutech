@@ -317,7 +317,7 @@ namespace PlayniteToolkit
             root.Children.Add(notes);
 
             var bar = new DockPanel { LastChildFill = false };
-            var openBtn = new Button { Content = "Open Selected (0)", Padding = new Thickness(14, 6, 14, 6), Tag = Look.Selected };
+            var openBtn = new Button { Content = "Open Selected (0)", Padding = new Thickness(14, 6, 14, 6), Tag = Look.Primary };
             var editBtn = new Button { Content = "Edit Sites...", HorizontalAlignment = HorizontalAlignment.Left };
             DockPanel.SetDock(openBtn, Dock.Right);
             DockPanel.SetDock(editBtn, Dock.Left);
@@ -480,7 +480,7 @@ namespace PlayniteToolkit
             root.Children.Add(games);
 
             var bar = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };
-            var ok = new Button { Content = "Pick", Tag = Look.Selected, Padding = new Thickness(18, 6, 18, 6) };
+            var ok = new Button { Content = "Pick", Tag = Look.Primary, Padding = new Thickness(18, 6, 18, 6) };
             var cancel = new Button { Content = "Cancel", Margin = new Thickness(0, 0, 8, 0) };
             var count = ListTools.CountText();
             DockPanel.SetDock(ok, Dock.Right);
@@ -784,7 +784,7 @@ namespace PlayniteToolkit
             fill(sites);
 
             var bar = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };
-            var save = new Button { Content = "Save", Tag = Look.Selected, Padding = new Thickness(18, 6, 18, 6) };
+            var save = new Button { Content = "Save", Tag = Look.Primary, Padding = new Thickness(18, 6, 18, 6) };
             var cancel = new Button { Content = "Cancel", Margin = new Thickness(0, 0, 8, 0) };
             var add = new Button { Content = "Add Site", HorizontalAlignment = HorizontalAlignment.Left };
             var reset = new Button { Content = "Reset to Defaults", Margin = new Thickness(8, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };

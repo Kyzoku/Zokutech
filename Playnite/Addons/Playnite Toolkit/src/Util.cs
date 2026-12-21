@@ -284,7 +284,7 @@ namespace PlayniteToolkit
         /// <summary>Shows a dialog whose content is given as XAML; returns the content if OK was clicked, else null.</summary>
         public static FrameworkElement ShowXamlDialog(IPlayniteAPI api, string title, string xaml, Action<FrameworkElement> setup)
         {
-            var content = (FrameworkElement)XamlReader.Parse(xaml);
+            var content = (FrameworkElement)XamlReader.Parse(Tk.Fill(xaml));
             var opts = new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false };
             var window = api.Dialogs.CreateWindow(opts);
             Look.Apply(window);
@@ -298,6 +298,7 @@ namespace PlayniteToolkit
             var ok = content.FindName("btnOk") as Button;
             if (ok != null)
             {
+                ok.Tag = Look.Primary;
                 ok.Click += delegate { window.DialogResult = true; };
             }
 

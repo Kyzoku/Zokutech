@@ -2689,6 +2689,7 @@ namespace PlayniteToolkit
             var coversItem = new MenuItem { Header = "Covers" };
             coversItem.Click += delegate { coversRun(); };
             moreMenu.Items.Add(coversItem);
+            Look.Dress(moreMenu);
             gridMore.Click += delegate
             {
                 moreMenu.PlacementTarget = gridMore;

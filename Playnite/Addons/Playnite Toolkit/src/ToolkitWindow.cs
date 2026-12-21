@@ -182,7 +182,12 @@ namespace PlayniteToolkit
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
             Look.Apply(window);
 
-            var side = new ListBox { Width = 200, Margin = new Thickness(0, 0, 14, 0) };
+            var side = new ListBox { Width = 192, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+            // the theme's list style paints hover and selected with MenusHoverBrush; give this list the same brightened color the buttons use
+            Tk.Ensure();
+            var lift = new SolidColorBrush(Tk.Lift);
+            lift.Freeze();
+            side.Resources["MenusHoverBrush"] = lift;
             TextBlock fontSample = null;
             foreach (var page in pages)
             {
@@ -197,7 +202,7 @@ namespace PlayniteToolkit
                 {
                     text.FontSize = 11;
                     text.FontWeight = FontWeights.Bold;
-                    text.Opacity = 0.55;
+                    text.Foreground = Tk.MutedBrush;
                 }
                 else
                 {
@@ -232,7 +237,7 @@ namespace PlayniteToolkit
             title.FontWeight = FontWeights.Bold;
             title.VerticalAlignment = VerticalAlignment.Center;
 
-            var search = new TextBox { Padding = new Thickness(8, 5, 8, 5), FontSize = 12, Width = 270 };
+            var search = new TextBox { Padding = new Thickness(8, 5, 8, 5), FontSize = 12, Width = 268, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
             var hint = Ui.Text("Search all tools...");
             hint.Opacity = 0.5;
             hint.FontSize = 12;
@@ -243,16 +248,40 @@ namespace PlayniteToolkit
             var searchBox = new Grid { VerticalAlignment = VerticalAlignment.Center };
             searchBox.Children.Add(search);
             searchBox.Children.Add(hint);
+            // same clear border and rounding as the tiles
+            var searchFrame = new Border
+            {
+                Child = searchBox,
+                BorderBrush = Tk.TileBorderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Background = Tk.TileBrush, // the frame paints the fill, so the text box's square corners no longer cover the rounded border
+                VerticalAlignment = VerticalAlignment.Center
+            };
 
-            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
-            DockPanel.SetDock(searchBox, Dock.Right);
-            header.Children.Add(searchBox);
+            var header = new DockPanel { Margin = new Thickness(0, 7, 0, 14) }; // title and search box centered on the first side item
+            DockPanel.SetDock(searchFrame, Dock.Right);
+            header.Children.Add(searchFrame);
             header.Children.Add(title);
 
             var body = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+            };
+            // a 10px gap between the content and the scrollbar, only while the scrollbar is showing
+            body.ScrollChanged += delegate
+            {
+                var content = body.Content as FrameworkElement;
+                if (content == null || body.VerticalScrollBarVisibility == ScrollBarVisibility.Disabled)
+                {
+                    return;
+                }
+                double gap = body.ComputedVerticalScrollBarVisibility == Visibility.Visible ? 10 : 0;
+                if (content.Margin.Right != gap)
+                {
+                    content.Margin = new Thickness(0, 0, gap, 0);
+                }
             };
 
             Action draw = null;
@@ -271,7 +300,7 @@ namespace PlayniteToolkit
 
             draw = () =>
             {
-                var panel = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
+                var panel = new StackPanel();
                 var wanted = search.Text.Trim();
                 hint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
                 if (wanted.Length > 0)
@@ -382,8 +411,19 @@ namespace PlayniteToolkit
             right.Children.Add(body);
 
             var frame = new DockPanel { Margin = new Thickness(14) };
-            DockPanel.SetDock(side, Dock.Left);
-            frame.Children.Add(side);
+            // the side list sits in a rounded, outlined panel like the tiles
+            var sideFrame = new Border
+            {
+                Background = Tk.TileBrush,
+                BorderBrush = Tk.TileBorderBrush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(4),
+                Margin = new Thickness(0, 0, 14, 0),
+                Child = side
+            };
+            DockPanel.SetDock(sideFrame, Dock.Left);
+            frame.Children.Add(sideFrame);
             frame.Children.Add(right);
 
             window.Title = ToolkitPlugin.Title;
@@ -417,7 +457,8 @@ namespace PlayniteToolkit
 
         private static void DrawHome(Panel panel, HomeData home, Action<ToolEntry> pick)
         {
-            var cards = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
+            // each tile keeps a 14px gap on its right and below; the grid takes the right one back so the last column ends where the search box ends
+            var cards = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(0, 0, -14, 0) };
             foreach (var card in home.Cards)
             {
                 var buttons = new List<UIElement>();
@@ -434,38 +475,12 @@ namespace PlayniteToolkit
 
             panel.Children.Add(cards);
 
-            if (home.Progress.Count > 0)
+            // Image progress lives on the Images page now, so the dashboard only keeps the backup note.
+            if (!string.IsNullOrEmpty(home.FooterNote))
             {
-                panel.Children.Add(Ui.Subheading(home.ProgressTitle ?? "Progress"));
-                var bars = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
-                foreach (var item in home.Progress)
-                {
-                    var inside = new StackPanel();
-                    inside.Children.Add(Ui.Bold(item.Title));
-                    inside.Children.Add(Ui.Muted(item.Text));
-                    inside.Children.Add(Ui.Bar(item.Fraction));
-                    var box = Ui.Card(inside, false);
-                    box.Margin = new Thickness(0, 0, 10, 10);
-                    bars.Children.Add(box);
-                }
-
-                panel.Children.Add(bars);
-            }
-
-            if (home.Footer != null)
-            {
-                var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-                var footTool = home.Footer.Tool;
-                line.Children.Add(Ui.Button(home.Footer.Label, () => pick(footTool)));
-                if (!string.IsNullOrEmpty(home.FooterNote))
-                {
-                    var note = Ui.Muted(home.FooterNote);
-                    note.VerticalAlignment = VerticalAlignment.Center;
-                    note.Margin = new Thickness(6, 0, 0, 0);
-                    line.Children.Add(note);
-                }
-
-                panel.Children.Add(line);
+                var note = Ui.Muted(home.FooterNote);
+                note.Margin = new Thickness(2, 4, 0, 0);
+                panel.Children.Add(note);
             }
         }
 

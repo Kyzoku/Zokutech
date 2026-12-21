@@ -16,7 +16,9 @@ namespace PlayniteToolkit
         public static readonly Color Good = Color.FromRgb(0x5F, 0xC9, 0x7A);
         public static readonly Color Warn = Color.FromRgb(0xE3, 0xC0, 0x3A);
         public static readonly Color Bad = Color.FromRgb(0xE5, 0x6B, 0x5D);
-        public static readonly Color Accent = Color.FromRgb(0x16, 0x68, 0xC4);
+
+        /// <summary>The theme's accent color (see <see cref="Tk"/>).</summary>
+        public static Color Accent { get { Tk.Ensure(); return Tk.Accent; } }
 
         /// <summary>Windows' built-in icon font (Windows 10 and 11).</summary>
         public const string IconFont = "Segoe MDL2 Assets";
@@ -37,7 +39,9 @@ namespace PlayniteToolkit
         {
             var block = Text(text);
             block.FontSize = 12;
-            block.Opacity = 0.65;
+            block.Foreground = Tk.MutedBrush;
+            block.MaxWidth = 460; // about 60 characters a line
+            block.HorizontalAlignment = HorizontalAlignment.Left;
             return block;
         }
 
@@ -91,7 +95,7 @@ namespace PlayniteToolkit
             {
                 if (switchStyle == null)
                 {
-                    switchStyle = (Style)XamlReader.Parse(SwitchXaml);
+                    switchStyle = (Style)XamlReader.Parse(Tk.Fill(SwitchXaml));
                 }
 
                 box.Style = switchStyle;
@@ -127,16 +131,16 @@ namespace PlayniteToolkit
             "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='CheckBox'>" +
             "<Setter Property='Template'><Setter.Value>" +
             "<ControlTemplate TargetType='CheckBox'>" +
-            "<Border x:Name='track' Width='38' Height='20' CornerRadius='10' Background='#555B66' BorderBrush='#6B7280' BorderThickness='1'>" +
-            "<Ellipse x:Name='thumb' Width='14' Height='14' Fill='#D1D5DB' HorizontalAlignment='Left' Margin='2,0,0,0'/>" +
+            "<Border x:Name='track' Width='38' Height='20' CornerRadius='10' Background='@CONTROL@' BorderBrush='@TILEBORDER@' BorderThickness='1'>" +
+            "<Ellipse x:Name='thumb' Width='14' Height='14' Fill='@MUTED@' HorizontalAlignment='Left' Margin='2,0,0,0'/>" +
             "</Border>" +
             "<ControlTemplate.Triggers>" +
             "<Trigger Property='IsChecked' Value='True'>" +
-            "<Setter TargetName='track' Property='Background' Value='#1668C4'/>" +
-            "<Setter TargetName='track' Property='BorderBrush' Value='#1668C4'/>" +
+            "<Setter TargetName='track' Property='Background' Value='@MENUHOVER@'/>" +
+            "<Setter TargetName='track' Property='BorderBrush' Value='@TILEBORDER@'/>" +
             "<Setter TargetName='thumb' Property='HorizontalAlignment' Value='Right'/>" +
             "<Setter TargetName='thumb' Property='Margin' Value='0,0,2,0'/>" +
-            "<Setter TargetName='thumb' Property='Fill' Value='White'/>" +
+            "<Setter TargetName='thumb' Property='Fill' Value='@ONDEEP@'/>" +
             "</Trigger>" +
             "<Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.4'/></Trigger>" +
             "</ControlTemplate.Triggers>" +
@@ -155,9 +159,9 @@ namespace PlayniteToolkit
             "<Border x:Name='bg' Background='Transparent' CornerRadius='RADIUS'>" +
             "<ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
             "<ControlTemplate.Triggers>" +
-            "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='#2B4766'/></Trigger>" +
-            "<Trigger Property='Tag' Value='Selected'><Setter TargetName='bg' Property='Background' Value='#1668C4'/>" +
-            "<Setter Property='Foreground' Value='White'/><Setter Property='FontWeight' Value='Bold'/></Trigger>" +
+            "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bg' Property='Background' Value='@MENUHOVER@'/></Trigger>" +
+            "<Trigger Property='Tag' Value='Selected'><Setter TargetName='bg' Property='Background' Value='@MENUHOVER@'/>" +
+            "<Setter Property='Foreground' Value='@ONDEEP@'/><Setter Property='FontWeight' Value='Bold'/></Trigger>" +
             "</ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
 
         private static ResourceDictionary SegStyles()
@@ -171,7 +175,7 @@ namespace PlayniteToolkit
                     SegStyleXaml.Replace("KEY", "SegLast").Replace("RADIUS", "0,7,7,0") +
                     SegStyleXaml.Replace("KEY", "SegOnly").Replace("RADIUS", "7") +
                     "</ResourceDictionary>";
-                segStyles = (ResourceDictionary)XamlReader.Parse(xaml);
+                segStyles = (ResourceDictionary)XamlReader.Parse(Tk.Fill(xaml));
             }
 
             return segStyles;
@@ -187,7 +191,7 @@ namespace PlayniteToolkit
             {
                 if (i > 0)
                 {
-                    row.Children.Add(new Border { Width = 1, Background = new SolidColorBrush(Color.FromRgb(0x4B, 0x55, 0x63)) });
+                    row.Children.Add(new Border { Width = 1, Background = Tk.TileBorderBrush });
                 }
 
                 var key = labels.Count == 1 ? "SegOnly" : (i == 0 ? "SegFirst" : (i == labels.Count - 1 ? "SegLast" : "SegMiddle"));
@@ -211,8 +215,8 @@ namespace PlayniteToolkit
             {
                 CornerRadius = new CornerRadius(8),
                 BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x4B, 0x55, 0x63)),
-                Background = new SolidColorBrush(Color.FromRgb(0x3A, 0x42, 0x4E)),
+                BorderBrush = Tk.TileBorderBrush,
+                Background = Tk.ControlBrush,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Child = row
             };
@@ -225,8 +229,8 @@ namespace PlayniteToolkit
         {
             return new Border
             {
-                Background = new SolidColorBrush(alert ? Color.FromArgb(40, Bad.R, Bad.G, Bad.B) : Color.FromArgb(34, 128, 128, 128)),
-                BorderBrush = new SolidColorBrush(alert ? Color.FromArgb(160, Bad.R, Bad.G, Bad.B) : Color.FromArgb(70, 128, 128, 128)),
+                Background = alert ? new SolidColorBrush(Color.FromArgb(40, Bad.R, Bad.G, Bad.B)) : Tk.TileBrush,
+                BorderBrush = alert ? new SolidColorBrush(Color.FromArgb(160, Bad.R, Bad.G, Bad.B)) : Tk.TileBorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(14, 12, 14, 12),
@@ -258,7 +262,7 @@ namespace PlayniteToolkit
 
             inside.Children.Add(row);
             var card = Card(inside, alert);
-            card.Margin = new Thickness(0, 0, 10, 10);
+            card.Margin = new Thickness(0, 0, 14, 14); // same 14px as the window edge and the side menu gap
             return card;
         }
 
@@ -273,7 +277,7 @@ namespace PlayniteToolkit
             {
                 stack.Children.Add(new Border
                 {
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(50, 128, 128, 128)),
+                    BorderBrush = Tk.TileBorderBrush,
                     BorderThickness = new Thickness(0, 1, 0, 0),
                     Padding = new Thickness(14, 9, 14, 9),
                     Child = row
@@ -328,10 +332,10 @@ namespace PlayniteToolkit
             var grid = new Grid { Height = 6, Margin = new Thickness(0, 6, 0, 2) };
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(fraction, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - fraction, GridUnitType.Star) });
-            var back = new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromArgb(60, 128, 128, 128)) };
+            var back = new Border { CornerRadius = new CornerRadius(3), Background = Tk.ControlBrush };
             Grid.SetColumnSpan(back, 2);
             grid.Children.Add(back);
-            grid.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Accent) });
+            grid.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = Tk.AccentBrush });
             return grid;
         }
 

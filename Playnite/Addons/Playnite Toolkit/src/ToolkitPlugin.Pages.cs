@@ -80,7 +80,7 @@ namespace PlayniteToolkit
             home.Cards.Add(new HomeCard
             {
                 Value = unfinished.ToString("N0"),
-                Color = Color.FromRgb(0x6B, 0xA6, 0xFF),
+                Color = Ui.Accent,
                 Dim = unfinished == 0,
                 Title = "Games Not Finished",
                 Help = "Games Claude hasn't completed yet",
@@ -95,36 +95,48 @@ namespace PlayniteToolkit
             try
             {
                 var counts = artQueue.Counts();
-                home.ProgressTitle = "Image Progress";
-                string[] names = { "Headers", "Covers", "Backgrounds" };
-                for (var i = 0; i < 3; i++)
+                var left = Math.Max(0, 3 * counts[3] - counts[0] - counts[1] - counts[2]);
+                home.Cards.Add(new HomeCard
                 {
-                    home.Progress.Add(new ProgressItem
-                    {
-                        Title = names[i],
-                        Text = counts[i].ToString("N0") + " of " + counts[3].ToString("N0") + " done",
-                        Fraction = counts[3] == 0 ? 0 : (double)counts[i] / counts[3]
-                    });
-                }
+                    Value = left.ToString("N0"),
+                    Color = Ui.Accent,
+                    Dim = left == 0,
+                    Title = "Images Left",
+                    Help = "Headers, covers and backgrounds not marked done yet",
+                    Actions = new List<CardAction> { Act("Open Image Queue", tool("Image Queue..."), true) }
+                });
             }
             catch (Exception ex)
             {
                 logger.Warn(ex, "Playnite Toolkit: couldn't count the images for the Home page");
             }
 
-            home.Footer = Act("Open Image Queue", tool("Image Queue..."), true);
             try
             {
                 var bytes = cleanup.TotalBytes();
-                if (bytes > 50L * 1024 * 1024)
+                home.Cards.Add(new HomeCard
                 {
-                    home.FooterNote = Util.FormatSize(bytes) + " of old backups can be cleared on the Cleanup page.";
-                }
+                    Value = bytes > 0 ? Util.FormatSize(bytes) : "0 MB",
+                    Color = Ui.Warn,
+                    Dim = bytes < 50L * 1024 * 1024,
+                    Title = "Old Backups",
+                    Help = "Old copies the Toolkit kept of replaced pictures, edits and packs",
+                    Actions = new List<CardAction> { Act("Clean Up", tool("Clean Up Toolkit Backups..."), bytes > 0) }
+                });
             }
             catch (Exception ex)
             {
                 logger.Warn(ex, "Playnite Toolkit: couldn't size the backups for the Home page");
             }
+
+            // Order: apps first (the daily checks), then the library and metadata, then sync and storage.
+            string[] order =
+            {
+                "App Updates Found", "Installers to Download", "Manual Checks Due",
+                "Images Left", "Games Not Finished", "Guides to Recheck",
+                "Owned Games Upload", "Old Backups"
+            };
+            home.Cards.Sort((a, b) => Array.IndexOf(order, a.Title).CompareTo(Array.IndexOf(order, b.Title)));
 
             return home;
         }

@@ -216,7 +216,7 @@ namespace PlayniteToolkit
             var holder = new StackPanel();
             var small = Text(label);
             small.FontSize = 12;
-            small.Opacity = 0.7;
+            small.Foreground = Tk.MutedBrush; // was Opacity = 0.7;
             small.Margin = new Thickness(0, 0, 0, 4);
             small.HorizontalAlignment = align;
             control.HorizontalAlignment = align;
@@ -234,7 +234,7 @@ namespace PlayniteToolkit
             title.FontWeight = FontWeights.Bold;
             inside.Children.Add(title);
             var note = Text("Find and review images a batch at a time.");
-            note.Opacity = 0.7;
+            note.Foreground = Tk.MutedBrush; // was Opacity = 0.7;
             note.FontSize = 12;
             note.Margin = new Thickness(0, 2, 0, 0);
             inside.Children.Add(note);
@@ -285,7 +285,7 @@ namespace PlayniteToolkit
                 : finished
                     ? "All " + status.Total.ToString("N0") + " Games Checked"
                     : "Batch " + status.Batch + " of " + status.Batches + " \u00B7 " + status.Pending.Count.ToString("N0") + " Games Left");
-            sub.Opacity = 0.75;
+            sub.Foreground = Tk.MutedBrush; // was Opacity = 0.75;
             inside.Children.Add(sub);
             var bar = Ui.Bar(status.Percent / 100.0);
             bar.Margin = new Thickness(0, 8, 0, 0);
@@ -297,7 +297,7 @@ namespace PlayniteToolkit
                 RunSafely(borders.RunJob);
                 rebuild();
             });
-            start.Tag = Look.Selected;
+            start.Tag = Look.Primary;
             start.Padding = new Thickness(18, 6, 18, 6);
             start.IsEnabled = status.Matching > 0;
             buttons.Children.Add(start);
@@ -325,6 +325,7 @@ namespace PlayniteToolkit
                 add("Skipped Images (" + skippedCount + ")...", () => RunSafely(borders.ShowSkipped));
             }
 
+            Look.Dress(menu);
             var more = Ui.Button("More \u25BE", null);
             more.Padding = new Thickness(14, 6, 14, 6);
             more.Click += delegate
@@ -557,7 +558,7 @@ namespace PlayniteToolkit
             DockPanel.SetDock(appArt, Dock.Right);
             var appNote = Text("This is an app. Its header, cover and background are made together by Create App Images.");
             appNote.TextWrapping = TextWrapping.Wrap;
-            appNote.Opacity = 0.8;
+            appNote.Foreground = Tk.MutedBrush; // was Opacity = 0.8;
             appBar.Children.Add(appArt);
             appBar.Children.Add(appNote);
             var rightStack = new StackPanel();
@@ -566,7 +567,7 @@ namespace PlayniteToolkit
             rightStack.Children.Add(topSlots);
             rightStack.Children.Add(background.Item2);
             var nothing = Text("Nothing left here. Change the filters above to see more.");
-            nothing.Opacity = 0.7;
+            nothing.Foreground = Tk.MutedBrush; // was Opacity = 0.7;
             nothing.Visibility = Visibility.Collapsed;
             var rightScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = rightStack };
             var right = new DockPanel();
@@ -1016,7 +1017,7 @@ namespace PlayniteToolkit
                 RadiusY = radius
             };
             var emptyText = Text("No " + Word(kind));
-            emptyText.Opacity = 0.6;
+            emptyText.Foreground = Tk.MutedBrush; // was Opacity = 0.6;
             emptyText.HorizontalAlignment = HorizontalAlignment.Center;
             emptyText.VerticalAlignment = VerticalAlignment.Center;
             var empty = new Grid();
