@@ -38,8 +38,6 @@ namespace PlayniteToolkit
         {
             public Game Game;
             public ImageKind Kind;
-            public BitmapSource Before;
-            public BitmapSource After;
             public CheckBox Box;
         }
 

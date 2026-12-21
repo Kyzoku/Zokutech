@@ -214,32 +214,6 @@ namespace PlayniteToolkit
             }
         }
 
-        /// <summary>
-        /// Opens an address once Ctrl is let go. A browser started while Ctrl is held opens the page in a background tab.
-        /// </summary>
-        private static void OpenAfterCtrl(string address)
-        {
-            Func<bool> ctrlDown = () => Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl);
-            if (!ctrlDown())
-            {
-                OpenAddress(address);
-                return;
-            }
-
-            var waited = 0;
-            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-            timer.Tick += delegate
-            {
-                waited += 40;
-                if (!ctrlDown() || waited >= 3000)
-                {
-                    timer.Stop();
-                    OpenAddress(address);
-                }
-            };
-            timer.Start();
-        }
-
         private object ButtonContent(SearchSite site, bool linked)
         {
             var image = IconImage(site.Icon);
@@ -252,10 +226,10 @@ namespace PlayniteToolkit
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             if (image != null)
             {
-                row.Children.Add(new Image { Source = image, Width = 18, Height = 18, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = linked ? 0.7 : 1 });
+                row.Children.Add(new Image { Source = image, Width = 18, Height = 18, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center, Opacity = linked ? 0.4 : 1 });
             }
 
-            row.Children.Add(new TextBlock { Text = site.Name, VerticalAlignment = VerticalAlignment.Center, Opacity = linked ? 0.7 : 1 });
+            row.Children.Add(new TextBlock { Text = site.Name, VerticalAlignment = VerticalAlignment.Center, Opacity = linked ? 0.4 : 1 });
             if (linked)
             {
                 row.Children.Add(new TextBlock { Text = "\u2713", Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80)), FontWeight = FontWeights.Bold, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "This game already links this site." });
@@ -276,55 +250,53 @@ namespace PlayniteToolkit
                 selected.Clear();
             }
 
-            var root = new Grid { Margin = new Thickness(0, 0, 8, 0) };
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var root = new Grid();
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var heading = new TextBlock { Text = "Search Sites", FontSize = 18, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 10) };
-            heading.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            Grid.SetRow(heading, 0);
-            heading.Visibility = Visibility.Collapsed; // the window header shows the page name
-            root.Children.Add(heading);
-
-            var top = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+            // ---- the top tile: which game
+            var top = new DockPanel();
             var pickBtn = new Button { Content = "Pick Game...", Margin = new Thickness(8, 0, 0, 0), Focusable = false };
             var clearBtn = new Button { Content = "Clear", Margin = new Thickness(8, 0, 0, 0), Focusable = false };
-            var nameBox = new TextBox { Text = currentName, Padding = new Thickness(6, 4, 6, 4) };
+            var nameBox = Dlg.Field(new TextBox { Text = currentName });
             DockPanel.SetDock(pickBtn, Dock.Right);
             DockPanel.SetDock(clearBtn, Dock.Right);
             top.Children.Add(pickBtn);
             top.Children.Add(clearBtn);
             top.Children.Add(nameBox);
-            Grid.SetRow(top, 1);
-            root.Children.Add(top);
+            var topTile = Dlg.Tile(top, new Thickness(14, 12, 14, 12));
+            topTile.Margin = new Thickness(0, 0, 0, 14);
+            Grid.SetRow(topTile, 0);
+            root.Children.Add(topTile);
 
+            // ---- the sites tile
             var list = new StackPanel();
             var scroll = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-            Grid.SetRow(scroll, 2);
-            root.Children.Add(scroll);
+            var sitesTile = Dlg.Tile(scroll, new Thickness(16, 6, 8, 6));
+            Grid.SetRow(sitesTile, 1);
+            root.Children.Add(sitesTile);
 
-            var notes = new StackPanel { Margin = new Thickness(0, 8, 0, 8) };
-            var note = new TextBlock { Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
-            note.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            var tip = new TextBlock { Text = "Click sites to tick them, then press Enter or Open Selected. Ctrl+click opens a site right away. A check mark means this game already links that site.", Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
-            tip.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            notes.Children.Add(note);
-            notes.Children.Add(tip);
-            Grid.SetRow(notes, 3);
-            root.Children.Add(notes);
-
+            // ---- the bottom tile: edit, hint, open
+            var note = Ui.Muted(string.Empty);
+            note.MaxWidth = double.PositiveInfinity;
+            note.VerticalAlignment = VerticalAlignment.Center;
+            note.TextWrapping = TextWrapping.NoWrap;
+            note.TextTrimming = TextTrimming.CharacterEllipsis;
+            note.Margin = new Thickness(12, 0, 12, 0);
             var bar = new DockPanel { LastChildFill = false };
             var openBtn = new Button { Content = "Open Selected (0)", Padding = new Thickness(14, 6, 14, 6), Tag = Look.Primary };
             var editBtn = new Button { Content = "Edit Sites...", HorizontalAlignment = HorizontalAlignment.Left };
             DockPanel.SetDock(openBtn, Dock.Right);
+            DockPanel.SetDock(note, Dock.Right);
             DockPanel.SetDock(editBtn, Dock.Left);
             bar.Children.Add(openBtn);
+            bar.Children.Add(note);
             bar.Children.Add(editBtn);
-            Grid.SetRow(bar, 4);
-            root.Children.Add(bar);
+            var barTile = Dlg.Tile(bar, new Thickness(14, 10, 14, 10));
+            barTile.Margin = new Thickness(0, 14, 0, 0);
+            Grid.SetRow(barTile, 2);
+            root.Children.Add(barTile);
 
             // the picked game counts only while the name box still shows its name
             Func<Game> game = () => currentGame != null && string.Equals((currentGame.Name ?? string.Empty).Trim(), nameBox.Text.Trim(), StringComparison.OrdinalIgnoreCase) ? currentGame : null;
@@ -339,8 +311,7 @@ namespace PlayniteToolkit
                 {
                     var members = sites.Where(s => s.Group == groupName).ToList();
 
-                    var header = new TextBlock { Text = groupName, Opacity = 0.7, FontSize = 12, Margin = new Thickness(0, 6, 0, 6) };
-                    header.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                    var header = new TextBlock { Text = groupName.ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Tk.MutedBrush, Margin = new Thickness(0, 10, 0, 7) };
                     list.Children.Add(header);
                     var wrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
                     foreach (var site in members)
@@ -352,25 +323,27 @@ namespace PlayniteToolkit
                             Content = ButtonContent(current, IsLinked(picked, current)),
                             Margin = new Thickness(0, 0, 8, 8),
                             Focusable = false, // so Enter keeps working in the name box after clicking sites
-                            ToolTip = "Click to tick. Ctrl+click to open now.",
+                            ToolTip = "Click to tick. Right-click to open now.",
                             Tag = selected.Contains(current.Name) ? Look.Selected : null
                         };
                         button.Click += delegate
                         {
-                            if ((Keyboard.Modifiers & ModifierKeys.Control) != ModifierKeys.Control)
+                            if (!selected.Remove(current.Name))
                             {
-                                if (!selected.Remove(current.Name))
-                                {
-                                    selected.Add(current.Name);
-                                }
-
-                                button.Tag = selected.Contains(current.Name) ? Look.Selected : null;
-                                openBtn.Content = "Open Selected (" + selected.Count + ")";
-                                openBtn.IsEnabled = selected.Count > 0;
+                                selected.Add(current.Name);
                             }
-                            else
+
+                            button.Tag = selected.Contains(current.Name) ? Look.Selected : null;
+                            openBtn.Content = "Open Selected (" + selected.Count + ")";
+                            openBtn.IsEnabled = selected.Count > 0;
+                        };
+                        button.PreviewMouseUp += (sender, args) =>
+                        {
+                            // right-click opens the site at once, with no key held
+                            if (args.ChangedButton == MouseButton.Right)
                             {
-                                OpenAfterCtrl(AddressFor(current, nameBox.Text.Trim()));
+                                args.Handled = true;
+                                OpenAddress(AddressFor(current, nameBox.Text.Trim()));
                             }
                         };
                         wrap.Children.Add(button);
@@ -382,7 +355,7 @@ namespace PlayniteToolkit
                 selected.IntersectWith(visible);
                 openBtn.Content = "Open Selected (" + selected.Count + ")";
                 openBtn.IsEnabled = selected.Count > 0;
-                note.Text = picked == null ? "Pick a game from your library to see which sites it already links." : string.Empty;
+                note.Text = "Click (Multi-Search)\u2003\u2022\u2003Right-Click (Single Search)\u2003\u2022\u2003\u2713 (Already Linked)";
             };
 
             nameBox.TextChanged += delegate
@@ -471,15 +444,16 @@ namespace PlayniteToolkit
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var filter = new TextBox { Text = start ?? string.Empty, Padding = new Thickness(6, 4, 6, 4), Margin = new Thickness(0, 0, 0, 10) };
+            var filter = Dlg.Field(new TextBox { Text = start ?? string.Empty, Margin = new Thickness(0, 0, 0, 12) });
             Grid.SetRow(filter, 0);
             root.Children.Add(filter);
 
-            var games = new ListBox { DisplayMemberPath = "Name" };
-            Grid.SetRow(games, 1);
-            root.Children.Add(games);
+            var games = Dlg.Rows(new ListBox { DisplayMemberPath = "Name" });
+            var gamesTile = Dlg.Tile(games, new Thickness(4));
+            Grid.SetRow(gamesTile, 1);
+            root.Children.Add(gamesTile);
 
-            var bar = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };
+            var bar = new DockPanel { Margin = new Thickness(0, 12, 0, 0), LastChildFill = false };
             var ok = new Button { Content = "Pick", Tag = Look.Primary, Padding = new Thickness(18, 6, 18, 6) };
             var cancel = new Button { Content = "Cancel", Margin = new Thickness(0, 0, 8, 0) };
             var count = ListTools.CountText();
@@ -515,21 +489,32 @@ namespace PlayniteToolkit
                 }
             };
             filter.TextChanged += delegate { refresh(); };
-            filter.KeyDown += delegate(object s, KeyEventArgs e)
+            window.PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
+                if (e.OriginalSource is Button)
+                {
+                    return;
+                }
+
                 if (e.Key == Key.Enter)
                 {
+                    e.Handled = true;
                     accept();
                 }
-                else if (e.Key == Key.Down && games.SelectedIndex < games.Items.Count - 1)
+                else if (e.OriginalSource == filter || filter.IsKeyboardFocusWithin)
                 {
-                    games.SelectedIndex++;
-                    games.ScrollIntoView(games.SelectedItem);
-                }
-                else if (e.Key == Key.Up && games.SelectedIndex > 0)
-                {
-                    games.SelectedIndex--;
-                    games.ScrollIntoView(games.SelectedItem);
+                    if (e.Key == Key.Down && games.SelectedIndex < games.Items.Count - 1)
+                    {
+                        e.Handled = true;
+                        games.SelectedIndex++;
+                        games.ScrollIntoView(games.SelectedItem);
+                    }
+                    else if (e.Key == Key.Up && games.SelectedIndex > 0)
+                    {
+                        e.Handled = true;
+                        games.SelectedIndex--;
+                        games.ScrollIntoView(games.SelectedItem);
+                    }
                 }
             };
             games.MouseDoubleClick += delegate { accept(); };
@@ -625,27 +610,29 @@ namespace PlayniteToolkit
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var note = new TextBlock
-            {
-                Text = "Use the arrows to change the order of the buttons. Put %s in the address where the game's name goes. Domain To Match decides when a site counts as already linked; leave it empty to use the address's own domain. " +
-                       "An icon is copied into the Toolkit's own folder, so the original can be moved or deleted.",
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 10)
-            };
-            note.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            var note = Ui.Muted("Use the arrows to reorder buttons. Put %s in an address where the game's name goes. Leave Domain To Match empty to use the address's own domain.");
+            note.MaxWidth = double.PositiveInfinity;
+            note.Margin = new Thickness(0, 0, 0, 12);
             Grid.SetRow(note, 0);
             root.Children.Add(note);
+
+            // the address column fits the longest address plus a couple of characters; a longer one gets a tooltip
+            Func<string, double> textWidth = text => new FormattedText(text ?? string.Empty, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(window.FontFamily, window.FontStyle, window.FontWeight, window.FontStretch), window.FontSize, Brushes.Black).Width;
+            var longest = sites.Count == 0 ? 300.0 : sites.Max(site => textWidth(site.Url));
+            var addressWidth = Math.Max(300.0, Math.Min(longest + 50 + textWidth("mm"), 560.0));
 
             Func<Grid> newGrid = () =>
             {
                 var g = new Grid();
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(175) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(165) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(212) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(addressWidth) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(215) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "IconCol" });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "MoveCol" });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62) });
                 return g;
             };
 
@@ -653,20 +640,37 @@ namespace PlayniteToolkit
             var labels = new[] { "Group", "Name", "Search Address", "Domain To Match", "Icon" };
             for (var i = 0; i < labels.Length; i++)
             {
-                var l = new TextBlock { Text = labels[i], Opacity = 0.7, FontSize = 12, Margin = new Thickness(2, 0, 0, 4) };
-                l.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                var l = Dlg.ColumnTitle(labels[i]);
+                if (i == 4)
+                {
+                    l.Margin = new Thickness(4, 0, 0, 0);
+                }
+
                 Grid.SetColumn(l, i);
                 head.Children.Add(l);
             }
 
-            Grid.SetRow(head, 1);
-            root.Children.Add(head);
+            var headLine = new Border { BorderBrush = Tk.TileBorderBrush, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(0, 0, 0, 8), Margin = new Thickness(0, 0, 0, 8), Child = head };
 
             var rows = new List<EditRow>();
             var panel = new StackPanel();
             var scroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-            Grid.SetRow(scroll, 2);
-            root.Children.Add(scroll);
+            // the titles keep in line with the fields, with or without a scroll bar
+            scroll.ScrollChanged += delegate
+            {
+                head.Margin = new Thickness(0, 0, scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible ? SystemParameters.VerticalScrollBarWidth : 0, 0);
+            };
+            var inner = new Grid();
+            inner.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            inner.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            Grid.SetRow(headLine, 0);
+            Grid.SetRow(scroll, 1);
+            inner.Children.Add(headLine);
+            inner.Children.Add(scroll);
+            var tableTile = Dlg.Tile(inner, new Thickness(12, 10, 0, 6));
+            Grid.SetRow(tableTile, 1);
+            Grid.SetRowSpan(tableTile, 2);
+            root.Children.Add(tableTile);
 
             Action<SearchSite> addRow = site =>
             {
@@ -674,9 +678,25 @@ namespace PlayniteToolkit
                 row.Line.Margin = new Thickness(0, 0, 0, 6);
                 Func<string, int, TextBox> field = (text, col) =>
                 {
-                    var b = new TextBox { Text = text ?? string.Empty, Padding = new Thickness(5, 3, 5, 3), Margin = new Thickness(0, 0, 6, 0) };
+                    var b = Dlg.Field(new TextBox { Text = text ?? string.Empty, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 6, 0) });
                     Grid.SetColumn(b, col);
                     row.Line.Children.Add(b);
+                    if (col == 2 || col == 3)
+                    {
+                        // the full text shows as a tooltip only when the box is too narrow for it
+                        b.ToolTip = b.Text;
+                        b.TextChanged += delegate { b.ToolTip = b.Text; };
+                        b.ToolTipOpening += delegate(object tipSender, ToolTipEventArgs tipArgs)
+                        {
+                            var wide = new FormattedText(b.Text ?? string.Empty, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                                new Typeface(b.FontFamily, b.FontStyle, b.FontWeight, b.FontStretch), b.FontSize, Brushes.Black).Width;
+                            if (b.ActualWidth <= 0 || wide <= b.ActualWidth - 38)
+                            {
+                                tipArgs.Handled = true;
+                            }
+                        };
+                    }
+
                     return b;
                 };
                 row.Group = field(site == null ? null : site.Group, 0);
@@ -686,9 +706,9 @@ namespace PlayniteToolkit
                 row.Icon = site == null || site.Icon == null ? string.Empty : site.Icon;
 
                 var iconCell = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 0) };
-                var preview = new Image { Width = 22, Height = 22, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Source = IconImage(row.Icon) };
-                var browse = new Button { Content = "Browse...", Padding = new Thickness(12, 3, 12, 3), MinWidth = 86, Margin = new Thickness(0, 0, 4, 0) };
-                var clear = new Button { Content = "Clear", Padding = new Thickness(12, 3, 12, 3), MinWidth = 60, Margin = new Thickness(0, 0, 12, 0) };
+                var preview = new Image { Width = 22, Height = 22, Margin = new Thickness(6, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Source = IconImage(row.Icon) };
+                var browse = new Button { Content = "Browse...", Padding = new Thickness(12, 3, 12, 3), MinWidth = 86, Margin = new Thickness(0, 0, 4, 0), ToolTip = "The picture is copied into the Toolkit's folder." };
+                var clear = new Button { Content = "Clear", Padding = new Thickness(12, 3, 12, 3), MinWidth = 60, Margin = new Thickness(0, 0, 30, 0) };
                 iconCell.Children.Add(preview);
                 iconCell.Children.Add(browse);
                 iconCell.Children.Add(clear);
@@ -733,11 +753,11 @@ namespace PlayniteToolkit
 
                 // move the line up or down; the order here is the order of the buttons (and groups) on the Search page
                 var moves = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 6, 0) };
-                var up = new Button { Content = "\u25B2", Padding = new Thickness(0, 3, 0, 3), Width = 30, Margin = new Thickness(0, 0, 4, 0), ToolTip = "Move up" };
-                var down = new Button { Content = "\u25BC", Padding = new Thickness(0, 3, 0, 3), Width = 30, ToolTip = "Move down" };
+                var up = new Button { Content = "\u25B2", Padding = new Thickness(0, 3, 0, 3), Width = 32, Margin = new Thickness(0, 0, 4, 0), ToolTip = "Move up" };
+                var down = new Button { Content = "\u25BC", Padding = new Thickness(0, 3, 0, 3), Width = 32, ToolTip = "Move down" };
                 moves.Children.Add(up);
                 moves.Children.Add(down);
-                Grid.SetColumn(moves, 5);
+                Grid.SetColumn(moves, 6);
                 row.Line.Children.Add(moves);
                 Action<int> move = step =>
                 {
@@ -756,8 +776,9 @@ namespace PlayniteToolkit
                 up.Click += delegate { move(-1); };
                 down.Click += delegate { move(1); };
 
-                var x = new Button { Content = "X", Padding = new Thickness(0, 3, 0, 3), ToolTip = "Delete this site" };
-                Grid.SetColumn(x, 6);
+                var x = new Button { Content = "X", Padding = new Thickness(0, 3, 0, 3), Width = 32, Margin = new Thickness(18, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "Delete this site" };
+                Dlg.Danger(x);
+                Grid.SetColumn(x, 7);
                 row.Line.Children.Add(x);
                 x.Click += delegate
                 {
@@ -783,7 +804,7 @@ namespace PlayniteToolkit
             };
             fill(sites);
 
-            var bar = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };
+            var bar = new DockPanel { Margin = new Thickness(0, 12, 0, 0), LastChildFill = false };
             var save = new Button { Content = "Save", Tag = Look.Primary, Padding = new Thickness(18, 6, 18, 6) };
             var cancel = new Button { Content = "Cancel", Margin = new Thickness(0, 0, 8, 0) };
             var add = new Button { Content = "Add Site", HorizontalAlignment = HorizontalAlignment.Left };

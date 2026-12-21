@@ -282,9 +282,14 @@ namespace PlayniteToolkit
         // ------------------------------------------------------------ dialogs
 
         /// <summary>Shows a dialog whose content is given as XAML; returns the content if OK was clicked, else null.</summary>
-        public static FrameworkElement ShowXamlDialog(IPlayniteAPI api, string title, string xaml, Action<FrameworkElement> setup)
+        public static FrameworkElement ShowXamlDialog(IPlayniteAPI api, string title, string xaml, Action<FrameworkElement> setup, bool toolkitLook = false)
         {
             var content = (FrameworkElement)XamlReader.Parse(Tk.Fill(xaml));
+            if (toolkitLook)
+            {
+                Dlg.Dress(content); // tick boxes, choice buttons and drop-downs in the Toolkit's look
+            }
+
             var opts = new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false };
             var window = api.Dialogs.CreateWindow(opts);
             Look.Apply(window);

@@ -77,7 +77,7 @@ namespace PlayniteToolkit
         private static int lastArt = 1;
         private static int lastStatus;
         private static int lastSort = 1; // by Name
-        private static bool lastSkipApps = true;
+        private static bool lastShowApps; // apps stay out of the queue until switched on
 
         private readonly IPlayniteAPI api;
         private readonly MediaBorders borders;
@@ -86,8 +86,7 @@ namespace PlayniteToolkit
         private const string RowTemplate = @"
 <DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
     <DockPanel Margin=""2,3"">
-        <CheckBox DockPanel.Dock=""Left"" IsChecked=""{Binding Ticked, Mode=TwoWay}"" VerticalAlignment=""Center"" Margin=""0,0,8,0""
-                  BorderBrush=""#90FFFFFF"" Background=""{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}""/>
+        <CheckBox DockPanel.Dock=""Left"" IsChecked=""{Binding Ticked, Mode=TwoWay}"" VerticalAlignment=""Center"" Margin=""0,0,8,0""/>
         <StackPanel DockPanel.Dock=""Right"" Orientation=""Horizontal"" Margin=""8,0,0,0"">
             <Border Width=""20"" Height=""18"" CornerRadius=""4"" Margin=""4,0,0,0"" BorderThickness=""1"" Background=""{Binding H.Fill}"" BorderBrush=""{Binding H.Edge}"">
                 <TextBlock Text=""H"" FontSize=""11"" FontWeight=""Bold"" Foreground=""{Binding H.Text}"" HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
@@ -99,7 +98,7 @@ namespace PlayniteToolkit
                 <TextBlock Text=""B"" FontSize=""11"" FontWeight=""Bold"" Foreground=""{Binding B.Text}"" HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
             </Border>
         </StackPanel>
-        <TextBlock Text=""{Binding Name}"" Foreground=""{DynamicResource TextBrush}"" TextTrimming=""CharacterEllipsis"" VerticalAlignment=""Center""/>
+        <TextBlock Text=""{Binding Name}"" ToolTip=""{Binding Name}"" Foreground=""{DynamicResource TextBrush}"" TextTrimming=""CharacterEllipsis"" VerticalAlignment=""Center""/>
     </DockPanel>
 </DataTemplate>";
 
@@ -452,6 +451,66 @@ namespace PlayniteToolkit
 
             var shown = new List<ArtRow>();
             ArtRow current = null;
+
+            // marks also go to the other copies of a game (same name, e.g. from another store)
+            var byId = rows.ToDictionary(r => r.Game.Id);
+            var groups = rows.GroupBy(r => SeriesDates.Key(r.Game.Name ?? string.Empty) ?? string.Empty)
+                .ToDictionary(g => g.Key, g => g.Select(r => r.Game).ToList());
+            Func<Game, List<Game>> twinsOf = g =>
+            {
+                var key = SeriesDates.Key(g.Name ?? string.Empty) ?? string.Empty;
+                List<Game> same;
+                return key.Length > 0 && groups.TryGetValue(key, out same) ? same.Where(o => o.Id != g.Id).ToList() : new List<Game>();
+            };
+            Action<Game> refreshRows = g =>
+            {
+                ArtRow hit;
+                if (byId.TryGetValue(g.Id, out hit))
+                {
+                    Fill(hit);
+                }
+            };
+
+            // marks these pictures done (or not done) on the games and on their copies that have a picture; returns how many pictures of the games themselves
+            Func<IEnumerable<Game>, IEnumerable<ImageKind>, bool, int> markMany = (games, kindList, on) =>
+            {
+                var gameList = games.ToList();
+                var kindsList = kindList.ToList();
+                var count = 0;
+                foreach (var kind in kindsList)
+                {
+                    var ids = new HashSet<Guid>();
+                    foreach (var g in gameList)
+                    {
+                        if (!on || !string.IsNullOrEmpty(Value(g, kind)))
+                        {
+                            ids.Add(g.Id);
+                            count++;
+                        }
+
+                        foreach (var twin in twinsOf(g))
+                        {
+                            if (!on || !string.IsNullOrEmpty(Value(twin, kind)))
+                            {
+                                ids.Add(twin.Id);
+                            }
+                        }
+                    }
+
+                    ArtMarks.SetMany(ids.ToList(), new[] { kind }, on);
+                }
+
+                foreach (var g in gameList)
+                {
+                    refreshRows(g);
+                    foreach (var twin in twinsOf(g))
+                    {
+                        refreshRows(twin);
+                    }
+                }
+
+                return count;
+            };
             var loading = true;
 
             // ---- top: report
@@ -474,26 +533,48 @@ namespace PlayniteToolkit
             var artBox = Combo(ArtChoices, lastArt);
             var statusBox = Combo(StatusChoices, lastStatus);
             var sortBox = Combo(SortChoices, lastSort);
-            var search = new TextBox { Width = 180, VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
-            var skipApps = new CheckBox { Content = "Skip Apps", IsChecked = lastSkipApps, VerticalAlignment = VerticalAlignment.Center };
-            skipApps.SetResourceReference(Control.ForegroundProperty, "TextBrush");
-            var filters = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
-            filters.Children.Add(FilterLabel("Images"));
-            filters.Children.Add(artBox);
-            filters.Children.Add(FilterLabel("Status"));
-            filters.Children.Add(statusBox);
-            filters.Children.Add(FilterLabel("Sort"));
-            filters.Children.Add(sortBox);
-            filters.Children.Add(FilterLabel("Search"));
-            filters.Children.Add(search);
-            filters.Children.Add(skipApps);
+            var search = Dlg.Field(new TextBox { Width = 170, Height = 30, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center });
+            var showApps = Dlg.Switch(new CheckBox { IsChecked = lastShowApps, VerticalAlignment = VerticalAlignment.Center });
+            var showAppsLabel = Text("Show Apps");
+            showAppsLabel.Margin = new Thickness(0, 0, 10, 0);
+            showAppsLabel.Cursor = System.Windows.Input.Cursors.Hand;
+            var showAppsRow = new StackPanel { Orientation = Orientation.Horizontal, ToolTip = "On: Show Apps \u2022 Off: Hide Apps" };
+            showAppsRow.Children.Add(showAppsLabel);
+            showAppsRow.Children.Add(showApps);
+            var filterRow = new StackPanel { Orientation = Orientation.Horizontal };
+            filterRow.Children.Add(FilterLabel("Images"));
+            filterRow.Children.Add(artBox);
+            filterRow.Children.Add(FilterLabel("Status"));
+            filterRow.Children.Add(statusBox);
+            filterRow.Children.Add(FilterLabel("Sort"));
+            filterRow.Children.Add(sortBox);
+            filterRow.Children.Add(FilterLabel("Search"));
+            filterRow.Children.Add(search);
+            var filters = new DockPanel();
+            DockPanel.SetDock(showAppsRow, Dock.Right);
+            filters.Children.Add(showAppsRow);
+            filters.Children.Add(filterRow);
 
             // ---- left: the list
             var list = new ListBox { HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+            Dlg.Rows(list);
+            // a name that fits has nothing more to show, so its tooltip stays away
+            list.AddHandler(FrameworkElement.ToolTipOpeningEvent, new ToolTipEventHandler((sender, args) =>
+            {
+                var block = args.OriginalSource as TextBlock;
+                if (block == null)
+                {
+                    return;
+                }
+
+                var full = new FormattedText(block.Text ?? string.Empty, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                    new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch), block.FontSize, Brushes.Black).Width;
+                if (full <= block.ActualWidth + 0.5)
+                {
+                    args.Handled = true;
+                }
+            }));
             list.SetValue(ItemsControl.ItemTemplateProperty, XamlReader.Parse(RowTemplate));
-            // tick boxes like the Apps screen's: the search box's fill and a light outline
-            // (the row template's boxes read the fill from the list's Tag)
-            list.SetBinding(FrameworkElement.TagProperty, new System.Windows.Data.Binding("Background") { Source = search });
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             VirtualizingStackPanel.SetIsVirtualizing(list, true);
             VirtualizingStackPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
@@ -508,9 +589,9 @@ namespace PlayniteToolkit
             listTop.Children.Add(deselectAll);
             listTop.Children.Add(selectAll);
             listTop.Children.Add(countText);
-            var legend = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var legend = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
             legend.Children.Add(Legend(DoneChip, "Done"));
-            legend.Children.Add(Legend(UncheckedChip, "Has Image, Unchecked"));
+            legend.Children.Add(Legend(UncheckedChip, "Unchecked"));
             legend.Children.Add(Legend(NeedsWorkChip, "Needs Work"));
             legend.Children.Add(Legend(MissingChip, "Missing"));
             var left = new DockPanel();
@@ -527,63 +608,96 @@ namespace PlayniteToolkit
             title.FontSize = 18;
             title.FontWeight = FontWeights.Bold;
             title.TextTrimming = TextTrimming.CharacterEllipsis;
-            title.Margin = new Thickness(0, 0, 0, 12);
             Action<Slot, bool> setImage = null; // filled in below
             Action<Slot> markOne = null;
             Action<Slot> needsOne = null;
-            var header = MakeSlot(ImageKind.Icon, 314, 147, 13, true, s => setImage(s, false), s => setImage(s, true), s => markOne(s), s => needsOne(s));
-            var cover = MakeSlot(ImageKind.Cover, 175, 262, 0, true, s => setImage(s, false), s => setImage(s, true), s => markOne(s), s => needsOne(s));
-            var background = MakeSlot(ImageKind.Background, 511, 165, 0, false, s => setImage(s, false), null, s => markOne(s), s => needsOne(s));
+            var header = MakeSlot(ImageKind.Icon, 700, 327, 29, true, s => setImage(s, false), s => setImage(s, true), s => markOne(s), s => needsOne(s));
+            var cover = MakeSlot(ImageKind.Cover, 270, 405, 0, true, s => setImage(s, false), s => setImage(s, true), s => markOne(s), s => needsOne(s));
+            var background = MakeSlot(ImageKind.Background, 740, 239, 0, false, s => setImage(s, false), null, s => markOne(s), s => needsOne(s));
             var slots = new[] { header.Item1, cover.Item1, background.Item1 };
-            var topSlots = new WrapPanel();
-            header.Item2.Margin = new Thickness(0, 0, 22, 12);
-            topSlots.Children.Add(header.Item2);
-            topSlots.Children.Add(cover.Item2);
-            background.Item2.Margin = new Thickness(0, 4, 0, 0);
+            var slotViews = new[] { header.Item2, cover.Item2, background.Item2 };
+            // one picture shows large at a time; the bar at the top right picks which
+            var stage = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var view in slotViews)
+            {
+                stage.Children.Add(view);
+            }
 
-            var previous = new Button { Content = "◀ Previous", Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 6, 0) };
-            var skip = new Button { Content = "Skip ▶", Padding = new Thickness(12, 5, 12, 5) };
-            var approve = new Button { Content = "Mark All Done and Next", Padding = new Thickness(14, 5, 14, 5), FontWeight = FontWeights.Bold };
+            Button[] pickButtons;
+            var pickBar = PickBar(out pickButtons);
+            pickBar.Margin = new Thickness(12, 0, 0, 0);
+            var dots = new System.Windows.Shapes.Ellipse[3];
+            for (var i = 0; i < 3; i++)
+            {
+                dots[i] = new System.Windows.Shapes.Ellipse { Width = 10, Height = 10, StrokeThickness = 1, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+                var pickRow = new StackPanel { Orientation = Orientation.Horizontal };
+                pickRow.Children.Add(dots[i]);
+                pickRow.Children.Add(new TextBlock { Text = Word(slots[i].Kind), VerticalAlignment = VerticalAlignment.Center });
+                pickButtons[i].Content = pickRow;
+                pickButtons[i].Padding = new Thickness(14, 6, 14, 6);
+            }
+
+            Action<int> selectSlot = which =>
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    slotViews[i].Visibility = i == which ? Visibility.Visible : Visibility.Collapsed;
+                    pickButtons[i].Tag = i == which ? Look.Selected : null;
+                }
+            };
+            for (var i = 0; i < 3; i++)
+            {
+                var which = i;
+                pickButtons[i].Click += delegate { selectSlot(which); };
+            }
+
+            selectSlot(0);
+            ArtRow shownGame = null;
+            DockPanel.SetDock(pickBar, Dock.Right);
+            var titleRow = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
+            titleRow.Children.Add(pickBar);
+            titleRow.Children.Add(title);
+
+            var previous = new Button { Content = "◀ Previous", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0) };
+            var skip = new Button { Content = "Skip ▶", Padding = new Thickness(14, 6, 14, 6) };
+            var appArt = new Button { Content = "Create App Images...", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed };
+            var approve = new Button { Content = "Mark All Done and Next", Padding = new Thickness(16, 6, 16, 6), Tag = Look.Primary };
             approve.ToolTip = "Marks the header, cover and background this game has as done, then shows the next game. Missing images stay in the queue.";
-            var nav = new DockPanel { Margin = new Thickness(0, 18, 0, 0) };
-            DockPanel.SetDock(approve, Dock.Right);
-            nav.Children.Add(approve);
-            var navLeft = new StackPanel { Orientation = Orientation.Horizontal };
+            var nav = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+            nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var navLeft = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
             navLeft.Children.Add(previous);
             navLeft.Children.Add(skip);
+            appArt.Margin = new Thickness(0);
+            Grid.SetColumn(appArt, 1);
+            approve.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(approve, 2);
             nav.Children.Add(navLeft);
+            nav.Children.Add(appArt);
+            nav.Children.Add(approve);
 
-            var appBar = new DockPanel { Margin = new Thickness(0, 0, 0, 12), Visibility = Visibility.Collapsed };
-            var appArt = new Button { Content = "Create App Images...", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(12, 0, 0, 0) };
-            DockPanel.SetDock(appArt, Dock.Right);
-            var appNote = Text("This is an app. Its header, cover and background are made together by Create App Images.");
-            appNote.TextWrapping = TextWrapping.Wrap;
-            appNote.Foreground = Tk.MutedBrush; // was Opacity = 0.8;
-            appBar.Children.Add(appArt);
-            appBar.Children.Add(appNote);
-            var rightStack = new StackPanel();
-            rightStack.Children.Add(title);
-            rightStack.Children.Add(appBar);
-            rightStack.Children.Add(topSlots);
-            rightStack.Children.Add(background.Item2);
             var nothing = Text("Nothing left here. Change the filters above to see more.");
-            nothing.Foreground = Tk.MutedBrush; // was Opacity = 0.7;
+            nothing.Foreground = Tk.MutedBrush;
             nothing.Visibility = Visibility.Collapsed;
-            var rightScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = rightStack };
+            var rightScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = stage };
             var right = new DockPanel();
             DockPanel.SetDock(nav, Dock.Bottom);
+            DockPanel.SetDock(titleRow, Dock.Top);
             DockPanel.SetDock(nothing, Dock.Top);
             right.Children.Add(nav);
+            right.Children.Add(titleRow);
             right.Children.Add(nothing);
             right.Children.Add(rightScroll);
 
             var columns = new Grid();
             columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(340), MinWidth = 240 });
-            columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
+            columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
             columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var leftCard = Card(left);
-            var rightCard = Card(right);
-            var splitter = new GridSplitter { Width = 6, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent };
+            var leftCard = Dlg.Tile(left, new Thickness(12));
+            var rightCard = Dlg.Tile(right, new Thickness(18, 16, 18, 14));
+            var splitter = new GridSplitter { Width = 14, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent };
             Grid.SetColumn(splitter, 1);
             Grid.SetColumn(rightCard, 2);
             columns.Children.Add(leftCard);
@@ -591,14 +705,15 @@ namespace PlayniteToolkit
             columns.Children.Add(rightCard);
 
             var root = new DockPanel { Margin = new Thickness(16) };
-            var statsCard = Card(stats);
-            statsCard.Margin = new Thickness(0, 0, 0, 12);
+            var statsCard = Dlg.Tile(stats, new Thickness(16, 12, 16, 12));
+            statsCard.Margin = new Thickness(0, 0, 0, 14);
             stats.Margin = new Thickness(0);
-            filters.Margin = new Thickness(0, 0, 0, 12);
+            var filtersCard = Dlg.Tile(filters, new Thickness(14, 9, 16, 9));
+            filtersCard.Margin = new Thickness(0, 0, 0, 14);
             DockPanel.SetDock(statsCard, Dock.Top);
-            DockPanel.SetDock(filters, Dock.Top);
+            DockPanel.SetDock(filtersCard, Dock.Top);
             root.Children.Add(statsCard);
-            root.Children.Add(filters);
+            root.Children.Add(filtersCard);
             root.Children.Add(columns);
 
             // ---- behaviour
@@ -606,7 +721,7 @@ namespace PlayniteToolkit
                 ? AllKinds.ToList()
                 : new List<ImageKind> { AllKinds[artBox.SelectedIndex - 1] };
 
-            Func<ArtRow, bool> inScope = r => skipApps.IsChecked != true || !AppUpdates.IsApp(r.Game);
+            Func<ArtRow, bool> inScope = r => showApps.IsChecked == true || !AppUpdates.IsApp(r.Game);
 
             Func<ArtRow, bool> matches = r =>
             {
@@ -663,6 +778,7 @@ namespace PlayniteToolkit
             {
                 var has = current != null;
                 rightScroll.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+                titleRow.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
                 nothing.Visibility = has ? Visibility.Collapsed : Visibility.Visible;
                 approve.IsEnabled = has;
                 var at = has ? shown.IndexOf(current) : -1;
@@ -670,12 +786,26 @@ namespace PlayniteToolkit
                 skip.IsEnabled = has && at < shown.Count - 1;
                 if (!has)
                 {
+                    appArt.Visibility = Visibility.Collapsed;
                     return;
+                }
+
+                if (current != shownGame)
+                {
+                    shownGame = current;
+                    selectSlot(0); // each game starts on its header
+                }
+
+                for (var i = 0; i < 3; i++)
+                {
+                    var chip = ChipFor(State(current.Game, slots[i].Kind));
+                    dots[i].Fill = chip.Fill;
+                    dots[i].Stroke = chip.Edge;
                 }
 
                 title.Text = current.Name;
                 var isApp = AppUpdates.IsApp(current.Game);
-                appBar.Visibility = isApp ? Visibility.Visible : Visibility.Collapsed;
+                appArt.Visibility = isApp ? Visibility.Visible : Visibility.Collapsed;
                 foreach (var slot in slots)
                 {
                     ShowSlot(slot, current.Game);
@@ -706,7 +836,7 @@ namespace PlayniteToolkit
                 }
 
                 list.ItemsSource = shown;
-                countText.Text = shown.Count.ToString("N0") + " game" + (shown.Count == 1 ? string.Empty : "s") + " in this list";
+                countText.Text = shown.Count.ToString("N0") + (shown.Count == 1 ? " Game" : " Games");
                 ArtRow pick = null;
                 if (keep.HasValue)
                 {
@@ -782,7 +912,7 @@ namespace PlayniteToolkit
                 }
 
                 var done = State(current.Game, slot.Kind) == ArtState.Done;
-                ArtMarks.Set(current.Game.Id, slot.Kind, !done);
+                markMany(new[] { current.Game }, new[] { slot.Kind }, !done);
                 Fill(current);
                 updateStats();
                 showGame();
@@ -797,6 +927,15 @@ namespace PlayniteToolkit
 
                 var flagged = State(current.Game, slot.Kind) == ArtState.NeedsWork;
                 ArtMarks.SetNeedsWork(current.Game.Id, slot.Kind, !flagged);
+                foreach (var twin in twinsOf(current.Game))
+                {
+                    if (flagged || !string.IsNullOrEmpty(Value(twin, slot.Kind)))
+                    {
+                        ArtMarks.SetNeedsWork(twin.Id, slot.Kind, !flagged);
+                        refreshRows(twin);
+                    }
+                }
+
                 Fill(current);
                 updateStats();
                 showGame();
@@ -822,8 +961,7 @@ namespace PlayniteToolkit
                 }
 
                 var at = shown.IndexOf(current);
-                var have = AllKinds.Where(k => !string.IsNullOrEmpty(Value(current.Game, k))).ToList();
-                ArtMarks.SetMany(new[] { current.Game.Id }, have, true);
+                markMany(new[] { current.Game }, AllKinds, true);
                 Util.Log("Art Queue: marked shown art done for " + current.Name);
                 Fill(current);
                 if (matches(current))
@@ -844,25 +982,15 @@ namespace PlayniteToolkit
                 var count = 0;
                 if (statusBox.SelectedIndex == 4)
                 {
-                    // the Done list: take the marks off again
-                    ArtMarks.SetMany(ticked.Select(r => r.Game.Id), kinds(), false);
-                    foreach (var r in ticked)
-                    {
-                        Fill(r);
-                    }
-
+                    // the Done list: take the marks off again (all three pictures)
+                    markMany(ticked.Select(r => r.Game), AllKinds, false);
                     Util.Log("Art Queue: marked " + ticked.Count + " ticked games not done");
                     refilter(null, current == null ? 0 : shown.IndexOf(current));
                     Toast.Show(api, ticked.Count + " game" + (ticked.Count == 1 ? string.Empty : "s") + " marked not done.");
                     return;
                 }
 
-                foreach (var kind in kinds())
-                {
-                    var have = ticked.Where(r => !string.IsNullOrEmpty(Value(r.Game, kind))).Select(r => r.Game.Id).ToList();
-                    ArtMarks.SetMany(have, new[] { kind }, true);
-                    count += have.Count;
-                }
+                count = markMany(ticked.Select(r => r.Game), AllKinds, true);
 
                 foreach (var r in ticked)
                 {
@@ -937,13 +1065,18 @@ namespace PlayniteToolkit
                 lastArt = artBox.SelectedIndex;
                 lastStatus = statusBox.SelectedIndex;
                 lastSort = sortBox.SelectedIndex;
-                lastSkipApps = skipApps.IsChecked == true;
+                lastShowApps = showApps.IsChecked == true;
                 refilter(current == null ? (Guid?)null : current.Game.Id, 0);
             };
             artBox.SelectionChanged += delegate { changed(); };
             statusBox.SelectionChanged += delegate { changed(); };
             sortBox.SelectionChanged += delegate { changed(); };
-            skipApps.Click += delegate { changed(); };
+            showApps.Click += delegate { changed(); };
+            showAppsLabel.MouseLeftButtonUp += delegate
+            {
+                showApps.IsChecked = showApps.IsChecked != true;
+                changed();
+            };
             var typing = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
             typing.Tick += delegate
             {
@@ -960,6 +1093,7 @@ namespace PlayniteToolkit
             var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true, ShowCloseButton = true });
             Look.Apply(window);
             window.Title = "Image Queue";
+            Dlg.Dress(root);
             window.Content = root;
             window.ResizeMode = ResizeMode.CanResize;
             window.MinWidth = 900;
@@ -995,6 +1129,83 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ pieces
 
+        // the joined Mark Done / Needs Work control: the state that is on shows in the highlight color
+        private const string SegmentStyle = @"
+<Style x:Key=""{{K}}"" TargetType=""Button"">
+    <Setter Property=""Background"" Value=""Transparent""/>
+    <Setter Property=""Foreground"" Value=""{DynamicResource TextBrush}""/>
+    <Setter Property=""Padding"" Value=""12,5""/>
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""Template"">
+        <Setter.Value>
+            <ControlTemplate TargetType=""Button"">
+                <Border x:Name=""bd"" CornerRadius=""{{R}}"" Background=""{TemplateBinding Background}"">
+                    <ContentPresenter Margin=""{TemplateBinding Padding}"" HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property=""IsMouseOver"" Value=""True"">
+                        <Setter TargetName=""bd"" Property=""Background"" Value=""#26FFFFFF""/>
+                    </Trigger>
+                    <Trigger Property=""Tag"" Value=""Selected"">
+                        <Setter TargetName=""bd"" Property=""Background"" Value=""@MENUHOVER@""/>
+                        <Setter Property=""Foreground"" Value=""@ONDEEP@""/>
+                        <Setter Property=""FontWeight"" Value=""Bold""/>
+                    </Trigger>
+                    <Trigger Property=""IsEnabled"" Value=""False"">
+                        <Setter Property=""Opacity"" Value=""0.4""/>
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>";
+
+        private static FrameworkElement Segment(bool vertical, string firstText, string lastText, out Button first, out Button last)
+        {
+            var firstStyle = SegmentStyle.Replace("{{K}}", "First").Replace("{{R}}", vertical ? "7,7,0,0" : "7,0,0,7");
+            var lastStyle = SegmentStyle.Replace("{{K}}", "Last").Replace("{{R}}", vertical ? "0,0,7,7" : "0,7,7,0");
+            var defs = vertical
+                ? "<Grid.RowDefinitions><RowDefinition Height=\"*\"/><RowDefinition Height=\"1\"/><RowDefinition Height=\"*\"/></Grid.RowDefinitions>"
+                : "<Grid.ColumnDefinitions><ColumnDefinition Width=\"*\"/><ColumnDefinition Width=\"1\"/><ColumnDefinition Width=\"*\"/></Grid.ColumnDefinitions>";
+            var at = vertical ? "Grid.Row" : "Grid.Column";
+            var xaml = "<Border xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\""
+                + " CornerRadius=\"8\" Background=\"@CONTROL@\" BorderBrush=\"@TILEBORDER@\" BorderThickness=\"1\">"
+                + "<Border.Resources>" + firstStyle + lastStyle + "</Border.Resources>"
+                + "<Grid>" + defs
+                + "<Button x:Name=\"first\" " + at + "=\"0\" Style=\"{StaticResource First}\"/>"
+                + "<Border " + at + "=\"1\" Background=\"@TILEBORDER@\"/>"
+                + "<Button x:Name=\"last\" " + at + "=\"2\" Style=\"{StaticResource Last}\"/>"
+                + "</Grid></Border>";
+            var root = (FrameworkElement)XamlReader.Parse(Tk.Fill(xaml));
+            first = (Button)root.FindName("first");
+            last = (Button)root.FindName("last");
+            first.Content = firstText;
+            last.Content = lastText;
+            return root;
+        }
+
+        // the bar that picks which picture shows large: three joined buttons
+        private static FrameworkElement PickBar(out Button[] buttons)
+        {
+            var first = SegmentStyle.Replace("{{K}}", "First").Replace("{{R}}", "7,0,0,7");
+            var middle = SegmentStyle.Replace("{{K}}", "Middle").Replace("{{R}}", "0");
+            var last = SegmentStyle.Replace("{{K}}", "Last").Replace("{{R}}", "0,7,7,0");
+            var xaml = "<Border xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\""
+                + " CornerRadius=\"8\" Background=\"@CONTROL@\" BorderBrush=\"@TILEBORDER@\" BorderThickness=\"1\">"
+                + "<Border.Resources>" + first + middle + last + "</Border.Resources>"
+                + "<Grid><Grid.ColumnDefinitions><ColumnDefinition Width=\"Auto\"/><ColumnDefinition Width=\"1\"/><ColumnDefinition Width=\"Auto\"/><ColumnDefinition Width=\"1\"/><ColumnDefinition Width=\"Auto\"/></Grid.ColumnDefinitions>"
+                + "<Button x:Name=\"b0\" Grid.Column=\"0\" Style=\"{StaticResource First}\"/>"
+                + "<Border Grid.Column=\"1\" Background=\"@TILEBORDER@\"/>"
+                + "<Button x:Name=\"b1\" Grid.Column=\"2\" Style=\"{StaticResource Middle}\"/>"
+                + "<Border Grid.Column=\"3\" Background=\"@TILEBORDER@\"/>"
+                + "<Button x:Name=\"b2\" Grid.Column=\"4\" Style=\"{StaticResource Last}\"/>"
+                + "</Grid></Border>";
+            var root = (FrameworkElement)XamlReader.Parse(Tk.Fill(xaml));
+            buttons = new[] { (Button)root.FindName("b0"), (Button)root.FindName("b1"), (Button)root.FindName("b2") };
+            root.VerticalAlignment = VerticalAlignment.Center;
+            return root;
+        }
+
         private Tuple<Slot, FrameworkElement> MakeSlot(ImageKind kind, double width, double height, double radius, bool canBuild,
             Action<Slot> set, Action<Slot> build, Action<Slot> mark, Action<Slot> needsWork)
         {
@@ -1002,9 +1213,10 @@ namespace PlayniteToolkit
             var name = Text(Word(kind));
             name.FontWeight = FontWeights.Bold;
             slot.Status = Text(string.Empty);
-            slot.Status.Opacity = 0.7;
+            slot.Status.Foreground = Tk.MutedBrush;
+            slot.Status.FontSize = 12;
             slot.Status.Margin = new Thickness(8, 0, 0, 0);
-            var labelRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+            var labelRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) };
             labelRow.Children.Add(name);
             labelRow.Children.Add(slot.Status);
 
@@ -1017,7 +1229,7 @@ namespace PlayniteToolkit
                 RadiusY = radius
             };
             var emptyText = Text("No " + Word(kind));
-            emptyText.Foreground = Tk.MutedBrush; // was Opacity = 0.6;
+            emptyText.Foreground = Tk.MutedBrush;
             emptyText.HorizontalAlignment = HorizontalAlignment.Center;
             emptyText.VerticalAlignment = VerticalAlignment.Center;
             var empty = new Grid();
@@ -1026,31 +1238,42 @@ namespace PlayniteToolkit
             slot.Empty = empty;
             slot.Picture = new Image { Stretch = Stretch.Uniform };
             RenderOptions.SetBitmapScalingMode(slot.Picture, BitmapScalingMode.HighQuality);
-            var frame = new Grid { Width = width, Height = height, HorizontalAlignment = HorizontalAlignment.Left };
+            var frame = new Grid { Width = width, Height = height, HorizontalAlignment = HorizontalAlignment.Center };
             frame.Children.Add(empty);
             frame.Children.Add(slot.Picture);
 
-            var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), MaxWidth = Math.Max(width, 200), HorizontalAlignment = HorizontalAlignment.Left };
-            var setButton = new Button { Content = "Set Image...", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 6) };
+            var setButton = new Button { Content = "Set Image...", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 0, 8, 0) };
             setButton.Click += delegate { set(slot); };
             slot.SetButton = setButton;
-            buttons.Children.Add(setButton);
+            Button buildButton = null;
             if (canBuild && build != null)
             {
-                var buildButton = new Button { Content = "Build...", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 6) };
+                buildButton = new Button { Content = "Build...", Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 0, 8, 0) };
                 buildButton.Click += delegate { build(slot); };
                 slot.BuildButton = buildButton;
+            }
+
+            Button markButton;
+            Button needsButton;
+            var segment = Segment(false, "Mark Done", "Needs Work", out markButton, out needsButton);
+            segment.Width = 230;
+            markButton.Click += delegate { mark(slot); };
+            needsButton.Click += delegate { needsWork(slot); };
+            markButton.ToolTip = "Click Again to Undo";
+            needsButton.ToolTip = "Click Again to Undo";
+            slot.Mark = markButton;
+            slot.NeedsWork = needsButton;
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
+            buttons.Children.Add(setButton);
+            if (buildButton != null)
+            {
                 buttons.Children.Add(buildButton);
             }
 
-            slot.Mark = new Button { Content = "Mark Done", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 6) };
-            slot.Mark.Click += delegate { mark(slot); };
-            buttons.Children.Add(slot.Mark);
-            slot.NeedsWork = new Button { Content = "Needs Work", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 6, 6) };
-            slot.NeedsWork.Click += delegate { needsWork(slot); };
-            buttons.Children.Add(slot.NeedsWork);
+            buttons.Children.Add(segment);
 
-            var stack = new StackPanel();
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             stack.Children.Add(labelRow);
             stack.Children.Add(frame);
             stack.Children.Add(buttons);
@@ -1101,9 +1324,9 @@ namespace PlayniteToolkit
             var status = state == ArtState.Done ? "Done" : (state == ArtState.NeedsWork ? "Needs Work" : (state == ArtState.Unchecked ? "Unchecked" : "Missing"));
             var size = FileSize(value);
             slot.Status.Text = size == null ? status : status + " · " + size;
-            slot.Mark.Content = state == ArtState.Done ? "Mark Not Done" : "Mark Done";
+            slot.Mark.Tag = state == ArtState.Done ? Look.Selected : null;
             slot.Mark.IsEnabled = state != ArtState.Missing;
-            slot.NeedsWork.Content = state == ArtState.NeedsWork ? "Clear Needs Work" : "Needs Work";
+            slot.NeedsWork.Tag = state == ArtState.NeedsWork ? Look.Selected : null;
             slot.NeedsWork.IsEnabled = state != ArtState.Missing;
         }
 
@@ -1146,13 +1369,15 @@ namespace PlayniteToolkit
         private static TextBlock FilterLabel(string text)
         {
             var block = Text(text);
-            block.Margin = new Thickness(0, 0, 6, 0);
+            block.Foreground = Tk.MutedBrush;
+            block.FontSize = 12;
+            block.Margin = new Thickness(0, 0, 8, 0);
             return block;
         }
 
         private static ComboBox Combo(string[] items, int selected)
         {
-            var box = new ComboBox { MinWidth = 120, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+            var box = new ComboBox { MinWidth = 120, Height = 30, Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
             foreach (var item in items)
             {
                 box.Items.Add(item);
@@ -1175,9 +1400,9 @@ namespace PlayniteToolkit
                 Margin = new Thickness(0, 0, 5, 0)
             };
             var label = Text(text);
-            label.FontSize = 12;
-            label.Opacity = 0.8;
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 12, 0) };
+            label.FontSize = 11;
+            label.Foreground = Tk.MutedBrush;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 16, 0) };
             row.Children.Add(mark);
             row.Children.Add(label);
             return row;

@@ -481,7 +481,7 @@ namespace PlayniteToolkit
                 // "Sample Player 1" renamed to "Sample Player 2" in the same parent folder
                 var parent = appFolder == null ? null : Path.GetDirectoryName(appFolder);
                 var stem = Regex.Replace(Plain(Path.GetFileName(appFolder)), @"\d+$", string.Empty);
-                if (parent != null && stem.Length >= 4 && Present(parent))
+                if (IsApp(game) && parent != null && stem.Length >= 4 && Present(parent)) // only apps: for games a similar folder name is too loose a match
                 {
                     places.AddRange(Directory.GetDirectories(parent).Where(d => Plain(Path.GetFileName(d)).StartsWith(stem)));
                 }
@@ -557,7 +557,7 @@ namespace PlayniteToolkit
             {
                 if (game.GameActions.Any(a => a.Type == GameActionType.Emulator))
                 {
-                    return null; // emulated games are left alone
+                    return RomFile(game); // an emulated game is checked by its ROM; null (left alone) when it has none
                 }
 
                 foreach (var action in game.GameActions.Where(a => a.Type == GameActionType.File && a.IsPlayAction))
@@ -570,8 +570,45 @@ namespace PlayniteToolkit
                 }
             }
 
+            var rom = RomFile(game);
+            if (rom != null)
+            {
+                return rom;
+            }
+
             var folder = ExpandFor(game, game.InstallDirectory);
             return string.IsNullOrEmpty(folder) || !Path.IsPathRooted(folder) ? null : folder;
+        }
+
+        /// <summary>The game's ROM (Installation tab): the first one that exists, else the first one listed. Null when there are none.</summary>
+        internal string RomFile(Game game)
+        {
+            if (game.Roms == null || game.Roms.Count == 0)
+            {
+                return null;
+            }
+
+            string first = null;
+            foreach (var rom in game.Roms)
+            {
+                var path = ExpandFor(game, rom.Path);
+                if (string.IsNullOrEmpty(path) || !Path.IsPathRooted(path))
+                {
+                    continue;
+                }
+
+                if (first == null)
+                {
+                    first = path;
+                }
+
+                if (PathExists(path))
+                {
+                    return path;
+                }
+            }
+
+            return first;
         }
 
         /// <summary>Looks at every app, and every game no store add-on manages, and sets Playnite's installed state to match.</summary>
@@ -590,7 +627,9 @@ namespace PlayniteToolkit
                 {
                     if (!app && game.PluginId != Guid.Empty)
                     {
-                        continue; // Steam, GOG and the rest keep their own add-on's status
+                        // Steam, GOG and the rest keep their own add-on's status; only a missing install folder is noticed
+                        CheckStoreFolder(game, state, result, setInstalled);
+                        continue;
                     }
 
                     file = DerivedFile(game);
@@ -611,6 +650,11 @@ namespace PlayniteToolkit
                     }
 
                     continue;
+                }
+
+                if (!DriveThere(pair.Value))
+                {
+                    continue; // the drive isn't there (unplugged or offline), so nothing can be said about this one
                 }
 
                 if (entries == null && app)
@@ -663,6 +707,15 @@ namespace PlayniteToolkit
 
                     api.Database.Games.Update(changed);
                 });
+            }
+
+            try
+            {
+                OnUi(() => SyncInstalledCategory(null));
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't update the Installed Games category");
             }
 
             Util.Log("Installed check: " + result.Checked + " entries, " + result.Missing + " missing, " + result.Moved.Count + " moved");
@@ -790,8 +843,8 @@ namespace PlayniteToolkit
                 list.Children.Add(app.Tick);
             }
 
-            if (!Window("Apps That Moved",
-                "These installed files are gone, but the same file is in a new place. Ticked apps get their play actions, install folder and installed file pointed at the new place.",
+            if (!Window("Apps and Games That Moved",
+                "These installed files are gone, but the same file is in a new place. Ticked entries get their play actions, install folder and installed file pointed at the new place.",
                 list, "Fix Ticked", null, null, false, ticks))
             {
                 return;
@@ -830,7 +883,11 @@ namespace PlayniteToolkit
 
                 game.InstallDirectory = swap(game.InstallDirectory);
                 game.IsInstalled = true;
-                state.Files[game.Id] = app.NewFile;
+                if (IsApp(game) || game.PluginId == Guid.Empty)
+                {
+                    state.Files[game.Id] = app.NewFile; // a store game keeps its add-on's status, so it gets no chosen file
+                }
+
                 state.Gone.Remove(game.Id);
                 changed.Add(game);
                 Util.Log("Installed check: moved " + game.Name + " from " + oldRoot + " to " + newRoot);
@@ -840,7 +897,7 @@ namespace PlayniteToolkit
             if (changed.Count > 0)
             {
                 api.Database.Games.Update(changed);
-                Toast.Show(api, "Fixed " + changed.Count + (changed.Count == 1 ? " app." : " apps."));
+                Toast.Show(api, "Fixed " + changed.Count + (changed.Count == 1 ? " entry." : " entries."));
             }
         }
 

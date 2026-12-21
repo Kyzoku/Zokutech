@@ -93,12 +93,7 @@ namespace PlayniteToolkit
             var box = new CheckBox { IsChecked = on, VerticalAlignment = VerticalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand };
             try
             {
-                if (switchStyle == null)
-                {
-                    switchStyle = (Style)XamlReader.Parse(Tk.Fill(SwitchXaml));
-                }
-
-                box.Style = switchStyle;
+                box.Style = SwitchStyle();
             }
             catch (Exception)
             {
@@ -124,6 +119,17 @@ namespace PlayniteToolkit
             box.Checked += handler;
             box.Unchecked += handler;
             return box;
+        }
+
+        /// <summary>The switch look used on the Settings page, for any check box.</summary>
+        public static Style SwitchStyle()
+        {
+            if (switchStyle == null)
+            {
+                switchStyle = (Style)XamlReader.Parse(Tk.Fill(SwitchXaml));
+            }
+
+            return switchStyle;
         }
 
         private const string SwitchXaml =

@@ -45,34 +45,40 @@ namespace PlayniteToolkit
         private const string ExportXaml = @"
 <StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
             xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
-            Margin=""20"" MinWidth=""460"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtHeader"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,15""/>
+            Margin=""18"" MinWidth=""500"">
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtHeader"" FontSize=""17"" FontWeight=""SemiBold""/>
+    <TextBlock Foreground=""@MUTED@"" FontSize=""12"" Margin=""0,4,0,14"" Text=""Saves them to a file you can import in another Playnite.""/>
 
-    <StackPanel x:Name=""pnlLink"">
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Store-linked games (Steam, GOG, Epic...)"" FontWeight=""Bold"" Margin=""0,0,0,5""/>
-        <RadioButton x:Name=""rbStore"" GroupName=""link"" IsChecked=""True"" Margin=""0,3""
-                     Content=""Keep store link - stays under that store's library on the other PC""/>
-        <RadioButton x:Name=""rbManual"" GroupName=""link"" Margin=""0,3""
-                     Content=""Convert to manual game - becomes a plain Playnite game""/>
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap"" Opacity=""0.7"" Margin=""20,3,0,0"" MaxWidth=""440""
-                   Text=""Manual games launch with their own Play action. Store games that rely on the store to launch will need one added.""/>
-    </StackPanel>
+    <Border x:Name=""pnlLink"" Background=""@TILE@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"" CornerRadius=""10"" Padding=""14,12"" Margin=""0,0,0,14"">
+        <StackPanel>
+            <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Store-Linked Games"" FontWeight=""SemiBold"" Margin=""0,0,0,8""/>
+            <RadioButton x:Name=""rbStore"" GroupName=""link"" IsChecked=""True"" Margin=""0,3"" Content=""Keep Store Link""/>
+            <TextBlock Foreground=""@MUTED@"" FontSize=""12"" Margin=""24,0,0,8"" Text=""Stays under that store's library on the other PC.""/>
+            <RadioButton x:Name=""rbManual"" GroupName=""link"" Margin=""0,3"" Content=""Convert to Manual Game""/>
+            <TextBlock Foreground=""@MUTED@"" FontSize=""12"" Margin=""24,0,0,0"" TextWrapping=""Wrap"" MaxWidth=""440""
+                       Text=""Becomes a plain Playnite game. It needs its own Play action to launch.""/>
+        </StackPanel>
+    </Border>
 
-    <DockPanel Margin=""0,15,0,5"" LastChildFill=""False"">
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Also include your personal data"" FontWeight=""Bold"" VerticalAlignment=""Center""/>
-        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
-        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""/>
-    </DockPanel>
-    <CheckBox x:Name=""chkActivity""   Margin=""0,3"" Content=""Playtime, play count and last played""/>
-    <CheckBox x:Name=""chkCompletion"" Margin=""0,3"" Content=""Completion status""/>
-    <CheckBox x:Name=""chkFavHidden""  Margin=""0,3"" Content=""Favorite and hidden flags""/>
-    <CheckBox x:Name=""chkUserScore""  Margin=""0,3"" Content=""User score""/>
-    <CheckBox x:Name=""chkNotes""      Margin=""0,3"" Content=""Notes""/>
-    <CheckBox x:Name=""chkCategories"" Margin=""0,3"" Content=""Categories""/>
+    <Border Background=""@TILE@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"" CornerRadius=""10"" Padding=""14,12"">
+        <StackPanel>
+            <DockPanel Margin=""0,0,0,8"" LastChildFill=""False"">
+                <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Your Personal Data"" FontWeight=""SemiBold"" VerticalAlignment=""Center""/>
+                <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""10,3"" FontSize=""12"" Margin=""6,0,0,0""/>
+                <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""10,3"" FontSize=""12""/>
+            </DockPanel>
+            <CheckBox x:Name=""chkActivity""   Margin=""0,4"" Content=""Playtime, play count and last played""/>
+            <CheckBox x:Name=""chkCompletion"" Margin=""0,4"" Content=""Completion status""/>
+            <CheckBox x:Name=""chkFavHidden""  Margin=""0,4"" Content=""Favorite and hidden flags""/>
+            <CheckBox x:Name=""chkUserScore""  Margin=""0,4"" Content=""User score""/>
+            <CheckBox x:Name=""chkNotes""      Margin=""0,4"" Content=""Notes""/>
+            <CheckBox x:Name=""chkCategories"" Margin=""0,4"" Content=""Categories""/>
+        </StackPanel>
+    </Border>
 
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,20,0,0"">
-        <Button x:Name=""btnOk"" Content=""Export..."" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
+    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,18,0,0"">
+        <Button Content=""Cancel"" IsCancel=""True"" Padding=""16,6"" Margin=""0,0,8,0""/>
+        <Button x:Name=""btnOk"" Content=""Export..."" IsDefault=""True"" Padding=""16,6""/>
     </StackPanel>
 </StackPanel>";
 
@@ -88,7 +94,7 @@ namespace PlayniteToolkit
             var anyStore = games.Any(g => g.PluginId != Guid.Empty);
             var content = Util.ShowXamlDialog(api, Title, ExportXaml, c =>
             {
-                ((System.Windows.Controls.TextBlock)c.FindName("txtHeader")).Text = games.Count == 1 ? "Export 1 game" : "Export " + games.Count + " games";
+                ((System.Windows.Controls.TextBlock)c.FindName("txtHeader")).Text = games.Count == 1 ? "Export 1 Game" : "Export " + games.Count + " Games";
                 if (!anyStore)
                 {
                     ((FrameworkElement)c.FindName("pnlLink")).Visibility = Visibility.Collapsed;
@@ -98,7 +104,7 @@ namespace PlayniteToolkit
                     .Select(n => (System.Windows.Controls.CheckBox)c.FindName(n)).ToList();
                 ((System.Windows.Controls.Button)c.FindName("btnAll")).Click += delegate { boxes.ForEach(b => b.IsChecked = true); };
                 ((System.Windows.Controls.Button)c.FindName("btnNone")).Click += delegate { boxes.ForEach(b => b.IsChecked = false); };
-            });
+            }, true);
             if (content == null)
             {
                 return;
@@ -153,7 +159,7 @@ namespace PlayniteToolkit
 
                 if (noPlayAction.Count > 0)
                 {
-                    api.Dialogs.ShowMessage(msg, Title);
+                    Dlg.Ask(api, "Export Finished", msg, "OK");
                 }
                 else
                 {
@@ -163,7 +169,7 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 logger.Error(ex, "Playnite Toolkit export failed");
-                api.Dialogs.ShowErrorMessage("Export failed:\n" + ex.Message, Title);
+                Dlg.Ask(api, "Export Failed", ex.Message, "OK");
             }
             finally
             {
@@ -440,7 +446,7 @@ namespace PlayniteToolkit
 
             if (problems.Count > 0)
             {
-                api.Dialogs.ShowMessage(msg, Title);
+                Dlg.Ask(api, "Import Finished", msg, "OK");
             }
             else
             {
@@ -458,16 +464,16 @@ namespace PlayniteToolkit
             var existing = db.Games.Get(g.Id);
             if (existing != null)
             {
-                var answer = api.Dialogs.ShowMessage(
-                    "'" + existing.Name + "' is already in this library.\n\nYes = replace it with the imported version\nNo = skip it\nCancel = stop importing",
-                    Title, MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-                if (answer == MessageBoxResult.Cancel)
+                var answer = Dlg.Ask(api, "Replace This Game?",
+                    "'" + existing.Name + "' is already in this library.\n\nReplace it with the imported version, skip it, or stop importing?",
+                    "Stop Importing", "Skip", "Replace");
+                if (answer == 0 || answer < 0)
                 {
                     stop = true;
                     return null;
                 }
 
-                if (answer != MessageBoxResult.Yes)
+                if (answer != 2)
                 {
                     return null;
                 }

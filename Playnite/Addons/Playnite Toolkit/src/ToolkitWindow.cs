@@ -17,6 +17,7 @@ namespace PlayniteToolkit
         public string Help;
         public Action Run;
         public bool StayClosed; // the window closes after this one and doesn't come back
+        public Func<bool> StayClosedIf; // when set, it closes only if this says yes (the tool may have been cancelled)
 
         public ToolEntry(string page, string name, string help, Action run)
         {
@@ -70,20 +71,9 @@ namespace PlayniteToolkit
         public List<CardAction> Actions = new List<CardAction>();
     }
 
-    internal class ProgressItem
-    {
-        public string Title;
-        public string Text;
-        public double Fraction;
-    }
-
     internal class HomeData
     {
         public List<HomeCard> Cards = new List<HomeCard>();
-        public string ProgressTitle;
-        public List<ProgressItem> Progress = new List<ProgressItem>();
-        public CardAction Footer;
-        public string FooterNote;
     }
 
     /// <summary>
@@ -289,12 +279,13 @@ namespace PlayniteToolkit
             {
                 Util.Log("Tool: " + chosen.Name);
                 run(chosen.Run);
-                if (chosen.StayClosed)
+                if (chosen.StayClosed && (chosen.StayClosedIf == null || chosen.StayClosedIf()))
                 {
                     window.Close();
                     return;
                 }
 
+                window.Activate(); // a file dialog or pop-up that just closed can leave this window behind Playnite
                 draw(); // the numbers may have changed
             };
 
@@ -474,14 +465,6 @@ namespace PlayniteToolkit
             }
 
             panel.Children.Add(cards);
-
-            // Image progress lives on the Images page now, so the dashboard only keeps the backup note.
-            if (!string.IsNullOrEmpty(home.FooterNote))
-            {
-                var note = Ui.Muted(home.FooterNote);
-                note.Margin = new Thickness(2, 4, 0, 0);
-                panel.Children.Add(note);
-            }
         }
 
         private static FrameworkElement Row(ToolEntry entry, string help, Action<ToolEntry> pick)

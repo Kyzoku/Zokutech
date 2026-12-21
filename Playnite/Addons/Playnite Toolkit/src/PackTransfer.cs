@@ -138,61 +138,74 @@ namespace PlayniteToolkit
 
         private const string PackXaml = @"<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
             xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
-            Margin=""20"" Width=""560"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Pack Theme &amp; Settings"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,15""/>
+            Margin=""18"" Width=""600"">
+    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Pack Theme &amp; Settings"" FontSize=""17"" FontWeight=""SemiBold""/>
+    <TextBlock Foreground=""@MUTED@"" FontSize=""12"" Margin=""0,4,0,14"" Text=""Saves what you tick to one file for another Playnite.""/>
 
-    <Grid Margin=""0,0,0,6"">
-        <Grid.ColumnDefinitions><ColumnDefinition Width=""190""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
-        <CheckBox x:Name=""chkDesktopTheme"" Content=""Desktop Theme"" IsChecked=""True"" VerticalAlignment=""Center""/>
-        <ComboBox x:Name=""cmbDesktopTheme"" Grid.Column=""1"" Width=""320"" HorizontalAlignment=""Right"" IsEnabled=""{Binding IsChecked, ElementName=chkDesktopTheme}""/>
-    </Grid>
-    <Grid Margin=""0,0,0,6"">
-        <Grid.ColumnDefinitions><ColumnDefinition Width=""190""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
-        <CheckBox x:Name=""chkFullscreenTheme"" Content=""Fullscreen Theme"" VerticalAlignment=""Center""/>
-        <ComboBox x:Name=""cmbFullscreenTheme"" Grid.Column=""1"" Width=""320"" HorizontalAlignment=""Right"" IsEnabled=""{Binding IsChecked, ElementName=chkFullscreenTheme}""/>
-    </Grid>
-
-    <CheckBox x:Name=""chkSettings"" IsChecked=""True"" Margin=""0,6,0,0""
-              Content=""Settings (Desktop + Fullscreen)""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" Margin=""22,2,0,0"" TextWrapping=""Wrap""
-               Text=""Layout, views, columns, filters and the selected theme. Not your games.""/>
-
-    <DockPanel Margin=""0,12,0,4"" LastChildFill=""False"">
-        <CheckBox x:Name=""chkExtensions"" Content=""Extensions"" VerticalAlignment=""Center""/>
-        <TextBlock x:Name=""txtExtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center"" Margin=""12,0,0,0""/>
-        <Button x:Name=""btnExtNone"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""
-                IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}""/>
-        <Button x:Name=""btnExtAll"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Select All"" Padding=""8,2""
-                IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}""/>
-    </DockPanel>
-    <Border BorderThickness=""1"" BorderBrush=""{DynamicResource NormalBorderBrush}"" Margin=""22,0,0,0"" Padding=""6""
-            IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}"">
-        <ScrollViewer MaxHeight=""150"" VerticalScrollBarVisibility=""Auto"">
-            <StackPanel x:Name=""pnlExtensions""/>
-        </ScrollViewer>
+    <Border Background=""@TILE@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"" CornerRadius=""10"" Padding=""14,12"" Margin=""0,0,0,14"">
+        <StackPanel>
+            <Grid Margin=""0,0,0,8"">
+                <Grid.ColumnDefinitions><ColumnDefinition Width=""190""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
+                <CheckBox x:Name=""chkDesktopTheme"" Content=""Desktop Theme"" IsChecked=""True"" VerticalAlignment=""Center""/>
+                <ComboBox x:Name=""cmbDesktopTheme"" Grid.Column=""1"" Width=""320"" HorizontalAlignment=""Right"" IsEnabled=""{Binding IsChecked, ElementName=chkDesktopTheme}""/>
+            </Grid>
+            <Grid Margin=""0,0,0,8"">
+                <Grid.ColumnDefinitions><ColumnDefinition Width=""190""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
+                <CheckBox x:Name=""chkFullscreenTheme"" Content=""Fullscreen Theme"" VerticalAlignment=""Center""/>
+                <ComboBox x:Name=""cmbFullscreenTheme"" Grid.Column=""1"" Width=""320"" HorizontalAlignment=""Right"" IsEnabled=""{Binding IsChecked, ElementName=chkFullscreenTheme}""/>
+            </Grid>
+            <CheckBox x:Name=""chkSettings"" IsChecked=""True"" Content=""Settings (Desktop + Fullscreen)""/>
+            <TextBlock Foreground=""@MUTED@"" FontSize=""12"" Margin=""24,3,0,0"" TextWrapping=""Wrap""
+                       Text=""Layout, views, columns, filters and the selected theme. Not your games.""/>
+        </StackPanel>
     </Border>
 
-    <DockPanel Margin=""0,12,0,4"" LastChildFill=""False"">
-        <CheckBox x:Name=""chkData"" Content=""Extension Data (Saved Settings)"" VerticalAlignment=""Center""/>
-        <TextBlock x:Name=""txtDataCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center"" Margin=""12,0,0,0""/>
-        <Button x:Name=""btnDataNone"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""
-                IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
-        <Button x:Name=""btnDataAll"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Select All"" Padding=""8,2""
-                ToolTip=""Selects everything except the orange items (sign-ins and keys)""
-                IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
-    </DockPanel>
-    <TextBlock Margin=""22,0,0,4"" TextWrapping=""Wrap"" Foreground=""#FFB74D""
-               Text=""Warning: extension data can include account sign-ins, cookies and API keys. Items in orange hold YOUR store logins or API keys (e.g. Screenshot Gallery's IGDB/RAWG keys), so anyone with this pack could use them. Leave those unchecked unless the pack stays in the family.""/>
-    <Border BorderThickness=""1"" BorderBrush=""{DynamicResource NormalBorderBrush}"" Margin=""22,0,0,0"" Padding=""6""
-            IsEnabled=""{Binding IsChecked, ElementName=chkData}"">
-        <ScrollViewer MaxHeight=""150"" VerticalScrollBarVisibility=""Auto"">
-            <StackPanel x:Name=""pnlData""/>
-        </ScrollViewer>
+    <Border Background=""@TILE@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"" CornerRadius=""10"" Padding=""14,12"" Margin=""0,0,0,14"">
+        <StackPanel>
+            <DockPanel Margin=""0,0,0,8"" LastChildFill=""False"">
+                <CheckBox x:Name=""chkExtensions"" Content=""Add-Ons"" VerticalAlignment=""Center""/>
+                <TextBlock x:Name=""txtExtCount"" Foreground=""@MUTED@"" FontSize=""12"" VerticalAlignment=""Center"" Margin=""12,0,0,0""/>
+                <Button x:Name=""btnExtNone"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Deselect All"" Padding=""10,3"" FontSize=""12"" Margin=""6,0,0,0""
+                        IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}""/>
+                <Button x:Name=""btnExtAll"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Select All"" Padding=""10,3"" FontSize=""12""
+                        IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}""/>
+            </DockPanel>
+            <Border Background=""@TILE@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"" CornerRadius=""8"" Padding=""10,6""
+                    IsEnabled=""{Binding IsChecked, ElementName=chkExtensions}"">
+                <ScrollViewer MaxHeight=""150"" VerticalScrollBarVisibility=""Auto"">
+                    <StackPanel x:Name=""pnlExtensions""/>
+                </ScrollViewer>
+            </Border>
+        </StackPanel>
     </Border>
 
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,20,0,0"">
-        <Button x:Name=""btnOk"" Content=""Pack..."" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
+    <Border Background=""@TILE@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"" CornerRadius=""10"" Padding=""14,12"">
+        <StackPanel>
+            <DockPanel Margin=""0,0,0,8"" LastChildFill=""False"">
+                <CheckBox x:Name=""chkData"" Content=""Add-On Data (Saved Settings)"" VerticalAlignment=""Center""/>
+                <TextBlock x:Name=""txtDataCount"" Foreground=""@MUTED@"" FontSize=""12"" VerticalAlignment=""Center"" Margin=""12,0,0,0""/>
+                <Button x:Name=""btnDataNone"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Deselect All"" Padding=""10,3"" FontSize=""12"" Margin=""6,0,0,0""
+                        IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
+                <Button x:Name=""btnDataAll"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Select All"" Padding=""10,3"" FontSize=""12""
+                        ToolTip=""Selects everything except the orange items (sign-ins and keys)""
+                        IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
+            </DockPanel>
+            <Border Background=""#1FFFB74D"" BorderBrush=""#8CFFB74D"" BorderThickness=""1"" CornerRadius=""10"" Padding=""12,8"" Margin=""0,0,0,8"">
+                <TextBlock TextWrapping=""Wrap"" Foreground=""#FFCF8A"" FontSize=""12""
+                           Text=""Add-on data can hold sign-ins and API keys. Orange items hold yours. Leave them unticked unless the pack stays in the family.""/>
+            </Border>
+            <Border Background=""@TILE@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"" CornerRadius=""8"" Padding=""10,6""
+                    IsEnabled=""{Binding IsChecked, ElementName=chkData}"">
+                <ScrollViewer MaxHeight=""150"" VerticalScrollBarVisibility=""Auto"">
+                    <StackPanel x:Name=""pnlData""/>
+                </ScrollViewer>
+            </Border>
+        </StackPanel>
+    </Border>
+
+    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,18,0,0"">
+        <Button Content=""Cancel"" IsCancel=""True"" Padding=""16,6"" Margin=""0,0,8,0""/>
+        <Button x:Name=""btnOk"" Content=""Pack..."" IsDefault=""True"" Padding=""16,6""/>
     </StackPanel>
 </StackPanel>";
 
@@ -898,9 +911,31 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                 ListTools.Track(pnlData.Children.OfType<CheckBox>().ToList(), (TextBlock)c.FindName("txtDataCount"), null, null);
                 ((Button)c.FindName("btnExtAll")).Click += delegate { SetAll(pnlExt, true, false); };
                 ((Button)c.FindName("btnExtNone")).Click += delegate { SetAll(pnlExt, false, false); };
-                ((Button)c.FindName("btnDataAll")).Click += delegate { SetAll(pnlData, true, true); };
+                ((Button)c.FindName("btnDataAll")).Click += delegate
+                {
+                    // sign-ins and keys are only ticked after the warning has been read
+                    var risky = pnlData.Children.OfType<CheckBox>().Select(b => b.Tag as Item).Where(i => i != null && i.IsSensitive).ToList();
+                    if (risky.Count == 0)
+                    {
+                        SetAll(pnlData, true, false);
+                        return;
+                    }
+
+                    var pick = Dlg.Ask(api, "Tick Sign-Ins and Keys Too?",
+                        "These hold your sign-ins or keys:\n\n - " + string.Join("\n - ", risky.Select(i => i.Name + " (" + i.Reason + ")")) +
+                        "\n\nAnyone with the pack file could use them.",
+                        "Cancel", "Leave Them Unticked", "Tick Them");
+                    if (pick == 1)
+                    {
+                        SetAll(pnlData, true, true);
+                    }
+                    else if (pick == 2)
+                    {
+                        SetAll(pnlData, true, false);
+                    }
+                };
                 ((Button)c.FindName("btnDataNone")).Click += delegate { SetAll(pnlData, false, false); };
-            });
+            }, true);
             if (content == null)
             {
                 return;
@@ -929,19 +964,18 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
             var perGame = data.Where(d => d.TracksGames).ToList();
             if (perGame.Count > 0)
             {
-                var answer = api.Dialogs.ShowMessage(
+                var answer = Dlg.Ask(api, "Include Add-On Data About Games?",
                     "These add-ons keep data about specific games in this library:\n\n - " +
                     string.Join("\n - ", perGame.Select(d => d.Name)) +
-                    "\n\nIf the other Playnite doesn't have all the same games, they may complain about missing games " +
-                    "(for example \"Game not found\" messages at startup), or show lists and notes for games it doesn't have.\n\n" +
-                    "Include their data anyway?\n\nYes = include   No = leave these out and pack the rest",
-                    Title, MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
-                if (answer == MessageBoxResult.Cancel)
+                    "\n\nIf the other Playnite doesn't have all the same games, it may show \"Game not found\" messages at startup, " +
+                    "or lists and notes for games it doesn't have.",
+                    "Cancel", "Leave These Out", "Include Them");
+                if (answer <= 0)
                 {
                     return;
                 }
 
-                if (answer == MessageBoxResult.No)
+                if (answer == 1)
                 {
                     data = data.Where(d => !d.TracksGames).ToList();
                 }
@@ -950,14 +984,24 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
             var secrets = data.Where(d => d.IsSensitive).ToList();
             if (secrets.Count > 0)
             {
-                var answer = api.Dialogs.ShowMessage(
-                    "You're including extension data that holds your sign-ins or keys:\n\n - " +
+                var answer = Dlg.Ask(api, "Include Sign-Ins and Keys?",
+                    "You're including add-on data that holds your sign-ins or keys:\n\n - " +
                     string.Join("\n - ", secrets.Select(d => d.Name + " (" + d.Reason + ")")) +
-                    "\n\nAnyone with this pack file could use them. Include them anyway?",
-                    Title, MessageBoxButton.YesNo, MessageBoxImage.Warning);
-                if (answer != MessageBoxResult.Yes)
+                    "\n\nAnyone with this pack file could use them.",
+                    "Cancel", "Leave These Out", "Include Them");
+                if (answer <= 0)
                 {
                     return;
+                }
+
+                if (answer == 1)
+                {
+                    data = data.Where(d => !d.IsSensitive).ToList();
+                    if (themes.Count == 0 && !settings && extensions.Count == 0 && data.Count == 0)
+                    {
+                        Toast.Show(api, "Nothing was left to pack.");
+                        return;
+                    }
                 }
             }
 
@@ -1051,7 +1095,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
 
                 if (skippedFiles > 0)
                 {
-                    api.Dialogs.ShowMessage(msg, Title);
+                    Dlg.Ask(api, "Pack Finished", msg, "OK");
                 }
                 else
                 {
@@ -1061,7 +1105,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
             catch (Exception ex)
             {
                 logger.Error(ex, "Playnite Toolkit pack failed");
-                api.Dialogs.ShowErrorMessage("Pack failed:\n" + ex.Message, Title);
+                Dlg.Ask(api, "Pack Failed", ex.Message, "OK");
             }
             finally
             {
@@ -1100,8 +1144,12 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
 
         // ------------------------------------------------------------ unpack
 
+        /// <summary>True once the last Unpack went through and Playnite is waiting to be closed.</summary>
+        public bool UnpackStarted;
+
         public void Unpack()
         {
+            UnpackStarted = false;
             var file = api.Dialogs.SelectFile("Playnite theme & settings pack|*.pnpack");
             if (string.IsNullOrEmpty(file))
             {
@@ -1184,12 +1232,12 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                     throw new InvalidDataException("The pack is empty.");
                 }
 
-                var answer = api.Dialogs.ShowMessage(
+                var answer = Dlg.Ask(api, "Unpack This Pack?",
                     "This pack contains:\n\n - " + string.Join("\n - ", lines) +
                     "\n\nMatching items on this PC will be replaced. The current ones are backed up to:\n" + backup +
-                    "\n\nThe changes are applied after Playnite closes, then Playnite reopens on its own. Continue?",
-                    Title, MessageBoxButton.YesNo, MessageBoxImage.Question);
-                if (answer != MessageBoxResult.Yes)
+                    "\n\nThe changes are applied after Playnite closes, then Playnite reopens on its own.",
+                    "Cancel", "Unpack");
+                if (answer != 1)
                 {
                     return;
                 }
@@ -1204,15 +1252,16 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                            "\" -WaitPid " + proc.Id + " -Restart \"" + exe + "\"";
                 Process.Start(new ProcessStartInfo("powershell.exe", args) { WindowStyle = ProcessWindowStyle.Hidden, UseShellExecute = true });
                 keep = true;
+                UnpackStarted = true;
 
-                api.Dialogs.ShowMessage(
-                    "Ready. Now fully exit Playnite (main menu > Exit, or right-click the tray icon > Exit).\n\nThe theme and settings are applied as soon as it closes, and Playnite starts again by itself.",
-                    Title);
+                Dlg.Ask(api, "Ready to Apply",
+                    "Now fully exit Playnite (main menu > Exit, or right-click the tray icon > Exit).\n\nThe theme and settings are applied as soon as it closes, and Playnite starts again by itself.",
+                    "OK");
             }
             catch (Exception ex)
             {
                 logger.Error(ex, "Playnite Toolkit unpack failed");
-                api.Dialogs.ShowErrorMessage("Unpack failed:\n" + ex.Message, Title);
+                Dlg.Ask(api, "Unpack Failed", ex.Message, "OK");
             }
             finally
             {

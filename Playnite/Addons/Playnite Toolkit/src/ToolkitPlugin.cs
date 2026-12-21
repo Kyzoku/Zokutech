@@ -85,6 +85,11 @@ namespace PlayniteToolkit
             ages = new AppAges(api, GetPluginUserDataPath());
             updates = new AppUpdates(api, GetPluginUserDataPath(), ages);
             ages.Changed = updates.SyncHeaders;
+            updates.OpenGames = () => Run(() =>
+            {
+                ToolkitWindow.lastPage = PageGames;
+                OpenToolkit();
+            });
             updates.OpenApps = () => Run(() =>
             {
                 ToolkitWindow.lastPage = PageApps;
@@ -155,6 +160,7 @@ namespace PlayniteToolkit
             try
             {
                 updates.WatchInstalled();
+                updates.WatchInstalledCategory();
                 CheckInstalledIfOn();
             }
             catch (Exception ex)
@@ -369,6 +375,7 @@ namespace PlayniteToolkit
 
         private const string PageImages = "Images";
         private const string PageSearch = "Search";
+        private const string PageGames = "Games";
         private const string PageApps = "Apps";
         private const string PageMetadata = "Metadata";
         private const string PageTransfer = "Transfer";
@@ -402,6 +409,14 @@ namespace PlayniteToolkit
                 new ToolEntry(PageOwned, "Update Owned Games List Now", "Uploads your owned games list to GitHub for the SteamGifts script.", owned.UpdateNow),
                 new ToolEntry(PageOwned, "Games with No Steam Match...", "Lists owned games that couldn't be matched to a Steam entry.", owned.ShowUnmatched),
                 new ToolEntry(PageOwned, "Owned Games Upload...", "The GitHub token and which stores go on the owned games list.", owned.Setup),
+                new ToolEntry(PageGames, "Check Installed Games", "Marks games not installed when their install folder or installed file is gone. Never marks one installed by itself.", updates.CheckInstalledNow),
+                new ToolEntry(PageGames, "Games Needing Attention...", "Opens the Games page on the games with a missing folder, nothing to check, or a wrong installed mark.", () =>
+                {
+                    AppUpdates.GamesStartFilter = 1;
+                    updates.OpenGames();
+                }),
+                new ToolEntry(PageGames, "Find Moved Games...", "Looks for games whose folder is gone and finds where they went. You choose which to fix.", updates.FindMovedGames),
+                new ToolEntry(PageGames, "Calculate Install Sizes...", "Fills the Size column for installed games, from Playnite's own number or by adding up the install folder.", updates.CalculateAllSizes),
                 new ToolEntry(PageApps, "Check for App Updates", "Asks Winget and GitHub for newer versions, then you choose what to apply. Also runs by itself once a day.", updates.CheckNow),
                 new ToolEntry(PageApps, "Review Found Updates...", "Opens the updates still waiting from the last check.", updates.ReviewPending),
                 new ToolEntry(PageApps, "Download Installers...", "Downloads installers for applied or out-of-date Winget apps, keeping one old copy.", updates.DownloadQueued),
@@ -419,7 +434,9 @@ namespace PlayniteToolkit
             };
 
             // Unpack ends with "now exit Playnite", so the window mustn't come back over it
-            tools.First(t => t.Name == "Unpack Theme & Settings...").StayClosed = true;
+            var unpackTool = tools.First(t => t.Name == "Unpack Theme & Settings...");
+            unpackTool.StayClosed = true;
+            unpackTool.StayClosedIf = () => pack.UnpackStarted; // a cancelled Unpack leaves the window open
 
             var pages = new[]
             {
@@ -428,6 +445,7 @@ namespace PlayniteToolkit
                 PageDef.Page(PageImages, "\uE91B"),
                 PageDef.Page(PageSearch, "\uE721"),
                 PageDef.Head("ENTRIES"),
+                PageDef.Page(PageGames, "\uE7FC"),
                 PageDef.Page(PageApps, "\uE71D"),
                 PageDef.Head("METADATA"),
                 PageDef.Page(PageMetadata, "\uE70F"),
@@ -442,6 +460,8 @@ namespace PlayniteToolkit
             ToolkitWindow.Show(PlayniteApi, pages, tools, () => HomePage(tools), Run,
                 new Dictionary<string, Func<Action<ToolEntry>, System.Windows.UIElement>>
                 {
+                    { PageGames, updates.GamesView },
+                    { PageTransfer, p => TransferPage.View(p, tools.First(t => t.Name == "Import Game(s)..."), tools.First(t => t.Name == "Pack Theme & Settings..."), tools.First(t => t.Name == "Unpack Theme & Settings...")) },
                     { PageApps, updates.AppsView },
                     { PageImages, p => artQueue.ArtView(p, tools.First(t => t.Name == "Image Queue..."),
                         new[] { tools.First(t => t.Name == "Image Sources..."), tools.First(t => t.Name == "LaunchBox Database...") }) },

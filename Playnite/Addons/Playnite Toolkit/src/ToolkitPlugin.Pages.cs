@@ -94,6 +94,28 @@ namespace PlayniteToolkit
 
             try
             {
+                var attention = updates.AttentionCount();
+                home.Cards.Add(new HomeCard
+                {
+                    Value = attention.ToString("N0"),
+                    Color = Ui.Warn,
+                    Dim = attention == 0,
+                    Title = "Games Needing Attention",
+                    Help = "Installed games with a missing folder, nothing to check, or marked wrong",
+                    Actions = new List<CardAction>
+                    {
+                        Act("Open Games", tool("Games Needing Attention..."), attention > 0),
+                        Act("Check Installed", tool("Check Installed Games"), true)
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't count the games needing attention for the Home page");
+            }
+
+            try
+            {
                 var counts = artQueue.Counts();
                 var left = Math.Max(0, 3 * counts[3] - counts[0] - counts[1] - counts[2]);
                 home.Cards.Add(new HomeCard
@@ -129,12 +151,12 @@ namespace PlayniteToolkit
                 logger.Warn(ex, "Playnite Toolkit: couldn't size the backups for the Home page");
             }
 
-            // Order: apps first (the daily checks), then the library and metadata, then sync and storage.
+            // Order: apps first (the daily checks), then the game library (install problems, images, Claude edits), then housekeeping.
             string[] order =
             {
                 "App Updates Found", "Installers to Download", "Manual Checks Due",
-                "Images Left", "Games Not Finished", "Guides to Recheck",
-                "Owned Games Upload", "Old Backups"
+                "Games Needing Attention", "Images Left", "Games Not Finished",
+                "Guides to Recheck", "Owned Games Upload", "Old Backups"
             };
             home.Cards.Sort((a, b) => Array.IndexOf(order, a.Title).CompareTo(Array.IndexOf(order, b.Title)));
 
