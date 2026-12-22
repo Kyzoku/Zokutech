@@ -141,9 +141,9 @@ namespace PlayniteToolkit
                     Value = bytes > 0 ? Util.FormatSize(bytes) : "0 MB",
                     Color = Ui.Warn,
                     Dim = bytes < 50L * 1024 * 1024,
-                    Title = "Old Backups",
-                    Help = "Old copies the Toolkit kept of replaced pictures, edits and packs",
-                    Actions = new List<CardAction> { Act("Clean Up", tool("Clean Up Toolkit Backups..."), bytes > 0) }
+                    Title = "Can Be Cleared",
+                    Help = "Backups older than you keep them",
+                    Actions = new List<CardAction> { Act("Clean Up", tool("Clean Up Toolkit Backups..."), bytes > 0), Act("Open", tool("Open Cleanup Page"), true) }
                 });
             }
             catch (Exception ex)
@@ -156,7 +156,7 @@ namespace PlayniteToolkit
             {
                 "App Updates Found", "Installers to Download", "Manual Checks Due",
                 "Games Needing Attention", "Images Left", "Games Not Finished",
-                "Guides to Recheck", "Owned Games Upload", "Old Backups"
+                "Guides to Recheck", "Owned Games Upload", "Can Be Cleared"
             };
             home.Cards.Sort((a, b) => Array.IndexOf(order, a.Title).CompareTo(Array.IndexOf(order, b.Title)));
 
@@ -201,7 +201,20 @@ namespace PlayniteToolkit
                 card.Help = status.LastOk.HasValue
                     ? "Games on the list. Uploaded " + Ui.Ago(status.LastOk) + (AutoTasks.IsOn(AutoTasks.Owned) ? "." : ". Automatic upload is off.")
                     : "Not uploaded yet.";
+                if (status.ChangedAt.HasValue)
+                {
+                    card.Help += " +" + (status.Added == null ? 0 : status.Added.Count) + " added, -" + (status.Removed == null ? 0 : status.Removed.Count) + " removed.";
+                }
+
+                var warning = OwnedGamesSync.ExpiryWarning(status);
+                if (warning != null)
+                {
+                    card.Help += " " + warning;
+                    card.Color = Ui.Warn;
+                }
+
                 card.Actions.Add(Act("Update Now", tool("Update Owned Games List Now"), true));
+                card.Actions.Add(Act("Open", tool("Open Owned Games Page"), true));
             }
 
             return card;
@@ -281,17 +294,28 @@ namespace PlayniteToolkit
                     on => { launchBox.SetAuto(on); return on; }),
                 TaskRow("Owned Games Upload", "Uploads your owned games list to GitHub when it changes.",
                     ownedLast, ownedColor, AutoTasks.IsOn(AutoTasks.Owned),
-                    on => { AutoTasks.SetOn(AutoTasks.Owned, on); return on; })
+                    on => { AutoTasks.SetOn(AutoTasks.Owned, on); return on; }),
+                TaskRow("Backup Expiry", "Once a day, removes backups older than Keep For on the Cleanup page. Asks the first time.",
+                    Ui.Ago(AutoTasks.LastRan(AutoTasks.Expiry)), null, AutoTasks.IsOn(AutoTasks.Expiry),
+                    on => { AutoTasks.SetOn(AutoTasks.Expiry, on); return on; })
             };
             panel.Children.Add(Ui.Section("Automatic Tasks", tasks));
 
             // ---- keys and sources
             var keys = new List<UIElement>
             {
-                KeyRow("SteamGridDB", "API key for pictures", sources.IsReady(ImageSite.SteamGridDb), pick, tool("Image Sources...")),
-                KeyRow("IGDB (Twitch)", "Client ID and secret", sources.IsReady(ImageSite.Igdb), pick, tool("Image Sources...")),
-                KeyRow("RAWG", "API key for backgrounds and screenshots", sources.IsReady(ImageSite.Rawg), pick, tool("Image Sources...")),
-                KeyRow("GitHub Token", "For the owned games upload", ownedStatus.SetUp, pick, tool("Owned Games Upload...")),
+                KeyRow("SteamGridDB", "API key for pictures", sources.IsReady(ImageSite.SteamGridDb), pick, tool("Image Sources..."),
+                    () => sources.Test(ImageSite.SteamGridDb)),
+                KeyRow("IGDB (Twitch)", "Client ID and secret", sources.IsReady(ImageSite.Igdb), pick, tool("Image Sources..."),
+                    () => sources.Test(ImageSite.Igdb)),
+                KeyRow("RAWG", "API key for backgrounds and screenshots", sources.IsReady(ImageSite.Rawg), pick, tool("Image Sources..."),
+                    () => sources.Test(ImageSite.Rawg)),
+                KeyRow("GitHub Token", OwnedGamesSync.ExpiryWarning(ownedStatus) ?? "For the owned games upload", ownedStatus.SetUp, pick, tool("Owned Games Upload..."),
+                    () => System.Threading.Tasks.Task.Run(() =>
+                    {
+                        var answer = owned.TestSaved();
+                        return answer.Item1 ? "Works" : answer.Item2;
+                    })),
                 Ui.SettingRow("LaunchBox Database", "Download it now, or choose monthly updates.", new UIElement[]
                 {
                     Ui.Button("Open", () => pick(tool("LaunchBox Database...")))
@@ -338,11 +362,28 @@ namespace PlayniteToolkit
             };
         }
 
-        private static UIElement KeyRow(string title, string note, bool isSet, Action<ToolEntry> pick, ToolEntry tool)
+        private static UIElement KeyRow(string title, string note, bool isSet, Action<ToolEntry> pick, ToolEntry tool,
+            Func<System.Threading.Tasks.Task<string>> test)
         {
+            var status = Ui.Status(isSet ? "Set" : "Not Set", isSet ? Ui.Good : Ui.Warn);
+            status.TextWrapping = TextWrapping.Wrap;
+            status.MaxWidth = 260;
+            Button button = null;
+            button = Ui.Button("Test", null);
+            button.IsEnabled = isSet;
+            button.Click += async delegate
+            {
+                button.IsEnabled = false;
+                status.Text = "Testing...";
+                var answer = await test();
+                status.Text = answer;
+                status.Foreground = new SolidColorBrush(answer == "Works" ? Ui.Good : Ui.Bad);
+                button.IsEnabled = true;
+            };
             return Ui.SettingRow(title, note, new UIElement[]
             {
-                Ui.Status(isSet ? "Set" : "Not Set", isSet ? Ui.Good : Ui.Warn),
+                status,
+                button,
                 Ui.Button(isSet ? "Change" : "Add Key", () => pick(tool))
             });
         }

@@ -80,7 +80,7 @@ namespace PlayniteToolkit
             sources = new ImageSources(api, GetPluginUserDataPath());
             launchBox = new LaunchBoxUpdate(api, GetPluginUserDataPath());
             borders = new MediaBorders(api, GetPluginUserDataPath(), sources);
-            check = new ConsistencyCheck(api, claude);
+            check = new ConsistencyCheck(api, claude, GetPluginUserDataPath());
             guides = new SteamGuides(api, GetPluginUserDataPath());
             claude.KeepsGuides = guides.IsKept;
             ages = new AppAges(api, GetPluginUserDataPath());
@@ -166,7 +166,8 @@ namespace PlayniteToolkit
             CheckGuidesIfDue();
             UpdateAppAges();
             CheckAppUpdatesIfDue();
-            dailyTimer = new System.Threading.Timer(state => CheckAppUpdatesIfDue(), null, TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30));
+            CheckExpiry();
+            dailyTimer = new System.Threading.Timer(state => { CheckAppUpdatesIfDue(); CheckExpiry(); }, null, TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30));
             try
             {
                 updates.WatchInstalled();
@@ -241,6 +242,18 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 logger.Error(ex, "Playnite Toolkit: couldn't start the app update check");
+            }
+        }
+
+        private void CheckExpiry()
+        {
+            try
+            {
+                cleanup.RunIfDue();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Playnite Toolkit: couldn't start the backup expiry");
             }
         }
 
@@ -410,7 +423,9 @@ namespace PlayniteToolkit
                 new ToolEntry(PageTransfer, "Pack Theme & Settings...", "Saves your theme, layout and settings, plus any add-ons and add-on data you tick, to one file for another Playnite.", pack.Pack),
                 new ToolEntry(PageTransfer, "Unpack Theme & Settings...", "Installs a packed file here. Matching items are replaced; the current ones are backed up first.", pack.Unpack),
                 new ToolEntry(PageCleanup, "Clean Up Leftover Extension Data...", "Finds data folders that no installed add-on uses. The ones you tick go to the Recycle Bin.", pack.CleanUpExtensionData),
-                new ToolEntry(PageCleanup, "Clean Up Toolkit Backups...", "Removes old copies the Toolkit kept of replaced pictures, Claude edits and packs, plus leftover downloads. You see the sizes first.", cleanup.Run),
+                new ToolEntry(PageCleanup, "Clean Up Toolkit Backups...", "Removes backups older than you keep them. You see the sizes first, and they go to the Recycle Bin.", cleanup.CleanNow),
+                new ToolEntry(PageCleanup, "Open Cleanup Page", "Every backup the Toolkit keeps, with its size and how long it is kept.", () => ShowPage(PageCleanup)),
+                new ToolEntry(PageOwned, "Open Owned Games Page", "Upload status, the last change and games with no Steam match.", () => ShowPage(PageOwned)),
                 new ToolEntry(PageCleanup, "Restore Extension Data...", "Puts folders back from a backup made by the cleanup.", pack.RestoreExtensionData),
                 new ToolEntry(PageImages, "Image Queue...", "Games whose header, cover or background isn't marked done yet, with a report of how far along you are. Set, build or approve images in one window.", artQueue.Show),
                 new ToolEntry(PageMetadata, "Export Unfinished Games...", "Saves the next games that aren't finished to a file for Claude to work on. Changes nothing.", claude.ExportUnfinished).In(edits),
@@ -482,11 +497,19 @@ namespace PlayniteToolkit
                     { PageMetadata, p => MetadataPage.View(p, tools, claude, guides) },
                     { PageTransfer, p => TransferPage.View(p, tools.First(t => t.Name == "Import Game(s)..."), tools.First(t => t.Name == "Pack Theme & Settings..."), tools.First(t => t.Name == "Unpack Theme & Settings...")) },
                     { PageApps, updates.AppsView },
+                    { PageCleanup, p => cleanup.View(p, tools.First(t => t.Name == "Clean Up Toolkit Backups..."), tools.First(t => t.Name == "Clean Up Leftover Extension Data..."), tools.First(t => t.Name == "Restore Extension Data...")) },
+                    { PageOwned, p => owned.View(p, tools.First(t => t.Name == "Update Owned Games List Now"), tools.First(t => t.Name == "Owned Games Upload...")) },
                     { PageImages, p => artQueue.ArtView(p, tools.First(t => t.Name == "Image Queue..."),
                         new[] { tools.First(t => t.Name == "Image Sources..."), tools.First(t => t.Name == "LaunchBox Database...") }) },
                     { PageSearch, p => search.Page() },
                     { PageSettings, p => SettingsView(p, tools) }
                 });
+        }
+
+        private void ShowPage(string page)
+        {
+            ToolkitWindow.lastPage = page;
+            OpenToolkit(); // while the window is open this only switches the page
         }
 
         private void Run(Action action)

@@ -707,7 +707,7 @@ namespace PlayniteToolkit
 
         // ================================================================ export
 
-        public void ExportSelected(List<Game> games)
+        public void ExportSelected(List<Game> games, Dictionary<Guid, string> reasons = null)
         {
             if (games == null || games.Count == 0)
             {
@@ -738,7 +738,7 @@ namespace PlayniteToolkit
                 }
             }
 
-            Export(games);
+            Export(games, reasons);
         }
 
         private bool IsEdited(Game g)
@@ -848,7 +848,7 @@ namespace PlayniteToolkit
             return sorted.Take(take).Select(x => x.Game).ToList();
         }
 
-        private void Export(List<Game> games)
+        private void Export(List<Game> games, Dictionary<Guid, string> reasons = null)
         {
             var folder = ExportFolder(false);
             if (folder == null)
@@ -918,6 +918,12 @@ namespace PlayniteToolkit
             {
                 var o = GameJson(g);
                 o["Links"] = WithoutAutoLinks((JArray)o["Links"], dropped);
+                string why;
+                if (reasons != null && reasons.TryGetValue(g.Id, out why))
+                {
+                    o["WhyExported"] = why;
+                }
+
                 arr.Add(o);
             }
 

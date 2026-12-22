@@ -481,57 +481,26 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                 return;
             }
 
-            var xaml = @"
-<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
-            Margin=""20"" Width=""560"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Clean Up Leftover Extension Data"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,10""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap"" Opacity=""0.8"" Margin=""0,0,0,10""
-               Text=""These folders in ExtensionsData don't belong to any installed add-on (enabled, disabled or built-in). They're usually left behind when an add-on is uninstalled. Ticked folders go to the Recycle Bin, so you can restore them if needed.""/>
-    <DockPanel Margin=""0,0,0,4"" LastChildFill=""False"">
-        <TextBlock x:Name=""txtTotal"" Foreground=""{DynamicResource TextBrush}"" VerticalAlignment=""Center""/>
-        <TextBlock x:Name=""txtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center"" Margin=""12,0,0,0""/>
-        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
-        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""/>
-    </DockPanel>
-    <Border BorderThickness=""1"" BorderBrush=""{DynamicResource NormalBorderBrush}"" Padding=""6"">
-        <ScrollViewer MaxHeight=""320"" VerticalScrollBarVisibility=""Auto"">
-            <StackPanel x:Name=""pnlItems""/>
-        </ScrollViewer>
-    </Border>
-    <CheckBox x:Name=""chkBackup"" IsChecked=""True"" Margin=""0,12,0,0""
-              Content=""Save a Zip Backup First (Recommended)""/>
-    <TextBlock x:Name=""txtBackup"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" Margin=""22,2,0,0"" TextWrapping=""Wrap""/>
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,20,0,0"">
-        <Button x:Name=""btnOk"" Content=""Move to Recycle Bin"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-    </StackPanel>
-</StackPanel>";
-
-            var content = Util.ShowXamlDialog(api, Title, xaml, c =>
-            {
-                var panel = (Panel)c.FindName("pnlItems");
-                AddCheckItems(panel, leftovers, true);
-                ((TextBlock)c.FindName("txtTotal")).Text = leftovers.Count + " folders, " + Util.FormatSize(leftovers.Sum(x => x.Size));
-                ListTools.Track(panel.Children.OfType<CheckBox>().ToList(), (TextBlock)c.FindName("txtCount"), (Button)c.FindName("btnOk"), "Move to Recycle Bin");
-                ((Button)c.FindName("btnAll")).Click += delegate { SetAll(panel, true, false); };
-                ((Button)c.FindName("btnNone")).Click += delegate { SetAll(panel, false, false); };
-                ((TextBlock)c.FindName("txtBackup")).Text = "Saved in " + BackupDir +
-                    ". Restore with Extensions > Playnite Toolkit > Restore extension data from a backup.";
-            });
-            if (content == null)
+            var panel = new StackPanel();
+            AddCheckItems(panel, leftovers, true);
+            var zipFirst = new CheckBox { Content = "Save a Zip Backup First (Recommended)", IsChecked = true, Margin = new Thickness(0, 12, 0, 0) };
+            var ok = new Button { Content = "Move to Recycle Bin", IsDefault = true, Tag = Look.Primary };
+            if (!PickFolders("Clean Up Leftover Data",
+                    leftovers.Count + " folders (" + Util.FormatSize(leftovers.Sum(x => x.Size)) + ") no installed add-on uses.",
+                    panel, zipFirst, "Ticked folders go to the Recycle Bin. The zip is saved in ToolkitBackups; put it back with Restore on the Cleanup page.",
+                    ok, "Move to Recycle Bin"))
             {
                 return;
             }
 
-            var chosen = CheckedItems((Panel)content.FindName("pnlItems"));
+            var chosen = CheckedItems(panel);
             if (chosen.Count == 0)
             {
                 return;
             }
 
             string backupFile = null;
-            if (Util.IsChecked(content, "chkBackup"))
+            if (zipFirst.IsChecked == true)
             {
                 Exception backupError = null;
                 var skipped = 0;
@@ -551,8 +520,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                 if (backupError != null || skipped > 0)
                 {
                     var why = backupError != null ? backupError.Message : skipped + " file(s) were in use and couldn't be backed up";
-                    if (api.Dialogs.ShowMessage("The backup isn't complete: " + why + ".\n\nRemove the folders anyway?",
-                            Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    if (Dlg.Ask(api, "The Backup Isn't Complete", why + ".\n\nRemove the folders anyway?", "Remove Anyway", "Cancel") != 0)
                     {
                         return;
                     }
@@ -591,7 +559,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
 
             if (failed.Count > 0)
             {
-                api.Dialogs.ShowMessage(msg, Title);
+                Dlg.Say(api, "Cleanup Finished", msg);
             }
             else
             {
@@ -676,55 +644,55 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
 
             if (folders.Count == 0)
             {
-                api.Dialogs.ShowMessage("That zip doesn't contain any extension data folders.", Title);
+                Dlg.Say(api, "Nothing to Restore", "That zip doesn't contain any extension data folders.");
                 return;
             }
 
             var dataRoot = api.Paths.ExtensionsDataPath;
+            var sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            using (var zip = ZipFile.OpenRead(file))
+            {
+                foreach (var entry in zip.Entries)
+                {
+                    var name = entry.FullName.Replace('\\', '/');
+                    var slash = name.IndexOf('/');
+                    if (slash > 0)
+                    {
+                        long size;
+                        sizes.TryGetValue(name.Substring(0, slash), out size);
+                        sizes[name.Substring(0, slash)] = size + entry.Length;
+                    }
+                }
+            }
+
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            api.Dialogs.ActivateGlobalProgress(progress =>
+            {
+                foreach (var d in ExtensionDataFolders())
+                {
+                    names[d.Folder] = d.Name;
+                }
+            }, new GlobalProgressOptions("Reading add-ons\u2026", false));
+
             var items = folders.Select(f => new Item
             {
                 Folder = f,
                 Name = f,
-                Label = f + (Directory.Exists(System.IO.Path.Combine(dataRoot, f)) ? "  (exists - will be replaced)" : string.Empty)
+                Label = (names.ContainsKey(f) && !string.IsNullOrEmpty(names[f]) ? names[f] : f)
+                    + "  -  " + Util.FormatSize(sizes.ContainsKey(f) ? sizes[f] : 0)
+                    + (Directory.Exists(System.IO.Path.Combine(dataRoot, f)) ? "  (exists - will be replaced)" : string.Empty)
             }).ToList();
 
-            var xaml = @"
-<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
-            Margin=""20"" Width=""560"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Restore Extension Data"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,10""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap"" Opacity=""0.8"" Margin=""0,0,0,10""
-               Text=""Tick the folders to put back into ExtensionsData. Restart Playnite afterwards so add-ons pick them up.""/>
-    <DockPanel Margin=""0,0,0,4"" LastChildFill=""False"">
-        <TextBlock x:Name=""txtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center""/>
-        <Button x:Name=""btnNone"" DockPanel.Dock=""Right"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
-        <Button x:Name=""btnAll"" DockPanel.Dock=""Right"" Content=""Select All"" Padding=""8,2""/>
-    </DockPanel>
-    <Border BorderThickness=""1"" BorderBrush=""{DynamicResource NormalBorderBrush}"" Padding=""6"">
-        <ScrollViewer MaxHeight=""320"" VerticalScrollBarVisibility=""Auto"">
-            <StackPanel x:Name=""pnlItems""/>
-        </ScrollViewer>
-    </Border>
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,20,0,0"">
-        <Button x:Name=""btnOk"" Content=""Restore"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-    </StackPanel>
-</StackPanel>";
-
-            var content = Util.ShowXamlDialog(api, Title, xaml, c =>
-            {
-                var panel = (Panel)c.FindName("pnlItems");
-                AddCheckItems(panel, items, false);
-                ListTools.Track(panel.Children.OfType<CheckBox>().ToList(), (TextBlock)c.FindName("txtCount"), (Button)c.FindName("btnOk"), "Restore");
-                ((Button)c.FindName("btnAll")).Click += delegate { SetAll(panel, true, false); };
-                ((Button)c.FindName("btnNone")).Click += delegate { SetAll(panel, false, false); };
-            });
-            if (content == null)
+            var panel = new StackPanel();
+            AddCheckItems(panel, items, false);
+            var ok = new Button { Content = "Restore", IsDefault = true, Tag = Look.Primary };
+            if (!PickFolders("Restore Extension Data", System.IO.Path.GetFileName(file), panel, null,
+                    "Restart Playnite afterwards so add-ons pick them up.", ok, "Restore"))
             {
                 return;
             }
 
-            var chosen = CheckedItems((Panel)content.FindName("pnlItems"));
+            var chosen = CheckedItems(panel);
             if (chosen.Count == 0)
             {
                 return;
@@ -793,7 +761,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                 return;
             }
 
-            api.Dialogs.ShowMessage("Restored " + chosen.Count + " folder(s). Restart Playnite so the add-ons pick them up.", Title);
+            Dlg.Say(api, "Restored", "Restored " + chosen.Count + " folder(s). Restart Playnite so the add-ons pick them up.");
         }
 
         private string PluginName(Plugin plugin)
@@ -817,6 +785,35 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
             }
 
             return plugin.GetType().Name;
+        }
+
+        /// <summary>The Toolkit-style window with a tick list of folders.</summary>
+        private bool PickFolders(string heading, string subtitle, StackPanel panel, CheckBox extra, string note, Button ok, string okText)
+        {
+            var body = new StackPanel();
+            body.Children.Add(Dlg.Tile(new ScrollViewer { Content = panel, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, new Thickness(12, 8, 12, 8)));
+            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            bar.Children.Add(Ui.Button("Select All", () => SetAll(panel, true, false)));
+            bar.Children.Add(Ui.Button("Deselect All", () => SetAll(panel, false, false)));
+            var count = Ui.Muted(string.Empty);
+            count.VerticalAlignment = VerticalAlignment.Center;
+            bar.Children.Add(count);
+            body.Children.Add(bar);
+            if (extra != null)
+            {
+                body.Children.Add(extra);
+            }
+
+            var text = Ui.Muted(note);
+            text.Margin = new Thickness(0, 8, 0, 0);
+            body.Children.Add(text);
+
+            var window = Dlg.Shell(api, heading, subtitle, body, null, new Button { Content = "Cancel", IsCancel = true }, ok);
+            window.Width = 560;
+            window.SizeToContent = SizeToContent.Height;
+            ListTools.Track(panel.Children.OfType<CheckBox>().ToList(), count, ok, okText);
+            ok.Click += delegate { window.DialogResult = true; };
+            return window.ShowDialog() == true;
         }
 
         private static void AddCheckItems(Panel panel, IEnumerable<Item> items, bool isChecked)

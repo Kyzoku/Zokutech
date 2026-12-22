@@ -396,6 +396,18 @@ namespace PlayniteToolkit
             return styles;
         }
 
+        /// <summary>A yes-or-no window. The safe answer is the highlighted one and also what Esc and Enter give.</summary>
+        public static bool Confirm(Playnite.SDK.IPlayniteAPI api, string heading, string subtitle, UIElement body, string no, string yes)
+        {
+            var cancel = new Button { Content = no, IsCancel = true, IsDefault = true, Tag = Look.Primary };
+            var go = new Button { Content = yes };
+            var window = Shell(api, heading, subtitle, body, null, cancel, go);
+            window.Width = 470;
+            window.SizeToContent = SizeToContent.Height;
+            go.Click += delegate { window.DialogResult = true; };
+            return window.ShowDialog() == true;
+        }
+
         /// <summary>A see-through tile with the neutral border and rounded corners, like the Dashboard cards.</summary>
         public static Border Tile(UIElement child, Thickness padding)
         {

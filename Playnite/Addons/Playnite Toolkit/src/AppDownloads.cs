@@ -299,6 +299,14 @@ namespace PlayniteToolkit
                         File.Copy(backup, target);
                         throw;
                     }
+
+                    try
+                    {
+                        File.SetLastWriteTime(backup, DateTime.Now); // Backup Expiry counts from when it was replaced
+                    }
+                    catch (Exception)
+                    {
+                    }
                 }
                 else
                 {

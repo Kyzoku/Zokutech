@@ -26,7 +26,7 @@ namespace PlayniteToolkit
     /// Only runs on the Playnite where it was set up: the token is encrypted for this Windows user
     /// and tied to this Playnite's configuration folder.
     /// </summary>
-    internal class OwnedGamesSync
+    internal partial class OwnedGamesSync
     {
         private const string ListUrl = "https://api.github.com/repos/Kyzoku/Zokutech/contents/Userscripts/SteamGifts/Owned%20Games.csv";
         private const string Branch = "main";
@@ -41,6 +41,7 @@ namespace PlayniteToolkit
         private readonly string dataDir;
         private readonly object gate = new object();
         private readonly CancellationTokenSource closing = new CancellationTokenSource();
+        private static DateTime? lastExpiry;
 
         private class Settings
         {
@@ -87,6 +88,11 @@ namespace PlayniteToolkit
             public string Error { get; set; }
             public bool SetUp { get; set; }
             public int Unmatched { get; set; }
+            public DateTime? TokenExpires { get; set; }
+            public DateTime? ExpiryWarned { get; set; }
+            public DateTime? ChangedAt { get; set; }
+            public List<string> Added { get; set; }
+            public List<string> Removed { get; set; }
         }
 
         private void RecordStatus(int games, string error)
@@ -102,6 +108,11 @@ namespace PlayniteToolkit
                 }
 
                 status.Error = error;
+                if (lastExpiry.HasValue)
+                {
+                    status.TokenExpires = lastExpiry;
+                }
+
                 Save(StatusFile, status);
             }
             catch (Exception)
@@ -124,17 +135,7 @@ namespace PlayniteToolkit
             status.SetUp = Ready() != null;
             try
             {
-                status.Unmatched = 0;
-                if (File.Exists(UnmatchedFile))
-                {
-                    foreach (var line in File.ReadAllLines(UnmatchedFile))
-                    {
-                        if (line.Trim().Length > 0)
-                        {
-                            status.Unmatched++;
-                        }
-                    }
-                }
+                status.Unmatched = Unmatched().Count;
             }
             catch (Exception)
             {
@@ -153,69 +154,12 @@ namespace PlayniteToolkit
 
         // ================================================================ menu actions
 
-        public void Setup()
-        {
-            var settings = Load<Settings>(SettingsFile) ?? new Settings();
-            var sources = api.Database.Sources.Select(s => s.Name).OrderBy(n => n).ToList();
-            sources.Add(NoSource);
-
-            PasswordBox box = null;
-            StackPanel list = null;
-            var xaml = @"<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-                xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"" Width=""420"">
-              <TextBlock TextWrapping=""Wrap"" Foreground=""{DynamicResource TextBrush}""
-                Text=""GitHub token (fine-grained, Zokutech repository only, Contents: Read and write). Leave empty to keep the saved one.""/>
-              <PasswordBox x:Name=""token"" Margin=""0,6,0,12""/>
-              <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Include games from these sources:""/>
-              <ScrollViewer MaxHeight=""260"" VerticalScrollBarVisibility=""Auto"" Margin=""0,6,0,12"">
-                <StackPanel x:Name=""sources""/>
-              </ScrollViewer>
-              <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"">
-                <Button x:Name=""btnOk"" Content=""Save and update now"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-                <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-              </StackPanel>
-            </StackPanel>";
-
-            var result = Util.ShowXamlDialog(api, ToolkitPlugin.Title, xaml, root =>
-            {
-                box = (PasswordBox)root.FindName("token");
-                SavedHint.Add(box, !string.IsNullOrEmpty(settings.Token) && IsThisPlaynite(settings) ? SavedHint.Saved : SavedHint.NotSet);
-                list = (StackPanel)root.FindName("sources");
-                foreach (var name in sources)
-                {
-                    var check = new CheckBox { Content = name.Replace("_", "__"), Tag = name, Margin = new Thickness(0, 2, 0, 2), IsChecked = !Contains(settings.SkipSources, name) };
-                    check.SetResourceReference(Control.ForegroundProperty, "TextBrush");
-                    list.Children.Add(check);
-                }
-            });
-            if (result == null)
-            {
-                return;
-            }
-
-            var token = box.Password.Trim();
-            if (token.Length > 0)
-            {
-                settings.Token = Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser));
-            }
-            else if (!IsThisPlaynite(settings))
-            {
-                api.Dialogs.ShowMessage("Paste a GitHub token to turn the upload on for this Playnite.", ToolkitPlugin.Title);
-                return;
-            }
-
-            settings.PlaynitePath = api.Paths.ConfigurationPath;
-            settings.SkipSources = list.Children.Cast<CheckBox>().Where(c => c.IsChecked != true).Select(c => (string)c.Tag).ToList();
-            Save(SettingsFile, settings);
-            UpdateNow();
-        }
-
         public void UpdateNow()
         {
             var settings = Ready();
             if (settings == null)
             {
-                api.Dialogs.ShowMessage("Set up the owned games upload first.", ToolkitPlugin.Title);
+                Dlg.Say(api, "Not Set Up", "Set up the owned games upload first.");
                 return;
             }
 
@@ -241,62 +185,12 @@ namespace PlayniteToolkit
 
             if (error != null)
             {
-                throw error;
-            }
-
-            Toast.Show(api, message);
-        }
-
-        public void ShowUnmatched()
-        {
-            if (!File.Exists(UnmatchedFile))
-            {
-                api.Dialogs.ShowMessage("No report yet. Run \"Update Owned Games List Now\" first.", ToolkitPlugin.Title);
+                Dlg.Say(api, "Upload Failed", Friendly(error));
                 return;
             }
 
-            // our own window: Playnite's message box grows off the screen with a long list
-            var panel = new System.Windows.Controls.DockPanel { Margin = new System.Windows.Thickness(16) };
-            var note = new System.Windows.Controls.TextBlock
-            {
-                Text = "Games with no exact Steam match (their Playnite name is still in the list).\n" +
-                    "To fix one, add its Steam store page to the game's Links, then update again.",
-                TextWrapping = System.Windows.TextWrapping.Wrap,
-                Margin = new System.Windows.Thickness(0, 0, 0, 10)
-            };
-            note.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextBrush");
-            System.Windows.Controls.DockPanel.SetDock(note, System.Windows.Controls.Dock.Top);
-            panel.Children.Add(note);
-
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            Look.Apply(window);
-            var close = new System.Windows.Controls.Button
-            {
-                Content = "Close",
-                IsCancel = true,
-                Padding = new System.Windows.Thickness(15, 5, 15, 5),
-                Margin = new System.Windows.Thickness(0, 12, 0, 0),
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Right
-            };
-            close.Click += delegate { window.Close(); };
-            System.Windows.Controls.DockPanel.SetDock(close, System.Windows.Controls.Dock.Bottom);
-            panel.Children.Add(close);
-
-            // fills the middle and scrolls; the text can be selected and copied
-            panel.Children.Add(new System.Windows.Controls.TextBox
-            {
-                Text = Util.ReadText(UnmatchedFile),
-                IsReadOnly = true,
-                VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto
-            });
-
-            window.Title = ToolkitPlugin.Title;
-            window.Content = panel;
-            window.Width = 600;
-            window.Height = 600;
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
-            window.WindowStartupLocation = System.Windows.WindowStartupLocation.CenterOwner;
-            window.ShowDialog();
+            api.Notifications.Remove("toolkit-owned-games");
+            Toast.Show(api, message);
         }
 
         // ================================================================ automatic runs
@@ -318,9 +212,14 @@ namespace PlayniteToolkit
             var games = Snapshot(settings);
             Task.Run(() =>
             {
+                var failedBefore = false;
                 try
                 {
+                    var before = Load<OwnedStatus>(StatusFile);
+                    failedBefore = before != null && before.Error != null;
                     Sync(settings, games, true, closing.Token, null);
+                    api.Notifications.Remove("toolkit-owned-games");
+                    WarnIfExpiring();
                 }
                 catch (OperationCanceledException)
                 {
@@ -328,8 +227,11 @@ namespace PlayniteToolkit
                 catch (Exception ex)
                 {
                     logger.Error(ex, "Playnite Toolkit: owned games upload failed");
-                    api.Notifications.Add(new NotificationMessage("toolkit-owned-games",
-                        "Playnite Toolkit: owned games upload failed. " + ex.Message, NotificationType.Error));
+                    if (!failedBefore) // one notification, not one per retry
+                    {
+                        api.Notifications.Add(new NotificationMessage("toolkit-owned-games",
+                            "Playnite Toolkit: owned games upload failed. " + Friendly(ex), NotificationType.Error));
+                    }
                 }
             });
         }
@@ -352,12 +254,58 @@ namespace PlayniteToolkit
             var games = Snapshot(settings);
             try
             {
-                Task.Run(() => Sync(settings, games, false, CancellationToken.None, null)).Wait(8000);
+                Task.Run(() => Sync(settings, games, false, CancellationToken.None, null)).Wait(5000);
             }
             catch (Exception ex)
             {
                 logger.Warn(ex, "Playnite Toolkit: owned games upload on exit failed");
             }
+        }
+
+        private void WarnIfExpiring()
+        {
+            var status = Load<OwnedStatus>(StatusFile);
+            var warning = ExpiryWarning(status);
+            if (warning == null || (status.ExpiryWarned.HasValue && status.ExpiryWarned.Value.Date == DateTime.Today))
+            {
+                return;
+            }
+
+            status.ExpiryWarned = DateTime.Now;
+            Save(StatusFile, status);
+            api.Notifications.Add(new NotificationMessage("toolkit-owned-token",
+                "Playnite Toolkit: GitHub " + warning.ToLowerInvariant() + " Paste a new one under Owned Games > Set Up.", NotificationType.Info));
+        }
+
+        /// <summary>When GitHub says the token runs out (it sends this with every answer for tokens that expire).</summary>
+        private static DateTime? Expiry(HttpResponseMessage response)
+        {
+            IEnumerable<string> values;
+            if (!response.Headers.TryGetValues("github-authentication-token-expiration", out values))
+            {
+                return null;
+            }
+
+            var text = (values.FirstOrDefault() ?? "").Replace(" UTC", " +00:00");
+            DateTimeOffset when;
+            return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out when)
+                ? when.LocalDateTime : (DateTime?)null;
+        }
+
+        private static string Friendly(Exception ex)
+        {
+            var inner = ex.GetBaseException();
+            if (inner is HttpRequestException || inner is WebException)
+            {
+                return "Couldn't reach the server. Check your network.";
+            }
+
+            if (inner is OperationCanceledException)
+            {
+                return "The server took too long to answer.";
+            }
+
+            return inner.Message;
         }
 
         // ================================================================ work
@@ -381,6 +329,11 @@ namespace PlayniteToolkit
             return !string.IsNullOrEmpty(s.Token) &&
                 string.Equals(s.PlaynitePath, api.Paths.ConfigurationPath, StringComparison.OrdinalIgnoreCase) &&
                 Decrypt(s.Token) != null;
+        }
+
+        private static string Protect(string token)
+        {
+            return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(token), null, DataProtectionScope.CurrentUser));
         }
 
         private static string Decrypt(string value)
@@ -445,7 +398,7 @@ namespace PlayniteToolkit
             }
             catch (Exception ex)
             {
-                RecordStatus(games.Count, ex.Message);
+                RecordStatus(games.Count, Friendly(ex));
                 throw;
             }
         }
@@ -469,6 +422,7 @@ namespace PlayniteToolkit
 
                 var rows = new SortedSet<string>(StringComparer.Ordinal);
                 var unmatched = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+                var choices = Choices();
                 foreach (var game in games)
                 {
                     rows.Add(Row(game.Name, game.Source, game.GameId));
@@ -477,6 +431,17 @@ namespace PlayniteToolkit
                         foreach (var id in game.LinkedApps)
                         {
                             rows.Add(Row(game.Name, "Steam", id.ToString(CultureInfo.InvariantCulture)));
+                        }
+
+                        continue;
+                    }
+
+                    Choice choice;
+                    if (choices.TryGetValue(Key(game.Name), out choice))
+                    {
+                        if (choice.AppId > 0)
+                        {
+                            rows.Add(Row(choice.SteamName, "Steam", choice.AppId.ToString(CultureInfo.InvariantCulture)));
                         }
 
                         continue;
@@ -502,6 +467,7 @@ namespace PlayniteToolkit
                 }
 
                 var uploaded = Upload(Decrypt(settings.Token), "Name,Source,GameId\n" + string.Join("\n", rows.ToArray()) + "\n", games.Count);
+                RecordChanges(games);
                 return (uploaded ? "List uploaded: " : "List already up to date: ") + games.Count + " games, " +
                     unmatched.Count + " without a Steam match." +
                     (stopped ? "\nSteam stopped answering, so the remaining lookups will be tried next time." : "");
@@ -512,11 +478,42 @@ namespace PlayniteToolkit
             }
         }
 
+        /// <summary>Remembers which games joined or left the list since the last upload.</summary>
+        private void RecordChanges(List<Entry> games)
+        {
+            try
+            {
+                var file = Path.Combine(dataDir, "last-names.json");
+                var names = games.Select(g => g.Name).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n).ToList();
+                var before = Load<List<string>>(file);
+                if (before != null)
+                {
+                    var added = names.Except(before, StringComparer.OrdinalIgnoreCase).ToList();
+                    var removed = before.Except(names, StringComparer.OrdinalIgnoreCase).ToList();
+                    if (added.Count > 0 || removed.Count > 0)
+                    {
+                        var status = Load<OwnedStatus>(StatusFile) ?? new OwnedStatus();
+                        status.Added = added;
+                        status.Removed = removed;
+                        status.ChangedAt = DateTime.Now;
+                        Save(StatusFile, status);
+                    }
+                }
+
+                Save(file, names);
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't note what changed in the owned games list");
+            }
+        }
+
         /// <summary>Looks up only names not already in the cache. Returns false if Steam stopped answering.</summary>
         private bool LookUp(List<Entry> games, Dictionary<string, SteamMatch> cache, CancellationToken cancel, Action<int, string> report)
         {
             var done = 0;
             var unsaved = 0;
+            var choices = Choices();
             try
             {
                 foreach (var game in games)
@@ -525,7 +522,7 @@ namespace PlayniteToolkit
                     done++;
                     var key = Key(game.Name);
                     SteamMatch old;
-                    if (key.Length == 0 || game.LinkedApps.Count > 0 ||
+                    if (key.Length == 0 || game.LinkedApps.Count > 0 || choices.ContainsKey(key) ||
                         (cache.TryGetValue(key, out old) && (old.AppId > 0 || (DateTime.UtcNow - old.Checked).TotalDays < RetryUnmatchedDays)))
                     {
                         continue;
@@ -636,6 +633,7 @@ namespace PlayniteToolkit
             string sha = null;
             using (var response = Send(HttpMethod.Get, ListUrl + "?ref=" + Branch, token, null))
             {
+                lastExpiry = Expiry(response) ?? lastExpiry;
                 if (response.StatusCode != HttpStatusCode.NotFound)
                 {
                     Check(response);
@@ -688,6 +686,12 @@ namespace PlayniteToolkit
             }
 
             var code = (int)response.StatusCode;
+            IEnumerable<string> left;
+            if (code == 429 || (code == 403 && response.Headers.TryGetValues("x-ratelimit-remaining", out left) && left.FirstOrDefault() == "0"))
+            {
+                throw new Exception("GitHub's rate limit was reached. It will work again within an hour.");
+            }
+
             var hint = code == 401 ? " The token is wrong or has expired."
                 : code == 403 || code == 404 ? " Check that the token covers the Zokutech repository with Contents: Read and write."
                 : "";

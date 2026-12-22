@@ -17,8 +17,20 @@ namespace PlayniteToolkit
 
     internal class Finding
     {
-        public string Text;
+        public string Text; // used for sorting
         public List<Guid> Ids = new List<Guid>();
+        public string Title;
+        public string Reason; // goes into the export so Claude knows what to fix
+        public string Kind; // the middle column, or null
+        public List<FindingLine> Lines = new List<FindingLine>();
+    }
+
+    /// <summary>One line of the right-hand column. "Missing" values are shown dimmed.</summary>
+    internal class FindingLine
+    {
+        public string Label; // the copy's source, or null
+        public string Value;
+        public bool Missing;
     }
 
     /// <summary>The release date and series rules. Nothing here changes a game.</summary>
@@ -70,7 +82,40 @@ namespace PlayniteToolkit
                 var lines = copies.Select(g => "    " + g.Source + ": "
                     + (dates ? (g.Date ?? "no date") : "") + (dates && series ? "  |  " : "") + (series ? SeriesText(g) : ""));
                 var what = dates && series ? "dates and series differ" : (dates ? "release dates differ" : "series differ");
-                found.Add(Make(copies[0].Name + " (" + what + ")\n" + string.Join("\n", lines.ToArray()), copies));
+                var finding = Make(copies[0].Name + " (" + what + ")\n" + string.Join("\n", lines.ToArray()), copies);
+                finding.Title = copies[0].Name;
+                finding.Kind = dates && series ? "Date and Series" : (dates ? "Release Date" : "Series");
+                foreach (var copy in copies)
+                {
+                    var label = copy.Source;
+                    if (dates)
+                    {
+                        finding.Lines.Add(new FindingLine { Label = label, Value = copy.Date ?? "No date", Missing = copy.Date == null });
+                        label = string.Empty; // the series line below belongs to the same copy
+                    }
+
+                    if (series)
+                    {
+                        var none = copy.Series.Count == 0;
+                        finding.Lines.Add(new FindingLine { Label = label, Value = none ? "No series" : SeriesText(copy), Missing = none });
+                    }
+                }
+
+                var reasons = new List<string>();
+                if (dates)
+                {
+                    reasons.Add("Release dates differ between store copies: "
+                        + string.Join(", ", copies.Select(g => g.Source + " " + (g.Date ?? "no date")).ToArray()) + ".");
+                }
+
+                if (series)
+                {
+                    reasons.Add("Series differ between store copies: "
+                        + string.Join(", ", copies.Select(g => g.Source + " " + SeriesText(g)).ToArray()) + ".");
+                }
+
+                finding.Reason = string.Join(" ", reasons.ToArray()) + " Check which is correct.";
+                found.Add(finding);
             }
 
             return found;
@@ -112,7 +157,12 @@ namespace PlayniteToolkit
                 }
                 else
                 {
-                    found.Add(Make(group.First().Name + "\n    could belong to the series: " + series, group));
+                    var finding = Make(group.First().Name + "\n    could belong to the series: " + series, group);
+                    finding.Title = group.First().Name;
+                    finding.Kind = "Known Series";
+                    finding.Reason = "No series set. It could belong to the series \"" + series + "\". Check, and set it if that is right.";
+                    finding.Lines.Add(new FindingLine { Value = series });
+                    found.Add(finding);
                 }
             }
 
@@ -126,7 +176,13 @@ namespace PlayniteToolkit
             foreach (var family in stems.GroupBy(x => x.Stem).Where(f => f.Key.Length >= 3 && f.Count() > 1 && f.Any(x => x.Marked)))
             {
                 var names = family.Select(x => "    " + x.Copies.First().Name).OrderBy(n => n).ToArray();
-                found.Add(Make("These look related, none has a series:\n" + string.Join("\n", names), family.SelectMany(x => x.Copies)));
+                var finding = Make("These look related, none has a series:\n" + string.Join("\n", names), family.SelectMany(x => x.Copies));
+                finding.Title = names.Length + " Related Games";
+                finding.Kind = "Related Names";
+                finding.Reason = "No series set. These names look related: " + string.Join(", ", names.Select(n => n.Trim()).ToArray())
+                    + ". Check whether they share a series.";
+                finding.Lines.AddRange(names.Select(n => new FindingLine { Value = n.Trim() }));
+                found.Add(finding);
             }
 
             return found.OrderBy(f => f.Text.StartsWith("These", StringComparison.Ordinal) ? 1 : 0).ThenBy(f => f.Text).ToList();
@@ -135,7 +191,14 @@ namespace PlayniteToolkit
         public static List<Finding> NoDate(List<CheckGame> games)
         {
             return games.Where(g => g.Date == null).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(g => Make(g.Name + "  (" + g.Source + ")", new[] { g })).ToList();
+                .Select(g =>
+                {
+                    var finding = Make(g.Name + "  (" + g.Source + ")", new[] { g });
+                    finding.Title = g.Name;
+                    finding.Reason = "No release date. Find the correct one.";
+                    finding.Lines.Add(new FindingLine { Value = g.Source });
+                    return finding;
+                }).ToList();
         }
     }
 }

@@ -16,6 +16,7 @@ namespace PlayniteToolkit
         public const string Installed = "installed";
         public const string Ages = "ages";
         public const string Owned = "owned";
+        public const string Expiry = "expiry";
 
         private class Data
         {

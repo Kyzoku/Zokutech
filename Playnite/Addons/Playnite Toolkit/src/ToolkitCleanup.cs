@@ -2,30 +2,53 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.VisualBasic.FileIO;
+using Newtonsoft.Json;
 using Playnite.SDK;
 
 namespace PlayniteToolkit
 {
-    /// <summary>Clears out old backups the Toolkit has made: replaced pictures, Claude edit backups, pack backups and leftover downloads.</summary>
+    /// <summary>
+    /// Every kind of backup the Toolkit makes: how big it is, how long it is kept, and clearing it
+    /// (by hand or once a day). Backups go to the Recycle Bin; leftover temp downloads are deleted.
+    /// </summary>
     internal class ToolkitCleanup
     {
-        private const string Title = "Playnite Toolkit - Clean Up Toolkit Backups";
+        private const string NotificationId = "toolkit-backup-expiry";
+        private static readonly int[] KeepChoices = { 7, 30, 90, 365, 0 };
+        private static readonly string[] KeepNames = { "7 Days", "30 Days", "90 Days", "1 Year", "Forever" };
+
         private readonly IPlayniteAPI api;
         private readonly string dataPath;
+        private readonly object working = new object();
+        private DateTime askedOn; // the "can be cleared" notice shows once a day at most
 
-        /// <summary>One kind of backup: what it is and each file or folder in it, with its date and size.</summary>
+        private class Settings
+        {
+            public Dictionary<string, int> KeepDays = new Dictionary<string, int>(); // 0 = forever
+            public Dictionary<string, bool> Ticked = new Dictionary<string, bool>();
+            public bool Confirmed; // automatic expiry waits for one yes
+        }
+
+        private class Item
+        {
+            public string Path;
+            public DateTime Date;
+            public long Size;
+            public bool IsFolder;
+        }
+
         private class Group
         {
+            public string Key;
             public string Name;
             public string Help;
-            public bool Permanent; // deleted for good rather than sent to the Recycle Bin
-            public bool OnByDefault;
-            public List<Tuple<string, DateTime, long, bool>> Items = new List<Tuple<string, DateTime, long, bool>>(); // path, date, bytes, is a folder
-            public CheckBox Box;
-            public TextBlock Note;
+            public string Folder;   // for Open Folder
+            public bool Temp;       // always cleared, deleted for good
+            public List<Item> Items = new List<Item>();
         }
 
         public ToolkitCleanup(IPlayniteAPI api, string dataPath)
@@ -34,35 +57,93 @@ namespace PlayniteToolkit
             this.dataPath = dataPath;
         }
 
-        private const string Xaml = @"
-<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""560"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap""
-               Text=""The Toolkit keeps a copy of what it replaces, so changes can be undone. These copies build up over time. Tick what to clear out.""/>
-    <DockPanel Margin=""0,12,0,8"" LastChildFill=""False"">
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Remove backups"" VerticalAlignment=""Center"" Margin=""0,0,10,0""/>
-        <ComboBox x:Name=""cmbAge"" Width=""200"" SelectedIndex=""1"">
-            <ComboBoxItem Content=""Older Than 1 Month""/>
-            <ComboBoxItem Content=""Older Than 3 Months""/>
-            <ComboBoxItem Content=""Older Than 6 Months""/>
-            <ComboBoxItem Content=""Older Than 1 Year""/>
-            <ComboBoxItem Content=""All of Them""/>
-        </ComboBox>
-    </DockPanel>
-    <StackPanel x:Name=""pnlGroups""/>
-    <TextBlock x:Name=""txtTotal"" Foreground=""{DynamicResource TextBrush}"" FontWeight=""Bold"" Margin=""0,10,0,0""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" TextWrapping=""Wrap"" Margin=""0,6,0,0""
-               Text=""Backups go to the Recycle Bin (empty it to free the space). Leftover downloads are deleted for good. The newest Claude edit backup is always kept, so Undo still works.""/>
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,14,0,0"">
-        <Button x:Name=""btnOk"" Content=""Clean Up"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-    </StackPanel>
-</StackPanel>";
+        // ------------------------------------------------------------ settings
+
+        private string SettingsFile { get { return Path.Combine(dataPath, "cleanup-settings.json"); } }
+
+        private Settings Load()
+        {
+            try
+            {
+                if (File.Exists(SettingsFile))
+                {
+                    var s = JsonConvert.DeserializeObject<Settings>(Util.ReadText(SettingsFile));
+                    if (s != null && s.KeepDays != null && s.Ticked != null)
+                    {
+                        return s;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Clean up: couldn't read the settings: " + ex.Message);
+            }
+
+            return new Settings();
+        }
+
+        private void Save(Settings settings)
+        {
+            try
+            {
+                Util.WriteText(SettingsFile, JsonConvert.SerializeObject(settings, Formatting.Indented));
+                cachedBytes = -1;
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Clean up: couldn't save the settings: " + ex.Message);
+            }
+        }
+
+        private static int Keep(Settings s, string key)
+        {
+            int days;
+            return s.KeepDays.TryGetValue(key, out days) ? days : key == "installers" ? 0 : 30;
+        }
+
+        private static bool Ticked(Settings s, string key)
+        {
+            bool on;
+            return !s.Ticked.TryGetValue(key, out on) || on;
+        }
+
+        private static List<Item> Eligible(Settings s, Group group)
+        {
+            if (group.Temp)
+            {
+                return group.Items.ToList();
+            }
+
+            var days = Keep(s, group.Key);
+            if (days <= 0)
+            {
+                return new List<Item>();
+            }
+
+            var limit = DateTime.Now.AddDays(-days);
+            return group.Items.Where(i => i.Date < limit).ToList();
+        }
+
+        /// <summary>What a clean-up would remove now: the ticked kinds' items that are old enough.</summary>
+        private List<Tuple<Group, List<Item>>> Plan(Settings s, List<Group> groups)
+        {
+            return groups.Where(g => Ticked(s, g.Key))
+                .Select(g => Tuple.Create(g, Eligible(s, g)))
+                .Where(p => p.Item2.Count > 0)
+                .ToList();
+        }
+
+        private static long Bytes(List<Tuple<Group, List<Item>>> plan)
+        {
+            return plan.Sum(p => p.Item2.Sum(i => i.Size));
+        }
+
+        // ------------------------------------------------------------ finding
 
         private static long cachedBytes = -1;
         private static DateTime cachedAt;
 
-        /// <summary>The size of everything the cleanup would list (checked at most every ten minutes).</summary>
+        /// <summary>How much could be cleared now (checked at most every ten minutes).</summary>
         public long TotalBytes()
         {
             if (cachedBytes >= 0 && (DateTime.Now - cachedAt).TotalMinutes < 10)
@@ -73,16 +154,11 @@ namespace PlayniteToolkit
             long total = 0;
             try
             {
-                foreach (var group in Find())
-                {
-                    foreach (var item in group.Items)
-                    {
-                        total += item.Item3;
-                    }
-                }
+                total = Bytes(Plan(Load(), Find()));
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Util.Log("Clean up: couldn't size the backups: " + ex.Message);
             }
 
             cachedBytes = total;
@@ -92,25 +168,28 @@ namespace PlayniteToolkit
 
         private List<Group> Find()
         {
-            var groups = new List<Group>();
-
-            var pictures = new Group { Name = "Replaced Pictures", Help = "image-backups, from Set Image, Get Images, borders and copying", OnByDefault = true };
-            AddFolders(pictures, Path.Combine(dataPath, "image-backups"));
-            groups.Add(pictures);
-
-            var claude = new Group { Name = "Claude Edit Backups", Help = "claude-edits\\Backups, the values from before each Apply" };
-            var keep = Path.Combine(dataPath, "claude-edits", "last-backup.txt");
-            var newest = File.Exists(keep) ? Util.ReadText(keep).Trim() : null;
-            AddFiles(claude, Path.Combine(dataPath, "claude-edits", "Backups"), newest);
-            groups.Add(claude);
-
-            var pack = new Group { Name = "Pack and Clean Up Backups", Help = "ToolkitBackups in the Playnite folder, zips made before unpacking or cleaning up" };
+            var claudeDir = Path.Combine(dataPath, "claude-edits", "Backups");
             var toolkitBackups = Path.Combine(api.Paths.ConfigurationPath, "ToolkitBackups");
-            AddFiles(pack, toolkitBackups, null);
-            AddFolders(pack, toolkitBackups);
-            groups.Add(pack);
+            var transfer = Path.Combine(api.Paths.ConfigurationPath, "TransferBackup");
 
-            var temp = new Group { Name = "Leftover Downloads", Help = "in Windows' temp folder, left when Playnite closed while a picture window was open", Permanent = true, OnByDefault = true };
+            var pictures = new Group { Key = "pictures", Name = "Replaced Pictures", Help = "Old images from Set Image, Get Images and borders.", Folder = Path.Combine(dataPath, "image-backups") };
+            AddFolders(pictures, pictures.Folder);
+
+            var claude = new Group { Key = "claude", Name = "Claude Edit Backups", Help = "Values from before each Apply. The newest is always kept.", Folder = claudeDir };
+            var last = Path.Combine(dataPath, "claude-edits", "last-backup.txt");
+            AddFiles(claude, claudeDir, "*", File.Exists(last) ? Util.ReadText(last).Trim() : null);
+
+            var unpack = new Group { Key = "unpack", Name = "Unpack Backups", Help = "What Unpack replaced (TransferBackup).", Folder = transfer };
+            AddFolders(unpack, transfer);
+
+            var zips = new Group { Key = "zips", Name = "Extension Data Zips", Help = "Zips made before cleaning up extension data.", Folder = toolkitBackups };
+            AddFiles(zips, toolkitBackups, "*", null);
+            AddFolders(zips, toolkitBackups);
+
+            var installers = new Group { Key = "installers", Name = "Old App Installers", Help = "The previous installer in each app's Extras\\Old Version." };
+            AddInstallers(installers);
+
+            var temp = new Group { Key = "temp", Name = "Leftover Downloads", Help = "Temp files left when Playnite closed mid-download. Deleted for good.", Folder = Path.GetTempPath(), Temp = true };
             try
             {
                 foreach (var dir in Directory.GetDirectories(Path.GetTempPath(), "PlayniteGameTransfer_*"))
@@ -118,7 +197,7 @@ namespace PlayniteToolkit
                     var date = Directory.GetLastWriteTime(dir);
                     if (date < DateTime.Now.AddHours(-1))
                     {
-                        temp.Items.Add(Tuple.Create(dir, date, Util.FolderSize(dir), true));
+                        temp.Items.Add(new Item { Path = dir, Date = date, Size = Util.FolderSize(dir), IsFolder = true });
                     }
                 }
             }
@@ -126,8 +205,38 @@ namespace PlayniteToolkit
             {
             }
 
-            groups.Add(temp);
-            return groups;
+            return new List<Group> { pictures, claude, unpack, zips, installers, temp };
+        }
+
+        private void AddInstallers(Group group)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var game in api.Database.Games.ToList())
+            {
+                try
+                {
+                    if (!AppUpdates.IsApp(game) || game.Links == null)
+                    {
+                        continue;
+                    }
+
+                    var link = game.Links.FirstOrDefault(l => string.Equals(l.Name, "Directory", StringComparison.OrdinalIgnoreCase));
+                    if (link == null || string.IsNullOrEmpty(link.Url) || !Directory.Exists(link.Url))
+                    {
+                        continue;
+                    }
+
+                    var old = Path.Combine(link.Url, "Extras", "Old Version");
+                    if (seen.Add(old))
+                    {
+                        AddFiles(group, old, "Setup.*", null); // only the installers the Toolkit moves there
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Util.Log("Clean up: couldn't look in " + game.Name + "'s folder: " + ex.Message);
+                }
+            }
         }
 
         private static void AddFolders(Group group, string folder)
@@ -139,144 +248,372 @@ namespace PlayniteToolkit
 
             foreach (var dir in Directory.GetDirectories(folder))
             {
-                group.Items.Add(Tuple.Create(dir, Directory.GetLastWriteTime(dir), Util.FolderSize(dir), true));
+                group.Items.Add(new Item { Path = dir, Date = Directory.GetLastWriteTime(dir), Size = Util.FolderSize(dir), IsFolder = true });
             }
         }
 
-        private static void AddFiles(Group group, string folder, string except)
+        private static void AddFiles(Group group, string folder, string pattern, string except)
         {
             if (!Directory.Exists(folder))
             {
                 return;
             }
 
-            foreach (var file in Directory.GetFiles(folder))
+            foreach (var file in Directory.GetFiles(folder, pattern))
             {
-                if (except != null && string.Equals(Path.GetFullPath(file), Path.GetFullPath(except), StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrEmpty(except) && string.Equals(Path.GetFullPath(file), Path.GetFullPath(except), StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
                 var info = new FileInfo(file);
-                group.Items.Add(Tuple.Create(file, info.LastWriteTime, info.Length, false));
+                group.Items.Add(new Item { Path = file, Date = info.LastWriteTime, Size = info.Length });
             }
         }
 
-        public void Run()
+        // ------------------------------------------------------------ clearing
+
+        private static void Remove(List<Tuple<Group, List<Item>>> plan, out int removed, out long freed, out int failed)
         {
-            var groups = Find();
-            Func<int, DateTime> cutoff = index =>
+            removed = 0;
+            freed = 0;
+            failed = 0;
+            foreach (var part in plan)
             {
-                switch (index)
-                {
-                    case 0: return DateTime.Now.AddMonths(-1);
-                    case 1: return DateTime.Now.AddMonths(-3);
-                    case 2: return DateTime.Now.AddMonths(-6);
-                    case 3: return DateTime.Now.AddYears(-1);
-                    default: return DateTime.MaxValue;
-                }
-            };
-            var age = 1;
-
-            var content = Util.ShowXamlDialog(api, Title, Xaml, root =>
-            {
-                var list = (StackPanel)root.FindName("pnlGroups");
-                var total = (TextBlock)root.FindName("txtTotal");
-                var combo = (ComboBox)root.FindName("cmbAge");
-                var ok = (Button)root.FindName("btnOk");
-                Action refresh = () =>
-                {
-                    age = combo.SelectedIndex;
-                    var before = cutoff(age);
-                    long sum = 0;
-                    var count = 0;
-                    foreach (var group in groups)
-                    {
-                        var all = group.Items.Sum(i => i.Item3);
-                        var old = group.Items.Where(i => group.Permanent || i.Item2 < before).ToList();
-                        var oldSize = old.Sum(i => i.Item3);
-                        group.Note.Text = group.Items.Count == 0
-                            ? "Nothing here."
-                            : group.Items.Count + " item(s), " + Util.FormatSize(all) + " in all; " + old.Count + " to remove (" + Util.FormatSize(oldSize) + ")";
-                        group.Box.IsEnabled = group.Items.Count > 0;
-                        if (group.Box.IsChecked == true)
-                        {
-                            sum += oldSize;
-                            count += old.Count;
-                        }
-                    }
-
-                    total.Text = count == 0 ? "Nothing ticked to remove." : "Will remove " + count + " item(s), " + Util.FormatSize(sum) + ".";
-                    ok.IsEnabled = count > 0;
-                };
-
-                foreach (var group in groups)
-                {
-                    var box = new CheckBox { Content = group.Name, FontWeight = FontWeights.Bold, IsChecked = group.OnByDefault && group.Items.Count > 0, Margin = new Thickness(0, 8, 0, 0) };
-                    var help = new TextBlock { Text = group.Help, Opacity = 0.7, FontSize = 12, Margin = new Thickness(22, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
-                    var note = new TextBlock { FontSize = 12, Margin = new Thickness(22, 0, 0, 0) };
-                    help.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-                    note.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-                    group.Box = box;
-                    group.Note = note;
-                    box.Click += delegate { refresh(); };
-                    list.Children.Add(box);
-                    list.Children.Add(help);
-                    list.Children.Add(note);
-                }
-
-                combo.SelectionChanged += delegate { refresh(); };
-                refresh();
-            });
-
-            if (content == null)
-            {
-                return;
-            }
-
-            var limit = cutoff(age);
-            var removed = 0;
-            long freed = 0;
-            var failed = 0;
-            foreach (var group in groups.Where(g => g.Box.IsChecked == true))
-            {
-                foreach (var item in group.Items.Where(i => group.Permanent || i.Item2 < limit))
+                foreach (var item in part.Item2)
                 {
                     try
                     {
-                        if (group.Permanent)
+                        if (part.Item1.Temp)
                         {
-                            Util.DeleteDir(item.Item1);
+                            Util.DeleteDir(item.Path);
                         }
-                        else if (item.Item4)
+                        else if (item.IsFolder)
                         {
-                            FileSystem.DeleteDirectory(item.Item1, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+                            FileSystem.DeleteDirectory(item.Path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
                         }
                         else
                         {
-                            FileSystem.DeleteFile(item.Item1, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+                            FileSystem.DeleteFile(item.Path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
                         }
 
                         removed++;
-                        freed += item.Item3;
+                        freed += item.Size;
                     }
                     catch (Exception ex)
                     {
                         failed++;
-                        Util.Log("Clean up: couldn't remove " + item.Item1 + ": " + ex.Message);
+                        Util.Log("Clean up: couldn't remove " + item.Path + ": " + ex.Message);
                     }
                 }
             }
 
-            Util.Log("Clean up: removed " + removed + " item(s), " + Util.FormatSize(freed));
+            cachedBytes = -1;
+            Util.Log("Clean up: removed " + removed + " item(s), " + Util.FormatSize(freed) + ", " + failed + " failed");
+        }
+
+        private static UIElement PlanList(List<Tuple<Group, List<Item>>> plan, string note)
+        {
+            var rows = new StackPanel();
+            foreach (var part in plan)
+            {
+                var line = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+                var size = Ui.Text(Util.FormatSize(part.Item2.Sum(i => i.Size)));
+                DockPanel.SetDock(size, Dock.Right);
+                line.Children.Add(size);
+                line.Children.Add(Ui.Text(part.Item1.Name));
+                rows.Children.Add(line);
+            }
+
+            var panel = new StackPanel();
+            panel.Children.Add(Dlg.Tile(rows, new Thickness(12, 8, 12, 8)));
+            if (note != null)
+            {
+                var text = Ui.Muted(note);
+                text.Margin = new Thickness(0, 10, 0, 0);
+                panel.Children.Add(text);
+            }
+
+            return panel;
+        }
+
+        /// <summary>Clear what is old enough, after showing the sizes.</summary>
+        public void CleanNow()
+        {
+            List<Tuple<Group, List<Item>>> plan = null;
+            var settings = Load();
+            api.Dialogs.ActivateGlobalProgress(progress => { plan = Plan(settings, Find()); },
+                new GlobalProgressOptions("Looking at the backups\u2026", false));
+            if (plan == null || plan.Count == 0)
+            {
+                Dlg.Say(api, "Nothing to Clear", "No ticked backup is older than you keep it.");
+                return;
+            }
+
+            if (!Dlg.Confirm(api, "Clear " + Util.FormatSize(Bytes(plan)) + " of Backups?",
+                    "They go to the Recycle Bin. Empty it to free the space.", PlanList(plan, null), "Cancel", "Clear Backups"))
+            {
+                return;
+            }
+
+            int removed = 0, failed = 0;
+            long freed = 0;
+            api.Dialogs.ActivateGlobalProgress(progress =>
+            {
+                lock (working)
+                {
+                    Remove(plan, out removed, out freed, out failed);
+                }
+            }, new GlobalProgressOptions("Clearing backups\u2026", false));
+
             if (failed > 0)
             {
-                api.Dialogs.ShowMessage(removed + " item(s) removed (" + Util.FormatSize(freed) + "). " + failed + " couldn't be removed; they may be in use.", Title);
+                Dlg.Say(api, "Some Items Stayed", removed + " item(s) removed (" + Util.FormatSize(freed) + "). " + failed + " couldn't be removed; they may be in use.");
             }
             else
             {
                 Toast.Show(api, removed + " backup item(s) removed (" + Util.FormatSize(freed) + ").");
             }
+        }
+
+        // ------------------------------------------------------------ automatic expiry
+
+        /// <summary>Once a day: ask the first time, then clear by itself.</summary>
+        public void RunIfDue()
+        {
+            var last = AutoTasks.LastRan(AutoTasks.Expiry);
+            if (!AutoTasks.IsOn(AutoTasks.Expiry) || (last.HasValue && last.Value.Date == DateTime.Today))
+            {
+                return;
+            }
+
+            Task.Run(() =>
+            {
+                try
+                {
+                    lock (working)
+                    {
+                        var settings = Load();
+                        var plan = Plan(settings, Find());
+                        if (!settings.Confirmed)
+                        {
+                            if (plan.Count > 0 && askedOn != DateTime.Today)
+                            {
+                                askedOn = DateTime.Today;
+                                api.Notifications.Add(new NotificationMessage(NotificationId,
+                                    "Playnite Toolkit: " + Util.FormatSize(Bytes(plan)) + " of old backups can be cleared. Click to review.",
+                                    NotificationType.Info, AskFirst));
+                            }
+
+                            return;
+                        }
+
+                        AutoTasks.Ran(AutoTasks.Expiry);
+                        if (plan.Count == 0)
+                        {
+                            return;
+                        }
+
+                        int removed, failed;
+                        long freed;
+                        Remove(plan, out removed, out freed, out failed);
+                        if (removed > 0)
+                        {
+                            api.Notifications.Add(new NotificationMessage(NotificationId,
+                                "Playnite Toolkit: moved " + Util.FormatSize(freed) + " of old backups to the Recycle Bin.", NotificationType.Info));
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Util.Log("Clean up: automatic expiry failed: " + ex.Message);
+                }
+            });
+        }
+
+        private void AskFirst()
+        {
+            try
+            {
+                var settings = Load();
+                var plan = Plan(settings, Find());
+                if (plan.Count == 0)
+                {
+                    return;
+                }
+
+                if (!Dlg.Confirm(api, "Start Automatic Backup Expiry?", Util.FormatSize(Bytes(plan)) + " is already older than you keep it.",
+                        PlanList(plan, "After this, old backups go to the Recycle Bin once a day. To stop being asked, switch Backup Expiry off in the Toolkit's Settings."),
+                        "Not Now", "Turn On and Clear"))
+                {
+                    return;
+                }
+
+                settings.Confirmed = true;
+                Save(settings);
+                int removed, failed;
+                long freed;
+                lock (working)
+                {
+                    Remove(plan, out removed, out freed, out failed);
+                }
+
+                AutoTasks.Ran(AutoTasks.Expiry);
+                Toast.Show(api, removed + " backup item(s) removed (" + Util.FormatSize(freed) + ")." + (failed > 0 ? " " + failed + " couldn't be removed." : string.Empty));
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Clean up: " + ex.Message);
+                api.Dialogs.ShowErrorMessage("The clean-up didn't finish:\n" + ex.Message, ToolkitPlugin.Title);
+            }
+        }
+
+        // ------------------------------------------------------------ the Cleanup page
+
+        private static Grid Row(params UIElement[] cells)
+        {
+            var grid = new Grid();
+            var widths = new[] { new GridLength(30), new GridLength(1, GridUnitType.Star), new GridLength(55), new GridLength(80), new GridLength(75), new GridLength(130) };
+            for (var i = 0; i < widths.Length; i++)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = widths[i] });
+                var cell = cells[i] as FrameworkElement;
+                if (cell != null)
+                {
+                    cell.VerticalAlignment = VerticalAlignment.Center;
+                    Grid.SetColumn(cell, i);
+                    grid.Children.Add(cell);
+                }
+            }
+
+            return grid;
+        }
+
+        private static TextBlock Right(string text)
+        {
+            var block = Ui.Text(text);
+            block.TextAlignment = TextAlignment.Right;
+            block.Margin = new Thickness(0, 0, 8, 0);
+            return block;
+        }
+
+        public UIElement View(Action<ToolEntry> pick, ToolEntry cleanNow, ToolEntry leftover, ToolEntry restore)
+        {
+            var settings = Load();
+            var groups = Find();
+            var page = new StackPanel();
+
+            var total = PageParts.Stat(Util.FormatSize(groups.Sum(g => g.Items.Sum(i => i.Size))), "All Backups", null);
+            var clear = PageParts.Stat("", "Can Be Cleared", Ui.Warn);
+            var ran = settings.Confirmed ? Ui.Ago(AutoTasks.LastRan(AutoTasks.Expiry)) : "Not Yet";
+            var stats = PageParts.Stats(total, clear, PageParts.Stat(AutoTasks.IsOn(AutoTasks.Expiry) ? ran : "Off", "Last Automatic Cleanup", null));
+            Action count = () =>
+            {
+                var bytes = Bytes(Plan(settings, groups));
+                ((TextBlock)clear.Children[0]).Text = bytes > 0 ? Util.FormatSize(bytes) : "0 MB";
+            };
+
+            var table = new StackPanel();
+            table.Children.Add(stats);
+            table.Children.Add(Row(null, Dlg.ColumnTitle("Kind"), Dlg.ColumnTitle("Items"), Dlg.ColumnTitle("     Size"), Dlg.ColumnTitle("    Oldest"), Dlg.ColumnTitle("Keep For")));
+            foreach (var each in groups)
+            {
+                var group = each;
+                var box = new CheckBox { IsChecked = Ticked(settings, group.Key) };
+                box.Click += delegate
+                {
+                    settings.Ticked[group.Key] = box.IsChecked == true;
+                    Save(settings);
+                    count();
+                };
+
+                var name = new StackPanel();
+                name.Children.Add(Ui.Text(group.Name));
+                var help = Ui.Muted(group.Help);
+                help.MaxWidth = double.PositiveInfinity;
+                name.Children.Add(help);
+
+                FrameworkElement keep;
+                if (group.Temp)
+                {
+                    keep = Ui.Muted("Always Cleared");
+                }
+                else
+                {
+                    var combo = new ComboBox { Width = 120, HorizontalAlignment = HorizontalAlignment.Left };
+                    foreach (var choice in KeepNames)
+                    {
+                        combo.Items.Add(new ComboBoxItem { Content = choice });
+                    }
+
+                    combo.SelectedIndex = Math.Max(0, Array.IndexOf(KeepChoices, Keep(settings, group.Key)));
+                    combo.SelectionChanged += delegate
+                    {
+                        settings.KeepDays[group.Key] = KeepChoices[Math.Max(0, combo.SelectedIndex)];
+                        Save(settings);
+                        count();
+                    };
+                    keep = combo;
+                }
+
+                var oldest = group.Items.Count == 0 ? "-" : (int)(DateTime.Now - group.Items.Min(i => i.Date)).TotalDays + " days";
+                var size = group.Items.Count == 0 ? "-" : Util.FormatSize(group.Items.Sum(i => i.Size));
+                table.Children.Add(new Border
+                {
+                    BorderBrush = Tk.TileBorderBrush,
+                    BorderThickness = new Thickness(0, 1, 0, 0),
+                    Padding = new Thickness(0, 7, 0, 7),
+                    Child = Row(box, name, Right(group.Items.Count.ToString("N0")), Right(size), Right(oldest), keep)
+                });
+            }
+
+            var buttons = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };
+            var clean = Ui.Button("Clean Up Now", () => pick(cleanNow));
+            clean.Tag = Look.Primary;
+            buttons.Children.Add(clean);
+            var open = Ui.Button("Open Folder", null);
+            var menu = new ContextMenu();
+            foreach (var each in groups.Where(g => g.Folder != null))
+            {
+                var group = each;
+                var item = new MenuItem { Header = group.Name, IsEnabled = Directory.Exists(group.Folder) };
+                item.Click += delegate
+                {
+                    try
+                    {
+                        System.Diagnostics.Process.Start("explorer.exe", "\"" + group.Folder.TrimEnd('\\') + "\"");
+                    }
+                    catch (Exception ex)
+                    {
+                        Util.Log("Clean up: couldn't open a folder: " + ex.Message);
+                    }
+                };
+                menu.Items.Add(item);
+            }
+
+            Look.Dress(menu);
+            open.Click += delegate
+            {
+                menu.PlacementTarget = open;
+                menu.IsOpen = true;
+            };
+            buttons.Children.Add(open);
+            var note = Ui.Muted("Removes ticked items older than Keep For.");
+            note.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(note, Dock.Right);
+            buttons.Children.Add(note);
+            table.Children.Add(buttons);
+            count();
+
+            page.Children.Add(PageParts.Card("Storage", "Copies the Toolkit keeps so changes can be undone.", table));
+
+            var tools = new StackPanel();
+            tools.Children.Add(PageParts.ToolLine("Clean Up Leftover Data...", "Removes folders no add-on uses. Undo: Restore, or the Recycle Bin.", () => pick(leftover)));
+            tools.Children.Add(PageParts.ToolLine("Restore Extension Data...", "Puts folders back from a zip. Undo: clean them up again.", () => pick(restore)));
+            page.Children.Add(PageParts.Card("Extension Data", "Data folders belonging to add-ons.", tools));
+
+            Dlg.Dress(page);
+            return PageParts.Scroll(page);
         }
     }
 }

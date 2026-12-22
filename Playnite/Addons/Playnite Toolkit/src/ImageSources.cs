@@ -187,6 +187,45 @@ namespace PlayniteToolkit
             }
         }
 
+        /// <summary>Tries a saved key with one small request. Returns "Works", or what went wrong.</summary>
+        public async Task<string> Test(ImageSite site)
+        {
+            try
+            {
+                if (!IsReady(site))
+                {
+                    return "Not Set";
+                }
+
+                if (site == ImageSite.SteamGridDb)
+                {
+                    await Get("https://www.steamgriddb.com/api/v2/search/autocomplete/portal", Open(Load().SteamGridDb));
+                }
+                else if (site == ImageSite.Rawg)
+                {
+                    await Get("https://api.rawg.io/api/games?page_size=1&key=" + Uri.EscapeDataString(Open(Load().Rawg)), null);
+                }
+                else
+                {
+                    var pair = Twitch();
+                    var auth = await Send(new HttpRequestMessage(HttpMethod.Post, "https://id.twitch.tv/oauth2/token?client_id=" +
+                        Uri.EscapeDataString(pair[0]) + "&client_secret=" + Uri.EscapeDataString(pair[1]) + "&grant_type=client_credentials"));
+                    var request = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/games");
+                    request.Content = new StringContent("fields name; limit 1;", Encoding.UTF8, "text/plain");
+                    request.Headers.TryAddWithoutValidation("Client-ID", pair[0]);
+                    request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + Util.Str(auth, "access_token"));
+                    await Send(request);
+                }
+
+                return "Works";
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Key test (" + SiteName(site) + "): " + ex.GetBaseException().GetType().Name);
+                return ex.Message.Contains("refused") || ex.Message.Contains("HTTP 400") ? "Key Refused" : "No Answer";
+            }
+        }
+
         /// <summary>The Twitch pair: ours, else the one Screenshot Gallery has.</summary>
         private string[] Twitch()
         {
