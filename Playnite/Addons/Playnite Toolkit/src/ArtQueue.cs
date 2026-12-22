@@ -192,6 +192,7 @@ namespace PlayniteToolkit
             panel.Children.Add(cards);
 
             panel.Children.Add(JobStrip(pick, queue, extras, rebuild));
+            panel.Children.Add(AppImageStrip(pick, rebuild));
             return panel;
         }
 
@@ -338,6 +339,105 @@ namespace PlayniteToolkit
 
             var card = Card(inside);
             card.Margin = new Thickness(0, 20, 0, 0);
+            return card;
+        }
+
+        /// <summary>The Create App Images strip: builds images for apps in batches, with no preview.</summary>
+        private UIElement AppImageStrip(Action<ToolEntry> pick, Action rebuild)
+        {
+            var status = updates.AppImageNow();
+            var inside = new StackPanel();
+            var title = Text("Create App Images");
+            title.FontSize = 15;
+            title.FontWeight = FontWeights.Bold;
+            inside.Children.Add(title);
+            var note = Text("Builds the gradient header, cover and background for apps from their logos. Earlier images are backed up.");
+            note.Foreground = Tk.MutedBrush;
+            note.FontSize = 12;
+            note.Margin = new Thickness(0, 2, 0, 0);
+            inside.Children.Add(note);
+
+            var whichBar = Ui.Segmented(new List<string> { "Missing (" + status.Missing.ToString("N0") + ")", "All Apps (" + status.Total.ToString("N0") + ")" }, status.All ? 1 : 0, index =>
+            {
+                updates.SetAppJob(index == 1, null);
+                inside.Dispatcher.BeginInvoke(rebuild);
+            });
+            var sizeLabels = MediaBorders.JobSizes.Select(count => count.ToString()).ToList();
+            var sizeBar = Ui.Segmented(sizeLabels, Array.IndexOf(MediaBorders.JobSizes, status.Size), index =>
+            {
+                updates.SetAppJob(null, MediaBorders.JobSizes[index]);
+                inside.Dispatcher.BeginInvoke(rebuild);
+            });
+            var pickers = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+            var whichField = Field("Which Apps", whichBar, HorizontalAlignment.Left);
+            var sizeField = Field("Apps per Batch", sizeBar, HorizontalAlignment.Left);
+            whichField.Margin = new Thickness(0, 0, 28, 8);
+            sizeField.Margin = new Thickness(0, 0, 0, 8);
+            pickers.Children.Add(whichField);
+            pickers.Children.Add(sizeField);
+            inside.Children.Add(pickers);
+
+            var percent = status.Total == 0 ? 100 : status.WithImages * 100 / status.Total;
+            var head = Text(status.Total == 0 ? "No Apps Yet" : percent + "% Complete");
+            head.FontSize = 22;
+            head.FontWeight = FontWeights.Bold;
+            head.Margin = new Thickness(0, 16, 0, 0);
+            inside.Children.Add(head);
+            var sub = Text(status.Total == 0 ? "No entries are in an \"Apps (...)\" category."
+                : status.Left == 0 ? (status.All ? "Every App Done This Round" : "Every App With a Logo Has Images")
+                : status.All ? "Batch " + status.Batch + " of " + status.Batches + " \u00B7 " + status.Left.ToString("N0") + " Apps Left"
+                : status.Left.ToString("N0") + (status.Left == 1 ? " App Left" : " Apps Left"));
+            sub.Foreground = Tk.MutedBrush;
+            inside.Children.Add(sub);
+            var bar = Ui.Bar(percent / 100.0);
+            bar.Margin = new Thickness(0, 8, 0, 0);
+            inside.Children.Add(bar);
+
+            var buttons = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
+            var start = Ui.Button(status.All && status.Left == 0 ? "Start Again" : "Create Images", () =>
+            {
+                RunSafely(updates.RunAppImageBatch);
+                rebuild();
+            });
+            start.Tag = Look.Primary;
+            start.Padding = new Thickness(18, 6, 18, 6);
+            start.IsEnabled = status.Total > 0 && (status.All || status.Missing > 0);
+            buttons.Children.Add(start);
+            if (status.NoLogo.Count > 0)
+            {
+                var noLogo = Ui.Button("Apps Without a Logo (" + status.NoLogo.Count + ")...", () => pick(new ToolEntry("Images", "Apps Without a Logo", string.Empty, updates.ShowAppsWithoutLogo)));
+                noLogo.Padding = new Thickness(14, 6, 14, 6);
+                buttons.Children.Add(noLogo);
+            }
+
+            var moreMenu = new ContextMenu();
+            var restore = new MenuItem { Header = "Restore Last Batch" + (status.LastCount > 0 ? " (" + status.LastCount + ")" : string.Empty) + "...", IsEnabled = status.LastCount > 0 };
+            restore.Click += delegate { pick(new ToolEntry("Images", "Restore Last Batch", string.Empty, updates.RestoreLastAppBatch)); };
+            moreMenu.Items.Add(restore);
+            var openLogos = new MenuItem { Header = "Open Logos Folder" };
+            openLogos.Click += delegate { updates.OpenLogos(); };
+            moreMenu.Items.Add(openLogos);
+            Look.Dress(moreMenu);
+            var moreButton = new Button { Content = "More \u25BE", Padding = new Thickness(14, 6, 14, 6) };
+            moreButton.Click += delegate
+            {
+                moreMenu.PlacementTarget = moreButton;
+                moreMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+                moreMenu.IsOpen = true;
+            };
+            buttons.Children.Add(moreButton);
+            inside.Children.Add(buttons);
+            if (status.NoLogo.Count > 0)
+            {
+                var warning = Text(status.NoLogo.Count + (status.NoLogo.Count == 1 ? " app has" : " apps have") + " no logo in the Logos folder, so no images can be built for " + (status.NoLogo.Count == 1 ? "it" : "them") + " yet.");
+                warning.Foreground = new SolidColorBrush(Ui.Warn);
+                warning.FontSize = 12;
+                warning.Margin = new Thickness(0, 10, 0, 0);
+                inside.Children.Add(warning);
+            }
+
+            var card = Card(inside);
+            card.Margin = new Thickness(0, 14, 0, 0);
             return card;
         }
 

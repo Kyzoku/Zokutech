@@ -34,19 +34,34 @@ namespace PlayniteToolkit
         /// <summary>True for a color you typed: it becomes the circuit's main shade, not just its hue.</summary>
         public bool Exact;
 
+        /// <summary>True to draw the circuit picture behind the logo; otherwise a color gradient, the default.</summary>
+        public bool UseCircuit;
+
+        /// <summary>True when a circuit picture was given, so UseCircuit can be chosen.</summary>
+        public bool HasCircuit { get { return circuit.Length > 0; } }
+
         public ArtPainter(string circuitFile, string fontFile)
         {
-            var picture = MediaBorders.Load(circuitFile);
-            circuit = Bytes(picture);
-            circuitWidth = picture.PixelWidth;
-            circuitHeight = picture.PixelHeight;
-            var sum = 0.0;
-            for (var i = 0; i < circuit.Length; i += 4)
+            if (circuitFile != null)
             {
-                sum += (circuit[i] + circuit[i + 1] + circuit[i + 2]) / 3.0;
+                var picture = MediaBorders.Load(circuitFile);
+                circuit = Bytes(picture);
+                circuitWidth = picture.PixelWidth;
+                circuitHeight = picture.PixelHeight;
+                var sum = 0.0;
+                for (var i = 0; i < circuit.Length; i += 4)
+                {
+                    sum += (circuit[i] + circuit[i + 1] + circuit[i + 2]) / 3.0;
+                }
+
+                average = Math.Max(1, Math.Min(254, sum / (circuit.Length / 4)));
+            }
+            else
+            {
+                circuit = new byte[0];
+                average = 128;
             }
 
-            average = Math.Max(1, Math.Min(254, sum / (circuit.Length / 4)));
             this.fontFile = OwnCopy(fontFile);
         }
 
@@ -80,7 +95,7 @@ namespace PlayniteToolkit
             var face = Face();
             var capital = Words("CURRENT", face, 22).Bounds.Height;
             var line = Math.Round(border + pad + capital + pad);
-            var art = Circuit(460 - 4, (int)(h - line - 2 - border), tint);
+            var art = Backdrop(460 - 4, (int)(h - line - 2 - border), tint);
             return Render(460, 215, dc =>
             {
                 dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h), BorderPixels.IconRadius, BorderPixels.IconRadius));
@@ -100,39 +115,60 @@ namespace PlayniteToolkit
             });
         }
 
-        /// <summary>600 x 900, square, logo over name, 2px black border.</summary>
+        /// <summary>600 x 900, square: the logo on the backdrop, the name in a band at the bottom, 2px black border.</summary>
         public BitmapSource Cover(BitmapSource logo, Color tint, string name)
         {
-            var art = Circuit(600, 900, tint);
+            const double bandTop = 740;
+            var art = Backdrop(600, 900, tint);
             var face = Face();
             double size;
-            var lines = Wrap(name, face, 530, out size);
+            var lines = Balanced(name, face, 500, out size);
             return Render(600, 900, dc =>
             {
                 dc.DrawImage(art, new Rect(0, 0, 600, 900));
-                Logo(dc, logo, 300, 320, 420 * CoverScale, 350 * CoverScale, Deep(tint));
-                var height = size * 1.15;
+                // the logo is centered in the space above the name band
+                Logo(dc, logo, 300, bandTop / 2, 520 * CoverScale, 560 * CoverScale, Deep(tint));
+                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)), null, new Rect(0, bandTop, 600, 900 - bandTop));
+                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), null, new Rect(0, bandTop, 600, 2));
+                var height = size * 1.12;
+                var middle = bandTop + (900 - bandTop) / 2;
                 for (var i = 0; i < lines.Count; i++)
                 {
-                    Centered(dc, Words(lines[i], face, size), 300, 710 + (i - (lines.Count - 1) / 2.0) * height, 540, Deep(tint), 14);
+                    Centered(dc, Words(lines[i], face, size), 300, middle + (i - (lines.Count - 1) / 2.0) * height, 520, Deep(tint), 8);
                 }
 
                 Frame(dc, 600, 900);
             });
         }
 
-        /// <summary>1920 x 620, the circuit, 2px black border.</summary>
-        public BitmapSource Background(Color tint)
+        /// <summary>1920 x 620: the backdrop with a faint logo right of center, 2px black border.</summary>
+        public BitmapSource Background(Color tint, BitmapSource logo)
         {
-            var art = Circuit(1920, 620, tint);
+            var art = Backdrop(1920, 620, tint);
+            var watermark = logo != null && !(UseCircuit && HasCircuit);
             return Render(1920, 620, dc =>
             {
                 dc.DrawImage(art, new Rect(0, 0, 1920, 620));
+                if (watermark)
+                {
+                    var scale = Math.Min(760.0 / logo.PixelWidth, 440.0 / logo.PixelHeight);
+                    var w = logo.PixelWidth * scale;
+                    var h = logo.PixelHeight * scale;
+                    dc.PushOpacity(0.22);
+                    dc.DrawImage(logo, new Rect(1920 * 0.68 - w / 2, 310 - h / 2, w, h));
+                    dc.Pop();
+                }
+
                 Frame(dc, 1920, 620);
             });
         }
 
-        /// <summary>The logo's strongest color; grey for a logo without one.</summary>
+        public BitmapSource Background(Color tint)
+        {
+            return Background(tint, null);
+        }
+
+        /// <summary>The logo's most vivid color; a neutral steel blue for a logo that is white, grey or black.</summary>
         public static Color Tint(BitmapSource logo)
         {
             var data = Bytes(logo);
@@ -149,23 +185,25 @@ namespace PlayniteToolkit
                 total++;
                 double hue, sat, value;
                 ToHsv(Color.FromRgb(data[i + 2], data[i + 1], data[i]), out hue, out sat, out value);
-                if (sat < 0.15 || value < 0.2)
+                if (sat < 0.2 || value < 0.25)
                 {
                     continue;
                 }
 
+                // vivid shades count for much more than pale ones, so a muddy mix doesn't win
                 var bin = (int)(hue / 10) % 36;
-                weight[bin] += sat * value;
-                saturation[bin] += sat * value * sat;
+                var vivid = sat * sat * value;
+                weight[bin] += vivid;
+                saturation[bin] += sat * vivid;
             }
 
             var best = Array.IndexOf(weight, weight.Max());
-            if (weight[best] <= total * 0.01)
+            if (weight[best] <= total * 0.004)
             {
-                return Rgb(128, 128, 128);
+                return Rgb(72, 92, 128);
             }
 
-            return FromHsv(best * 10 + 5, saturation[best] / weight[best], 0.8);
+            return FromHsv(best * 10 + 5, Math.Max(0.6, Math.Min(1.0, saturation[best] / weight[best])), 0.8);
         }
 
         /// <summary>Cuts away the see-through margin around a logo.</summary>
@@ -210,6 +248,42 @@ namespace PlayniteToolkit
             {
                 encoder.Save(stream);
             }
+        }
+
+        /// <summary>What goes behind the logo: the circuit if chosen and available, otherwise the gradient.</summary>
+        private BitmapSource Backdrop(int width, int height, Color tint)
+        {
+            return UseCircuit && HasCircuit ? Circuit(width, height, tint) : Gradient(width, height, tint);
+        }
+
+        /// <summary>The app's color fading from the top to near black, with a faint grid and dark corners.</summary>
+        private static BitmapSource Gradient(int width, int height, Color tint)
+        {
+            var top = Mix(Colors.Black, tint, 0.8);
+            var bottom = Mix(Colors.Black, tint, 0.07);
+            var data = new byte[width * height * 4];
+            double cx = width / 2.0, cy = height / 2.0;
+            for (var y = 0; y < height; y++)
+            {
+                var fall = Math.Pow((double)y / Math.Max(1, height - 1), 0.85);
+                var r = top.R + (bottom.R - top.R) * fall;
+                var g = top.G + (bottom.G - top.G) * fall;
+                var b = top.B + (bottom.B - top.B) * fall;
+                var dy = (y - cy) / cy;
+                for (var x = 0; x < width; x++)
+                {
+                    var dx = (x - cx) / cx;
+                    var shade = 1 - 0.4 * Math.Min(1.0, (dx * dx + dy * dy) / 2);
+                    var lift = (x % 48 == 0 || y % 48 == 0) ? 0.06 : 0.0; // the faint grid
+                    var i = (y * width + x) * 4;
+                    data[i] = (byte)Math.Min(255, (b + (255 - b) * lift) * shade);
+                    data[i + 1] = (byte)Math.Min(255, (g + (255 - g) * lift) * shade);
+                    data[i + 2] = (byte)Math.Min(255, (r + (255 - r) * lift) * shade);
+                    data[i + 3] = 255;
+                }
+            }
+
+            return Picture(width, height, data);
         }
 
         /// <summary>The grey circuit, cut to shape and colored; a bright result is dimmed evenly.</summary>
@@ -471,6 +545,62 @@ namespace PlayniteToolkit
             dc.DrawGeometry(null, new Pen(new SolidColorBrush(outline), thickness) { LineJoin = PenLineJoin.Round }, words);
             dc.DrawGeometry(Brushes.White, null, words);
             dc.Pop();
+        }
+
+        /// <summary>One line if it fits at a good size, else two lines of about equal length, else as many as needed.</summary>
+        private static List<string> Balanced(string name, Typeface face, double maxWidth, out double size)
+        {
+            var words = name.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            for (size = 64; size >= 34; size -= 2)
+            {
+                var at = size;
+                Func<string, double> width = t => Words(t, face, at).Bounds.Width;
+                if (width(name) <= maxWidth)
+                {
+                    return new List<string> { name };
+                }
+
+                if (size > 52 || words.Length < 2)
+                {
+                    continue;
+                }
+
+                string[] best = null;
+                var bestWidth = double.MaxValue;
+                for (var i = 1; i < words.Length; i++)
+                {
+                    var first = string.Join(" ", words.Take(i).ToArray());
+                    var second = string.Join(" ", words.Skip(i).ToArray());
+                    var wider = Math.Max(width(first), width(second));
+                    if (wider < bestWidth)
+                    {
+                        bestWidth = wider;
+                        best = new[] { first, second };
+                    }
+                }
+
+                if (best != null && bestWidth <= maxWidth)
+                {
+                    return new List<string> { best[0], best[1] };
+                }
+            }
+
+            size = 34;
+            var lines = new List<string>();
+            foreach (var word in words)
+            {
+                var joined = lines.Count == 0 ? word : lines[lines.Count - 1] + " " + word;
+                if (lines.Count > 0 && Words(joined, face, size).Bounds.Width <= maxWidth)
+                {
+                    lines[lines.Count - 1] = joined;
+                }
+                else
+                {
+                    lines.Add(word);
+                }
+            }
+
+            return lines;
         }
 
         /// <summary>One line if it fits well, else two, else as many as needed.</summary>

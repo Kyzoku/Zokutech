@@ -1,33 +1,166 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Markup;
 using System.Windows.Media;
 using Playnite.SDK.Models;
 
 namespace PlayniteToolkit
 {
-    /// <summary>One screen for every app: a list with search and filters, and actions on the ticked apps.</summary>
+    /// <summary>
+    /// The Apps page: every app in a list with filters and one main Check for Updates button, plus a bar for the ticked apps.
+    /// Built like the Games page: tiles, theme colors, one main button.
+    /// </summary>
     internal partial class AppUpdates
     {
-        private class AppLine
+        /// <summary>The widths of the resizable Apps columns (App, Age, Version, Source), shared by the header and every row.</summary>
+        public class AppCols : INotifyPropertyChanged
+        {
+            private readonly double[] w = { 260, 170, 100, 220 };
+
+            public event PropertyChangedEventHandler PropertyChanged;
+
+            public GridLength W0 { get { return new GridLength(w[0]); } }
+            public GridLength W1 { get { return new GridLength(w[1]); } }
+            public GridLength W2 { get { return new GridLength(w[2]); } }
+            public GridLength W3 { get { return new GridLength(w[3]); } }
+
+            public double Get(int index)
+            {
+                return w[index];
+            }
+
+            public void Set(int index, double value)
+            {
+                w[index] = Math.Max(50, value);
+                var handler = PropertyChanged;
+                if (handler != null)
+                {
+                    handler(this, new PropertyChangedEventArgs("W" + index));
+                }
+            }
+
+            public string Text()
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                return string.Join(",", w.Select(x => Math.Round(x).ToString(inv)).ToArray());
+            }
+
+            public void Load(string text)
+            {
+                var parts = (text ?? string.Empty).Split(',');
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                var parsed = new double[w.Length];
+                if (parts.Length != w.Length)
+                {
+                    return; // an older file with another column layout
+                }
+
+                for (var i = 0; i < w.Length; i++)
+                {
+                    if (!double.TryParse(parts[i], System.Globalization.NumberStyles.Float, inv, out parsed[i]) || parsed[i] < 50)
+                    {
+                        return;
+                    }
+                }
+
+                for (var i = 0; i < w.Length; i++)
+                {
+                    w[i] = parsed[i];
+                }
+            }
+        }
+
+        /// <summary>One row of the Apps page.</summary>
+        public class AppLine : INotifyPropertyChanged
         {
             public Guid Id;
-            public string Name;
-            public string Age;
-            public string Version;
-            public string Source;
-            public string Status;
+            public AppCols Cols { get; set; }
+            public string Name { get; set; }
+            public string Age { get; set; }
+            public string Version { get; set; }
+            public string Source { get; set; }
+            public string StatusText { get; set; }
+            public string StatusTip { get; set; }
+            public Brush StatusBrush { get; set; }
+            public bool UpdateFound;
+            public bool CheckDue;
+            public bool NoSource;
             public bool NoArt;
             public bool NotInstalled;
             public bool NoFile;
-            public CheckBox Tick;
-            public FrameworkElement Row;
+            public Action TickChanged;
+
+            private bool ticked;
+
+            public event PropertyChangedEventHandler PropertyChanged;
+
+            public bool IsTicked
+            {
+                get { return ticked; }
+                set
+                {
+                    if (ticked == value)
+                    {
+                        return;
+                    }
+
+                    ticked = value;
+                    var handler = PropertyChanged;
+                    if (handler != null)
+                    {
+                        handler(this, new PropertyChangedEventArgs("IsTicked"));
+                    }
+
+                    if (TickChanged != null)
+                    {
+                        TickChanged();
+                    }
+                }
+            }
         }
 
         private static readonly string[] Filters = { "All", "Update Found", "Check Due", "No Images", "No Source", "Not Installed", "No Installed File" };
+
+        private static readonly string[] FilterHelp =
+        {
+            "Every app. Pick a filter to narrow the list.",
+            "A newer version was found. Review Found Updates shows what changes.",
+            "Apps you check yourself that are due for a look.",
+            "Apps with no Toolkit images yet. Create App Images builds them.",
+            "Apps with no place to check for updates. Edit Source sets one.",
+            "Apps whose files are gone. Check Installed finds them.",
+            "Apps with no file to tell if they are installed. Set Installed File picks one."
+        };
+
+        // what the page keeps when it is drawn again after a tool ran
+        private static string appsSearch = string.Empty;
+        private static HashSet<Guid> appsTicked = new HashSet<Guid>();
+        private static int appsSort = 1; // header column: 1 App, 2 Age, 3 Version, 4 Source, 5 Status
+        private static bool appsSortDown;
+        private static readonly string[] AppSortProperties = { null, "Name", "Age", "Version", "Source", "StatusText" };
+
+        private const string AppRowXaml =
+            "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
+            "<Grid Height='30'>" +
+            "<Grid.ColumnDefinitions>" +
+            "<ColumnDefinition Width='34'/><ColumnDefinition Width='{Binding Cols.W0}'/><ColumnDefinition Width='{Binding Cols.W1}'/>" +
+            "<ColumnDefinition Width='{Binding Cols.W2}'/><ColumnDefinition Width='{Binding Cols.W3}'/>" +
+            "<ColumnDefinition Width='*' MinWidth='120'/>" +
+            "</Grid.ColumnDefinitions>" +
+            "<CheckBox Grid.Column='0' IsChecked='{Binding IsTicked, Mode=TwoWay}' VerticalAlignment='Center' Margin='10,0,0,0' Background='@CONTROL@' BorderBrush='@MUTED@'/>" +
+            "<TextBlock Grid.Column='1' Text='{Binding Name}' ToolTip='{Binding Name}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='{DynamicResource TextBrush}'/>" +
+            "<TextBlock Grid.Column='2' Text='{Binding Age}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='@MUTED@'/>" +
+            "<TextBlock Grid.Column='3' Text='{Binding Version}' ToolTip='{Binding Version}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='{DynamicResource TextBrush}'/>" +
+            "<TextBlock Grid.Column='4' Text='{Binding Source}' ToolTip='{Binding Source}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='@MUTED@'/>" +
+            "<TextBlock Grid.Column='5' Text='{Binding StatusText}' ToolTip='{Binding StatusTip}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='{Binding StatusBrush}'/>" +
+            "</Grid></DataTemplate>";
 
         public UIElement AppsView(Action<ToolEntry> pick)
         {
@@ -36,6 +169,25 @@ namespace PlayniteToolkit
             var due = new HashSet<Guid>(Due(state).Select(a => a.Id));
             var pending = new HashSet<Guid>(state.Pending.Select(p => p.Id));
             var withFile = new HashSet<Guid>(LoadInstalled().Files.Keys);
+
+            // column widths: dragging a header edge changes them, and they are kept between sessions
+            var cols = new AppCols();
+            var colFile = ToolkitWindow.SizeFile == null ? null
+                : Path.Combine(Path.GetDirectoryName(ToolkitWindow.SizeFile), "apps-columns.txt");
+            try
+            {
+                if (colFile != null && File.Exists(colFile))
+                {
+                    cols.Load(File.ReadAllText(colFile));
+                }
+            }
+            catch (Exception)
+            {
+            }
+
+            var good = new SolidColorBrush(Ui.Good);
+            var warn = new SolidColorBrush(Ui.Warn);
+            var bad = new SolidColorBrush(Ui.Bad);
             var lines = new List<AppLine>();
             foreach (var app in Apps(state).OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase))
             {
@@ -47,309 +199,402 @@ namespace PlayniteToolkit
 
                 var age = string.Join(" ", ArtPainter.Labels[StatusOf(game)].Split(' ')
                     .Select(w => w.Substring(0, 1) + w.Substring(1).ToLowerInvariant()).ToArray());
-                lines.Add(new AppLine
+                var status = pending.Contains(app.Id) ? "Update Found"
+                    : app.Source == null ? "No Source"
+                    : due.Contains(app.Id) ? "Check Due"
+                    : Checkable(app) ? "Up to Date" : "Manual";
+                var line = new AppLine
                 {
                     Id = app.Id,
+                    Cols = cols,
                     Name = app.Name,
                     Age = age,
                     Version = app.Version ?? string.Empty,
                     Source = app.Source ?? "none",
-                    Status = pending.Contains(app.Id) ? "Update Found"
-                        : app.Source == null ? "No Source"
-                        : due.Contains(app.Id) ? "Check Due"
-                        : Checkable(app) ? "Up to Date" : "Manual",
+                    UpdateFound = status == "Update Found",
+                    CheckDue = status == "Check Due",
+                    NoSource = status == "No Source",
                     NoArt = !art.Games.ContainsKey(app.Id),
                     NotInstalled = !game.IsInstalled,
                     NoFile = !withFile.Contains(app.Id)
-                });
+                };
+                line.StatusText = line.NotInstalled ? "Not Installed" : status;
+                line.StatusTip = line.NotInstalled ? "Not Installed (" + status + ")" : status;
+                line.StatusBrush = line.NotInstalled ? (Brush)bad
+                    : line.UpdateFound ? (Brush)good
+                    : (line.CheckDue || line.NoSource) ? (Brush)warn
+                    : Tk.MutedBrush;
+                line.IsTicked = appsTicked.Contains(app.Id);
+                lines.Add(line);
             }
 
             var filter = StartFilter;
             StartFilter = 0;
-            var search = new TextBox { Width = 260, Padding = new Thickness(6, 4, 6, 4), FontSize = 12, VerticalContentAlignment = VerticalAlignment.Center };
-            var hint = new TextBlock { Text = "Search Apps...", IsHitTestVisible = false, Opacity = 0.5, FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            var searchBox = new Grid { Margin = new Thickness(0, 0, 6, 0) };
-            searchBox.Children.Add(search);
-            searchBox.Children.Add(hint);
-            var clearButton = new Button { Content = "Clear", Padding = new Thickness(12, 4, 12, 4) };
-            var count = Note(string.Empty);
-            count.VerticalAlignment = VerticalAlignment.Center;
-            var message = Note(string.Empty);
-            message.Foreground = Brushes.OrangeRed;
-            var filterButtons = new List<Button>();
+            var counts = new[]
+            {
+                lines.Count, lines.Count(l => l.UpdateFound), lines.Count(l => l.CheckDue), lines.Count(l => l.NoArt),
+                lines.Count(l => l.NoSource), lines.Count(l => l.NotInstalled), lines.Count(l => l.NoFile)
+            };
+
+            Func<AppLine, bool> matches = l => filter == 0 || (filter == 1 && l.UpdateFound) || (filter == 2 && l.CheckDue)
+                || (filter == 3 && l.NoArt) || (filter == 4 && l.NoSource) || (filter == 5 && l.NotInstalled) || (filter == 6 && l.NoFile);
+
+            // ---- the list
+            var template = (DataTemplate)XamlReader.Parse(Tk.Fill(AppRowXaml));
+            var itemStyle = (Style)XamlReader.Parse(Tk.Fill(ItemStyleXaml));
+            var view = CollectionViewSource.GetDefaultView(lines);
+            var list = new ListBox
+            {
+                ItemsSource = view,
+                ItemTemplate = template,
+                ItemContainerStyle = itemStyle,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0),
+                SelectionMode = SelectionMode.Single
+            };
+            var panelFactory = new FrameworkElementFactory(typeof(VirtualizingStackPanel));
+            list.ItemsPanel = new ItemsPanelTemplate(panelFactory);
+            ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Visible);
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+            ScrollViewer.SetCanContentScroll(list, true);
+            VirtualizingPanel.SetIsVirtualizing(list, true);
+            VirtualizingPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
+
+            // ---- the top tile: filters and search, then what the filter means and the main button
+            var search = new TextBox { Width = 210, Padding = new Thickness(8, 5, 8, 5), FontSize = 12, BorderThickness = new Thickness(0), Background = Brushes.Transparent, Text = appsSearch ?? string.Empty };
+            var hint = Ui.Text("Search Apps...");
+            hint.FontSize = 12;
+            hint.Foreground = Tk.MutedBrush;
+            hint.IsHitTestVisible = false;
+            hint.Margin = new Thickness(12, 0, 0, 0);
+            hint.VerticalAlignment = VerticalAlignment.Center;
+            hint.HorizontalAlignment = HorizontalAlignment.Left;
+            var searchGrid = new Grid();
+            searchGrid.Children.Add(search);
+            searchGrid.Children.Add(hint);
+            var searchFrame = GameTile(searchGrid, new Thickness(0));
+            searchFrame.Margin = new Thickness(12, 0, 0, 8);
+            searchFrame.VerticalAlignment = VerticalAlignment.Top;
+
+            var chips = new List<Button>();
+            var chipRow = new WrapPanel();
+            var count = Ui.Muted(string.Empty);
+            var help = Ui.Muted(string.Empty);
+            var tickText = Ui.Text(string.Empty);
+            tickText.VerticalAlignment = VerticalAlignment.Center;
+            tickText.Margin = new Thickness(0, 0, 14, 0);
+            var bottom = (Border)null;
+            var bulk = false;
+
+            var titles = new[] { null, "App", "Age", "Version", "Source", "Status" };
+            var sortTitles = new List<TextBlock>();
+            for (var k = 0; k < titles.Length; k++)
+            {
+                sortTitles.Add(null);
+            }
 
             Action apply = () =>
             {
+                appsSearch = search.Text;
                 var text = search.Text.Trim();
-                var shown = 0;
-                foreach (var line in lines)
+                view.Filter = o =>
                 {
-                    var ok = (text.Length == 0 || line.Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0)
-                        && (filter == 0
-                            || (filter == 1 && line.Status == "Update Found")
-                            || (filter == 2 && line.Status == "Check Due")
-                            || (filter == 3 && line.NoArt)
-                            || (filter == 4 && line.Status == "No Source")
-                            || (filter == 5 && line.NotInstalled)
-                            || (filter == 6 && line.NoFile));
-                    line.Row.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
-                    if (ok)
-                    {
-                        shown++;
-                    }
+                    var l = (AppLine)o;
+                    return matches(l) && (text.Length == 0 || l.Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0);
+                };
+                view.SortDescriptions.Clear();
+                var direction = appsSortDown ? ListSortDirection.Descending : ListSortDirection.Ascending;
+                view.SortDescriptions.Add(new SortDescription(AppSortProperties[appsSort], direction));
+                if (appsSort != 1)
+                {
+                    view.SortDescriptions.Add(new SortDescription("Name", ListSortDirection.Ascending));
                 }
 
-                for (var i = 0; i < filterButtons.Count; i++)
+                for (var k = 1; k < sortTitles.Count; k++)
                 {
-                    filterButtons[i].Tag = i == filter ? Look.Selected : null;
+                    sortTitles[k].Text = titles[k] + (k == appsSort ? (appsSortDown ? "  \u25BC" : "  \u25B2") : string.Empty);
+                }
+
+                view.Refresh();
+                count.Text = "Showing " + view.Cast<object>().Count().ToString("N0") + " of " + lines.Count.ToString("N0") + " Apps";
+                help.Text = FilterHelp[filter];
+                for (var i = 0; i < chips.Count; i++)
+                {
+                    chips[i].Tag = i == filter ? Look.Selected : null;
                 }
 
                 hint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-                count.Text = "   " + shown + " of " + lines.Count + " shown, " + lines.Count(l => l.Tick.IsChecked == true) + " ticked";
             };
 
-            var searchRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
-            searchRow.Children.Add(searchBox);
-            searchRow.Children.Add(clearButton);
-            searchRow.Children.Add(count);
-            search.TextChanged += delegate { apply(); };
-            clearButton.Click += delegate
+            Action ticksChanged = () =>
             {
-                search.Text = string.Empty;
-                apply();
+                var ticked = lines.Where(l => l.IsTicked).Select(l => l.Id).ToList();
+                appsTicked = new HashSet<Guid>(ticked);
+                tickText.Text = ticked.Count + " Ticked";
+                if (bottom != null)
+                {
+                    bottom.Visibility = ticked.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                }
             };
+            foreach (var line in lines)
+            {
+                line.TickChanged = () =>
+                {
+                    if (!bulk)
+                    {
+                        ticksChanged();
+                    }
+                };
+            }
 
-            var filterRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
             for (var i = 0; i < Filters.Length; i++)
             {
                 var index = i;
-                var button = new Button { Content = Filters[i], Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
-                button.Click += delegate
+                var chip = new Button { Content = Filters[i] + "  " + counts[i].ToString("N0"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 8) };
+                chip.Click += delegate
                 {
                     filter = index;
                     apply();
                 };
-                filterButtons.Add(button);
-                filterRow.Children.Add(button);
+                chips.Add(chip);
+                chipRow.Children.Add(chip);
             }
 
-            // tools that work on the whole library, so they need no ticks
-            var tools = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-            Action<string, Action> tool = (text, run) =>
+            search.TextChanged += delegate { apply(); };
+
+            var chipLine = new DockPanel();
+            DockPanel.SetDock(searchFrame, Dock.Right);
+            chipLine.Children.Add(searchFrame);
+            chipLine.Children.Add(chipRow);
+
+            Action<string, Action> run = (text, action) => pick(new ToolEntry("Apps", text, string.Empty, action));
+
+            // the gear: everything that isn't the daily job, each with a sentence on what it does
+            var gearMenu = new ContextMenu();
+            Action<string, string, Action> gearItem = (text, about, action) =>
             {
-                var button = new Button { Content = text, Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 6) };
-                button.Click += delegate { pick(new ToolEntry("Apps", text, string.Empty, run)); };
-                tools.Children.Add(button);
+                var stack = new StackPanel { Margin = new Thickness(0, 2, 0, 2) };
+                var name = Ui.Text(text);
+                name.TextWrapping = TextWrapping.NoWrap;
+                var note = Ui.Muted(about);
+                note.Margin = new Thickness(0, 1, 0, 0);
+                note.MaxWidth = 340;
+                stack.Children.Add(name);
+                stack.Children.Add(note);
+                var entry = new MenuItem { Header = stack };
+                entry.Click += delegate { run(text, action); };
+                gearMenu.Items.Add(entry);
             };
-            tool("Check All for Updates", CheckNow);
-            tool("Review Found Updates", ReviewPending);
-            tool("Manual Checks Due", ShowManual);
-            tool("Download Waiting Installers", DownloadQueued);
-            tool("All Update Sources", EditSources);
-            tool("Update App Ages", ages.UpdateNow);
-            tool("Check Installed", CheckInstalledNow);
-            tool("Open Logos Folder", OpenLogos);
-
-            var top = new StackPanel();
-            top.Children.Add(tools);
-            top.Children.Add(searchRow);
-            top.Children.Add(filterRow);
-
-            // widths of the tick, App, Age, Version and Source columns; Status takes what is left. Dragging a title edge changes them.
-            var widths = new[] { 30.0, 300, 170, 110, 150 };
-            var widthFile = ToolkitWindow.SizeFile == null ? null
-                : System.IO.Path.Combine(System.IO.Path.GetDirectoryName(ToolkitWindow.SizeFile), "apps-columns.txt");
-            try
+            gearItem("Update Source List...", "Edit where each app is checked for updates.", EditSources);
+            gearItem("Update App Ages", "Refresh each app's Current / Discontinued label.", ages.UpdateNow);
+            gearItem("Check Installed", "Mark apps whose files are gone as Not Installed.", CheckInstalledNow);
+            gearItem("Open Logos Folder", "Add a logo named after the app to build its images.", OpenLogos);
+            gearMenu.Items.Add(new Separator());
+            gearItem("Review Found Updates...", "Open the updates waiting from the last check.", ReviewPending);
+            gearItem("Manual Checks Due...", "Apps you check yourself, with their pages.", ShowManual);
+            gearItem("Download Waiting Installers...", "Get installers for apps that have a new version.", DownloadQueued);
+            Look.Dress(gearMenu);
+            var gear = new Button { Content = "\uE713", FontFamily = new FontFamily(Ui.IconFont), Padding = new Thickness(11, 6, 11, 6), ToolTip = "More Tools" };
+            gear.Click += delegate
             {
-                if (widthFile != null && System.IO.File.Exists(widthFile))
-                {
-                    var saved = System.IO.File.ReadAllText(widthFile).Split(',');
-                    var inv = System.Globalization.CultureInfo.InvariantCulture;
-                    var parsed = new double[widths.Length];
-                    var good = saved.Length == widths.Length;
-                    for (var i = 0; good && i < widths.Length; i++)
-                    {
-                        good = double.TryParse(saved[i], System.Globalization.NumberStyles.Float, inv, out parsed[i]) && parsed[i] >= 30;
-                    }
+                gearMenu.PlacementTarget = gear;
+                gearMenu.Placement = PlacementMode.Bottom;
+                gearMenu.IsOpen = true;
+            };
 
-                    if (good)
-                    {
-                        widths = parsed;
-                    }
-                }
+            var checkAll = new Button { Content = "Check for Updates", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), Tag = Look.Primary };
+            checkAll.Click += delegate { run("Check for App Updates", CheckNow); };
+            var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
+            var last = Ui.Muted("Last checked: " + Ui.Ago(LastCheckTime()));
+            last.VerticalAlignment = VerticalAlignment.Center;
+            last.Margin = new Thickness(0, 0, 14, 0);
+            tools.Children.Add(last);
+            if (state.Pending.Count > 0)
+            {
+                // a found update is the thing to do next, so Review takes the main-button look
+                var review = new Button { Content = "Review Found Updates (" + state.Pending.Count + ")", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), Tag = Look.Primary };
+                review.Click += delegate { run("Review Found Updates", ReviewPending); };
+                checkAll.Tag = null;
+                tools.Children.Add(review);
             }
-            catch (Exception)
+
+            tools.Children.Add(checkAll);
+            tools.Children.Add(gear);
+
+            count.Margin = new Thickness(0, 4, 0, 0);
+            var helpBox = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
+            helpBox.Children.Add(help);
+            helpBox.Children.Add(count);
+            var toolLine = new DockPanel();
+            DockPanel.SetDock(tools, Dock.Right);
+            toolLine.Children.Add(tools);
+            toolLine.Children.Add(helpBox);
+
+            var topStack = new StackPanel();
+            topStack.Children.Add(chipLine);
+            topStack.Children.Add(toolLine);
+            var top = GameTile(topStack, new Thickness(14, 12, 14, 12));
+            top.Margin = new Thickness(0, 0, 0, 14);
+
+            // ---- the table tile
+            var head = new Grid { Height = 34, Margin = new Thickness(0, 0, SystemParameters.VerticalScrollBarWidth, 0) };
+            // tick, then four columns whose widths can be dragged, then Status takes what is left
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            for (var k = 0; k < 4; k++)
             {
+                head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(cols.Get(k)) });
             }
-            var grids = new List<Grid>();
-            Action sizeColumns = () =>
+
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 120 });
+
+            var tickAll = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), ToolTip = "Tick or untick every app shown", Background = Tk.ControlBrush, BorderBrush = Tk.MutedBrush };
+            tickAll.Click += delegate
             {
-                foreach (var g in grids)
+                bulk = true;
+                foreach (var l in view.Cast<AppLine>().ToList())
                 {
-                    for (var i = 0; i < widths.Length; i++)
-                    {
-                        g.ColumnDefinitions[i].Width = new GridLength(widths[i]);
-                    }
-                }
-            };
-            Func<Grid> grid = () =>
-            {
-                var g = new Grid { Margin = new Thickness(4, 3, 4, 3) };
-                foreach (var width in widths)
-                {
-                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width) });
+                    l.IsTicked = tickAll.IsChecked == true;
                 }
 
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grids.Add(g);
-                return g;
+                bulk = false;
+                ticksChanged();
             };
-            Action<Grid, int, UIElement> put = (g, column, element) =>
-            {
-                Grid.SetColumn(element, column);
-                g.Children.Add(element);
-            };
-
-            var head = grid();
-            var all = new CheckBox { VerticalAlignment = VerticalAlignment.Center, ToolTip = "Tick or untick every app shown" };
-            all.Click += delegate
-            {
-                foreach (var line in lines.Where(l => l.Row.Visibility == Visibility.Visible))
-                {
-                    line.Tick.IsChecked = all.IsChecked == true;
-                }
-
-                apply();
-            };
-            LightBox(all, search);
-            put(head, 0, all);
-            var titles = new[] { null, "App", "Age", "Version", "Source", "Status" };
+            Grid.SetColumn(tickAll, 0);
+            head.Children.Add(tickAll);
             for (var c = 1; c < titles.Length; c++)
             {
-                var title = Note(titles[c]);
-                title.FontWeight = FontWeights.Bold;
-                title.Opacity = 0.7;
+                var title = Ui.Text(titles[c]);
+                title.FontWeight = FontWeights.SemiBold;
+                title.FontSize = 12;
+                title.Foreground = Tk.MutedBrush;
+                title.VerticalAlignment = VerticalAlignment.Center;
                 title.Margin = new Thickness(8, 0, 8, 0);
-                put(head, c, title);
-                if (c < widths.Length)
+                title.Background = Brushes.Transparent; // the whole cell can be clicked to sort
+                title.Cursor = System.Windows.Input.Cursors.Hand;
+                title.ToolTip = "Click to sort. Click again to reverse.";
+                var sortColumn = c;
+                title.MouseLeftButtonUp += delegate
+                {
+                    if (appsSort == sortColumn)
+                    {
+                        appsSortDown = !appsSortDown;
+                    }
+                    else
+                    {
+                        appsSort = sortColumn;
+                        appsSortDown = false;
+                    }
+
+                    apply();
+                };
+                sortTitles[c] = title;
+                Grid.SetColumn(title, c);
+                head.Children.Add(title);
+                if (c <= 4)
                 {
                     // a thin marker at the column's right edge, with a wider invisible handle to grab
-                    var marker = new Border { Width = 1, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 3, 0) };
-                    LineColor(marker, Border.BackgroundProperty, search);
-                    put(head, c, marker);
+                    var marker = new Border { Width = 1, Margin = new Thickness(0, 7, 3, 7), HorizontalAlignment = HorizontalAlignment.Right, Background = Tk.TileBorderBrush };
+                    Grid.SetColumn(marker, c);
+                    head.Children.Add(marker);
                     var handle = new Thumb { Width = 8, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Right, Cursor = System.Windows.Input.Cursors.SizeWE, Opacity = 0 };
-                    var column = c;
+                    var which = c - 1;
                     handle.DragDelta += (s, e) =>
                     {
-                        widths[column] = Math.Max(50, widths[column] + e.HorizontalChange);
-                        sizeColumns();
+                        cols.Set(which, cols.Get(which) + e.HorizontalChange);
+                        head.ColumnDefinitions[which + 1].Width = new GridLength(cols.Get(which));
                     };
                     handle.DragCompleted += delegate
                     {
                         try
                         {
-                            if (widthFile != null)
+                            if (colFile != null)
                             {
-                                var inv = System.Globalization.CultureInfo.InvariantCulture;
-                                System.IO.File.WriteAllText(widthFile, string.Join(",", widths.Select(w => Math.Round(w).ToString(inv)).ToArray()));
+                                File.WriteAllText(colFile, cols.Text());
                             }
                         }
                         catch (Exception)
                         {
                         }
                     };
-                    put(head, c, handle);
+                    Grid.SetColumn(handle, c);
+                    head.Children.Add(handle);
                 }
             }
 
-            var header = new StackPanel();
-            header.Children.Add(head);
-            var underline = new Border { Height = 1, Margin = new Thickness(0, 2, 0, 4) };
-            LineColor(underline, Border.BackgroundProperty, search);
-            header.Children.Add(underline);
+            var table = new DockPanel();
+            var headLine = new Border { BorderBrush = Tk.TileBorderBrush, BorderThickness = new Thickness(0, 0, 0, 1), Child = head };
+            DockPanel.SetDock(headLine, Dock.Top);
+            table.Children.Add(headLine);
+            table.Children.Add(list);
+            var tableTile = GameTile(table, new Thickness(0, 0, 0, 4));
 
-            var rows = new StackPanel();
-            foreach (var line in lines)
+            // ---- the bar for ticked apps; it shows only while something is ticked
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            buttons.Children.Add(tickText);
+            Func<List<Game>> tickedGames = () =>
+                lines.Where(l => l.IsTicked).Select(l => api.Database.Games.Get(l.Id)).Where(g => g != null).ToList();
+            Func<string, Func<List<Game>, Action>, bool, Button> act = (text, make, main) =>
             {
-                var g = grid();
-                line.Tick = new CheckBox { VerticalAlignment = VerticalAlignment.Center };
-                LightBox(line.Tick, search);
-                line.Tick.Click += delegate { apply(); };
-                put(g, 0, line.Tick);
-                var cells = new[] { line.Name, line.Age, line.Version, line.Source, line.NotInstalled ? "Not Installed" : line.Status };
-                for (var c = 0; c < cells.Length; c++)
+                var button = new Button { Content = text, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0) };
+                if (main)
                 {
-                    var cell = Note(cells[c]);
-                    cell.TextTrimming = TextTrimming.CharacterEllipsis;
-                    cell.TextWrapping = TextWrapping.NoWrap;
-                    cell.Margin = new Thickness(8, 0, 8, 0);
-                    cell.ToolTip = c == 4 && line.NotInstalled ? "Not Installed (" + line.Status + ")" : cells[c];
-                    if (c == 4 && line.NotInstalled)
-                    {
-                        cell.Foreground = Brushes.Orange;
-                    }
-                    else if (c == 4 && line.Status == "Update Found")
-                    {
-                        cell.Foreground = Brushes.LightGreen;
-                    }
-                    else if (c == 4 && (line.Status == "Check Due" || line.Status == "No Source"))
-                    {
-                        cell.Foreground = Brushes.Gold;
-                    }
-
-                    put(g, c + 1, cell);
+                    button.Tag = Look.Primary;
                 }
 
-                line.Row = g;
-                rows.Children.Add(g);
-            }
-
-            var list = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-
-            // the buttons that act on the ticked apps; the window closes, the tool runs, the window comes back
-            var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-            Action<string, bool, Func<List<Game>, Action>> act = (text, single, make) =>
-            {
-                var button = new Button { Content = text, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 0) };
                 button.Click += delegate
                 {
-                    var games = lines.Where(l => l.Tick.IsChecked == true)
-                        .Select(l => api.Database.Games.Get(l.Id)).Where(g => g != null).ToList();
-                    message.Text = games.Count == 0 ? "Tick one or more apps first."
-                        : single && games.Count > 1 ? "Tick just one app for this."
-                        : string.Empty;
-                    if (message.Text.Length == 0)
+                    var games = tickedGames();
+                    if (games.Count > 0)
                     {
-                        pick(new ToolEntry("Apps", text, string.Empty, make(games)));
+                        run(text, make(games));
                     }
                 };
                 buttons.Children.Add(button);
+                return button;
             };
-            act("Check for Updates", false, games => () => CheckSelected(games));
-            act("Edit Source", false, games => () => EditSourcesFor(games));
-            act("Create App Images", false, games => () => CreateArt(games));
-            act("Download Installer", false, games => () => DownloadFor(games));
-            act("Set Installed File", false, games => () => SetInstalledFiles(games));
+            act("Check for Updates", games => () => CheckSelected(games), true);
+            act("Download Installer", games => () => DownloadFor(games), false);
+            act("Create App Images", games => () => CreateArt(games), false);
 
-            var panel = new DockPanel();
+            var moreMenu = new ContextMenu();
+            Action<string, Func<List<Game>, Action>> moreItem = (text, make) =>
+            {
+                var entry = new MenuItem { Header = text };
+                entry.Click += delegate
+                {
+                    var games = tickedGames();
+                    if (games.Count > 0)
+                    {
+                        run(text, make(games));
+                    }
+                };
+                moreMenu.Items.Add(entry);
+            };
+            moreItem("Edit Source...", games => () => EditSourcesFor(games));
+            moreItem("Set Installed File...", games => () => SetInstalledFiles(games));
+            moreItem("Restore Previous Images", games => () => RestoreArt(games));
+            Look.Dress(moreMenu);
+            var more = new Button { Content = "More \u25BE", Padding = new Thickness(14, 6, 14, 6) };
+            more.Click += delegate
+            {
+                moreMenu.PlacementTarget = more;
+                moreMenu.Placement = PlacementMode.Top;
+                moreMenu.IsOpen = true;
+            };
+            buttons.Children.Add(more);
+            bottom = GameTile(buttons, new Thickness(14, 10, 14, 10));
+            bottom.Margin = new Thickness(0, 14, 0, 0);
+
+            var page = new DockPanel();
             DockPanel.SetDock(top, Dock.Top);
-            DockPanel.SetDock(header, Dock.Top);
-            var table = new DockPanel();
-            table.Children.Add(header);
-            table.Children.Add(list);
-            var frame = new Border { BorderThickness = new Thickness(1), Child = table, Padding = new Thickness(2) };
-            LineColor(frame, Border.BorderBrushProperty, search);
-            frame.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { Source = search });
-            var bottom = new StackPanel();
-            bottom.Children.Add(message);
-            bottom.Children.Add(buttons);
             DockPanel.SetDock(bottom, Dock.Bottom);
-            panel.Children.Add(top);
-            panel.Children.Add(bottom);
-            panel.Children.Add(frame);
+            page.Children.Add(top);
+            page.Children.Add(bottom);
+            page.Children.Add(tableTile);
             apply();
-            return panel;
+            ticksChanged();
+            return page;
         }
 
         /// <summary>Gives a line or border the same color as the search box.</summary>

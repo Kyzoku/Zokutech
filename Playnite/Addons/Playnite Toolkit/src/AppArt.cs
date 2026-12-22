@@ -35,6 +35,7 @@ namespace PlayniteToolkit
         {
             public string Color;   // your own "#RRGGBB"; null = taken from the logo
             public string Style;   // logo style; null = the default
+            public string Look;    // "Circuit" for the circuit picture; null = the gradient
             public double? HeaderLogo; // your logo size, 1 = full; null = DefaultLogoSize
             public double? CoverLogo;
             public string Header;  // the database file we set as the icon
@@ -49,6 +50,7 @@ namespace PlayniteToolkit
             public string Logo;
             public string Color;
             public string Style;
+            public string Look;
             public double HeaderLogo = DefaultLogoSize;
             public double CoverLogo = DefaultLogoSize;
             public string Note;
@@ -79,7 +81,18 @@ namespace PlayniteToolkit
             CreateArt(fresh.Count > 0 ? fresh : all);
         }
 
+        /// <summary>The next batch from the Images page: draws and applies the images with no preview.</summary>
+        public void CreateArt(List<Game> games, bool auto)
+        {
+            CreateArtCore(games, auto);
+        }
+
         public void CreateArt(List<Game> games)
+        {
+            CreateArtCore(games, false);
+        }
+
+        private void CreateArtCore(List<Game> games, bool auto)
         {
             var apps = new HashSet<Guid>(Apps(Load()).Select(a => a.Id));
             games = games.Where(g => apps.Contains(g.Id)).OrderBy(g => g.Name).ToList();
@@ -89,12 +102,8 @@ namespace PlayniteToolkit
                 return;
             }
 
-            var circuit = ArtFile("circuit", "Choose the grey circuit picture", "Pictures|*.png;*.jpg;*.jpeg;*.bmp");
-            if (circuit == null)
-            {
-                return;
-            }
-
+            // the circuit picture is optional now: without it the gradient is the only look
+            var circuit = new[] { ".png", ".jpg", ".jpeg", ".bmp" }.Select(e => Path.Combine(ArtDir, "circuit" + e)).FirstOrDefault(File.Exists);
             var art = LoadArt();
             Directory.CreateDirectory(LogoDir);
             var painter = new ArtPainter(circuit, new[] { "ttf", "otf" }.Select(e => Path.Combine(ArtDir, "font." + e)).FirstOrDefault(File.Exists));
@@ -118,11 +127,11 @@ namespace PlayniteToolkit
                         var logo = FindLogo(game, entry);
                         if (logo == null)
                         {
-                            missing.Add(game.Name + ": no logo. Save one as \"" + Util.SafeFileName(game.Name) + ".png\"");
+                            missing.Add(game.Name + ": no logo. Save one as \"" + LogoName(game) + ".png\"");
                         }
                         else
                         {
-                            var row = new ArtRow { Game = game, Status = StatusOf(game), Logo = logo, Color = entry == null ? null : entry.Color, Style = entry == null ? null : entry.Style };
+                            var row = new ArtRow { Game = game, Status = StatusOf(game), Logo = logo, Color = entry == null ? null : entry.Color, Style = entry == null ? null : entry.Style, Look = entry == null ? null : entry.Look };
                             if (entry != null)
                             {
                                 row.HeaderLogo = entry.HeaderLogo ?? DefaultLogoSize;
@@ -150,6 +159,20 @@ namespace PlayniteToolkit
             var small = rows.Where(r => r.Note != null).Select(r => r.Game.Name + ": " + r.Note).ToList();
             Util.WriteText(Path.Combine(ArtDir, "logos-needed.txt"), string.Join(Environment.NewLine,
                 missing.Concat(small).ToArray()));
+            if (auto)
+            {
+                if (rows.Count > 0 && DrawRest(painter, rows))
+                {
+                    ApplyArt(art, rows.Where(r => r.Headers != null).ToList());
+                }
+                else if (rows.Count == 0)
+                {
+                    Toast.Show(api, "No app in this batch has a logo yet.");
+                }
+
+                return;
+            }
+
             PreviewArt(painter, art, rows, missing);
         }
 
@@ -381,6 +404,16 @@ namespace PlayniteToolkit
             name.FontWeight = FontWeights.Bold;
             name.Margin = new Thickness(0, 0, 0, 8);
 
+            var look = new ComboBox { Width = 110, Margin = new Thickness(6, 0, 16, 0) };
+            look.Items.Add("Gradient");
+            look.Items.Add("Circuit");
+            look.SelectedItem = row.Look == "Circuit" ? "Circuit" : "Gradient";
+            look.SelectionChanged += delegate
+            {
+                row.Look = (look.SelectedItem as string) == "Circuit" ? "Circuit" : null;
+                redraw();
+            };
+
             var style = new ComboBox { Width = 130, Margin = new Thickness(6, 0, 16, 0) };
             foreach (var item in ArtPainter.Styles)
             {
@@ -431,6 +464,14 @@ namespace PlayniteToolkit
             showColor();
 
             var choices = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            if (painter.HasCircuit)
+            {
+                var lookLabel = Note("Look");
+                lookLabel.VerticalAlignment = VerticalAlignment.Center;
+                choices.Children.Add(lookLabel);
+                choices.Children.Add(look);
+            }
+
             var styleLabel = Note("Style");
             styleLabel.VerticalAlignment = VerticalAlignment.Center;
             var colorLabel = Note("Color");
@@ -666,6 +707,7 @@ namespace PlayniteToolkit
 
                         entry.Color = row.Color;
                         entry.Style = row.Style;
+                        entry.Look = row.Look;
                         entry.HeaderLogo = OwnSize(row.HeaderLogo);
                         entry.CoverLogo = OwnSize(row.CoverLogo);
                         entry.Header = game.Icon;
@@ -830,13 +872,17 @@ namespace PlayniteToolkit
         /// <summary>A picture in the Logos folder named after the app; otherwise its icon, if that is a square logo.</summary>
         private string FindLogo(Game game, ArtEntry entry)
         {
-            var name = Util.SafeFileName(game.Name);
-            foreach (var extension in new[] { ".png", ".ico", ".jpg", ".jpeg", ".bmp" })
+            // a ":" can't be in a file name, so "Name: Part" is looked up as "Name\uA789 Part" (a lookalike colon) first, then as before
+            var name = LogoName(game);
+            foreach (var candidate in new[] { name, Util.SafeFileName(game.Name) }.Distinct())
             {
-                var path = Path.Combine(LogoDir, name + extension);
-                if (File.Exists(path))
+                foreach (var extension in new[] { ".png", ".ico", ".jpg", ".jpeg", ".bmp" })
                 {
-                    return path;
+                    var path = Path.Combine(LogoDir, candidate + extension);
+                    if (File.Exists(path))
+                    {
+                        return path;
+                    }
                 }
             }
 
@@ -857,6 +903,12 @@ namespace PlayniteToolkit
             var copy = Path.Combine(LogoDir, name + Path.GetExtension(icon).ToLowerInvariant());
             File.Copy(icon, copy, true);
             return copy;
+        }
+
+        /// <summary>The logo's file name without the extension; a ":" becomes the lookalike colon (U+A789).</summary>
+        private static string LogoName(Game game)
+        {
+            return Util.SafeFileName((game.Name ?? string.Empty).Replace(':', '\uA789'));
         }
 
         private static int StatusOf(Game game)
@@ -893,13 +945,14 @@ namespace PlayniteToolkit
                     var size = Math.Max(logo.PixelWidth, logo.PixelHeight);
                     row.Note = size < 200 ? "logo is only " + size + "px; a bigger one would look sharper" : null;
                     painter.Exact = row.Color != null;
+                    painter.UseCircuit = row.Look == "Circuit";
                     painter.Style = row.Style;
                     painter.HeaderScale = row.HeaderLogo;
                     painter.CoverScale = row.CoverLogo;
                     var tint = row.Color != null ? (Color)ColorConverter.ConvertFromString(row.Color) : ArtPainter.Tint(logo);
                     row.Headers = Enumerable.Range(0, 4).Select(s => painter.Header(logo, tint, s)).ToArray();
                     row.Cover = painter.Cover(logo, tint, row.Game.Name);
-                    row.Background = painter.Background(tint);
+                    row.Background = painter.Background(tint, logo);
                 }
                 catch (Exception ex)
                 {
@@ -956,6 +1009,199 @@ namespace PlayniteToolkit
         {
             Directory.CreateDirectory(ArtDir);
             Util.WriteText(Path.Combine(ArtDir, "app-art.json"), JsonConvert.SerializeObject(art, Formatting.Indented));
+        }
+        // ------------------------------------------------------------ the Create App Images strip on the Images page
+
+        private class AppJob
+        {
+            public bool All;      // false = only apps with no images yet
+            public int Size = 100; // apps per batch
+            public List<Guid> Visited = new List<Guid>(); // All Apps: the ones already done in this round
+            public List<Guid> Last = new List<Guid>();    // the apps of the last batch, for Restore Last Batch
+        }
+
+        /// <summary>What the strip shows.</summary>
+        public class AppImageStatus
+        {
+            public bool All;
+            public int Size;
+            public int Total;
+            public int WithImages;
+            public int Missing;      // no images yet and a logo to build them from
+            public int Left;         // apps this job still has to do
+            public int Batch;
+            public int Batches;
+            public int LastCount;    // apps in the last batch that can still be restored
+            public List<Game> NoLogo = new List<Game>();
+        }
+
+        private AppJob LoadAppJob()
+        {
+            var file = Path.Combine(ArtDir, "app-images-job.json");
+            try
+            {
+                if (File.Exists(file))
+                {
+                    var job = JsonConvert.DeserializeObject<AppJob>(Util.ReadText(file));
+                    if (job != null)
+                    {
+                        if (!new[] { 50, 100, 200 }.Contains(job.Size))
+                        {
+                            job.Size = 100;
+                        }
+
+                        return job;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+
+            return new AppJob();
+        }
+
+        private void SaveAppJob(AppJob job)
+        {
+            Directory.CreateDirectory(ArtDir);
+            Util.WriteText(Path.Combine(ArtDir, "app-images-job.json"), JsonConvert.SerializeObject(job, Formatting.Indented));
+        }
+
+        public void SetAppJob(bool? all, int? size)
+        {
+            var job = LoadAppJob();
+            if (all.HasValue && all.Value != job.All)
+            {
+                job.All = all.Value;
+                job.Visited.Clear();
+            }
+
+            if (size.HasValue)
+            {
+                job.Size = size.Value;
+            }
+
+            SaveAppJob(job);
+        }
+
+        public AppImageStatus AppImageNow()
+        {
+            var job = LoadAppJob();
+            var art = LoadArt();
+            var apps = Apps(Load()).Select(a => api.Database.Games.Get(a.Id)).Where(g => g != null).ToList();
+            var result = new AppImageStatus { All = job.All, Size = job.Size, Total = apps.Count };
+            result.LastCount = apps.Count(g => job.Last.Contains(g.Id) && art.Games.ContainsKey(g.Id));
+            foreach (var game in apps)
+            {
+                if (art.Games.ContainsKey(game.Id))
+                {
+                    result.WithImages++;
+                }
+                else if (FindLogo(game, null) == null)
+                {
+                    result.NoLogo.Add(game);
+                }
+                else
+                {
+                    result.Missing++;
+                }
+            }
+
+            if (job.All)
+            {
+                var seen = new HashSet<Guid>(job.Visited);
+                result.Left = apps.Count(g => !seen.Contains(g.Id));
+                result.Batches = Math.Max(1, (apps.Count + job.Size - 1) / job.Size);
+                result.Batch = Math.Min(result.Batches, job.Visited.Count / job.Size + 1);
+            }
+            else
+            {
+                result.Left = result.Missing;
+                result.Batches = Math.Max(1, (result.Missing + job.Size - 1) / job.Size);
+                result.Batch = 1;
+            }
+
+            return result;
+        }
+
+        /// <summary>Builds the next batch of apps with no preview; the earlier images are backed up as usual.</summary>
+        public void RunAppImageBatch()
+        {
+            var job = LoadAppJob();
+            var art = LoadArt();
+            var apps = Apps(Load()).Select(a => api.Database.Games.Get(a.Id)).Where(g => g != null)
+                .OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            List<Game> chosen;
+            if (!job.All)
+            {
+                chosen = apps.Where(g => !art.Games.ContainsKey(g.Id) && FindLogo(g, null) != null).Take(job.Size).ToList();
+            }
+            else
+            {
+                var seen = new HashSet<Guid>(job.Visited);
+                chosen = apps.Where(g => !seen.Contains(g.Id)).Take(job.Size).ToList();
+                if (chosen.Count == 0)
+                {
+                    job.Visited.Clear(); // a finished round starts again
+                    chosen = apps.Take(job.Size).ToList();
+                }
+            }
+
+            if (chosen.Count == 0)
+            {
+                Toast.Show(api, "No app is waiting for images.");
+                return;
+            }
+
+            CreateArtCore(chosen, true);
+            if (job.All)
+            {
+                job.Visited.AddRange(chosen.Select(g => g.Id));
+            }
+
+            job.Last = chosen.Select(g => g.Id).ToList();
+            SaveAppJob(job);
+        }
+
+        /// <summary>Puts back the pictures from before the last batch.</summary>
+        public void RestoreLastAppBatch()
+        {
+            var job = LoadAppJob();
+            var art = LoadArt();
+            var games = job.Last.Select(id => api.Database.Games.Get(id)).Where(g => g != null && art.Games.ContainsKey(g.Id)).ToList();
+            if (games.Count == 0)
+            {
+                Toast.Show(api, "There is no last batch to restore.");
+                return;
+            }
+
+            if (Dlg.Ask(api, "Restore Last Batch", "Put back the earlier images of " + games.Count + (games.Count == 1 ? " app?" : " apps?"), "Restore", "Cancel") != 0)
+            {
+                return;
+            }
+
+            RestoreArt(games);
+            job.Visited.RemoveAll(id => job.Last.Contains(id)); // they can be done again in this round
+            job.Last.Clear();
+            SaveAppJob(job);
+        }
+
+        /// <summary>The apps that can't get images yet because no logo is in the Logos folder.</summary>
+        public void ShowAppsWithoutLogo()
+        {
+            var list = AppImageNow().NoLogo.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            if (list.Count == 0)
+            {
+                Toast.Show(api, "Every app has a logo.");
+                return;
+            }
+
+            var text = "Save a logo named like this in the Logos folder, then build again:\n\n"
+                + string.Join("\n", list.Select(g => g.Name + "  \u2192  " + LogoName(g) + ".png").ToArray());
+            if (Dlg.Ask(api, "Apps Without a Logo (" + list.Count + ")", text, "Open Logos Folder", "Close") == 0)
+            {
+                OpenLogos();
+            }
         }
     }
 }
