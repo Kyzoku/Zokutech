@@ -602,7 +602,7 @@ namespace PlayniteToolkit
         /// </summary>
         private static string Key(string name)
         {
-            var text = Regex.Replace(name ?? "", "[™®©℠]", "").Normalize(NormalizationForm.FormKD).ToLowerInvariant().Replace("&", " and ");
+            var text = Regex.Replace(Util.LookupName(name), "[™®©℠]", "").Normalize(NormalizationForm.FormKD).ToLowerInvariant().Replace("&", " and ");
             text = Regex.Replace(text, @"\p{Mn}", "").Replace("'", "").Replace("’", "");
             var roman = new[] { "ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii", "xiii", "xiv", "xv" };
             var number = new[] { "2", "3", "4", "6", "7", "8", "9", "11", "12", "13", "14", "15" };

@@ -66,7 +66,7 @@ namespace PlayniteToolkit
 
         public static string CleanName(string name)
         {
-            return Regex.Replace(name ?? string.Empty, "[™®©]", string.Empty).Trim();
+            return Util.LookupName(Regex.Replace(name ?? string.Empty, "[™®©]", string.Empty).Trim()).Trim();
         }
 
         // an ending that names an edition of a game, with whatever joins it to the name

@@ -27,6 +27,7 @@ namespace PlayniteToolkit
         private const string HasEnglish = "Steam Guides";
         private const string NoEnglish = "Steam Guides (No English)";
         private const string NoGuides = "Steam Guides (None)";
+        private const string DualLanguage = "Steam Guides (Dual Language)"; // the old way of saying "leave this alone"
         private const string SignInNeeded = "sign in needed"; // Steam hides some adult games' pages from visitors
         private const int PauseMs = 1500;       // between requests, so Steam doesn't block us
         private const int SkipDays = 7;         // "check all" skips these, so a cancelled run carries on
@@ -105,6 +106,219 @@ namespace PlayniteToolkit
         private string StateFile { get { return Path.Combine(dataDir, "steam-guides.json"); } }
         private string ReportFile { get { return Path.Combine(dataDir, "steam-guides-report.txt"); } }
 
+        // ================================================================ keep as Steam Guides
+
+        private string KeptFile { get { return Path.Combine(dataDir, "kept-guides.json"); } }
+
+        /// <summary>Games whose Steam Guides link stays as it is: checks never rename it.</summary>
+        private HashSet<Guid> LoadKept()
+        {
+            try
+            {
+                if (File.Exists(KeptFile))
+                {
+                    return JsonConvert.DeserializeObject<HashSet<Guid>>(Util.ReadText(KeptFile)) ?? new HashSet<Guid>();
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't read kept-guides.json");
+            }
+
+            return new HashSet<Guid>();
+        }
+
+        private void SaveKept(HashSet<Guid> kept)
+        {
+            Directory.CreateDirectory(dataDir);
+            Util.WriteText(KeptFile, JsonConvert.SerializeObject(kept.ToList(), Formatting.Indented));
+        }
+
+        public bool IsKept(Guid id)
+        {
+            return LoadKept().Contains(id);
+        }
+
+        public int KeptCount()
+        {
+            return LoadKept().Count(id => api.Database.Games.Get(id) != null);
+        }
+
+        /// <summary>Whether the right-click menu should offer the Keep setting for this game.</summary>
+        public static bool CanKeep(Game game)
+        {
+            return game.Links != null && game.Links.Any(l => AppId(l) != null &&
+                (IsManaged(l.Name) || Same(l.Name, DualLanguage)));
+        }
+
+        public bool AllKept(List<Game> games)
+        {
+            var kept = LoadKept();
+            var able = games.Where(CanKeep).ToList();
+            return able.Count > 0 && able.All(g => kept.Contains(g.Id));
+        }
+
+        /// <summary>Turns the setting on or off, for every copy that links the same Steam guides.</summary>
+        public void SetKept(List<Game> games, bool keep)
+        {
+            var apps = new HashSet<string>(games.Where(g => g.Links != null).SelectMany(g => g.Links).Select(AppId).Where(a => a != null));
+            var all = api.Database.Games.ToList().Where(g => g.Links != null && g.Links.Any(l => apps.Contains(AppId(l) ?? string.Empty))).ToList();
+            var kept = LoadKept();
+            foreach (var game in all)
+            {
+                if (keep)
+                {
+                    PlainLinks(game);
+                    kept.Add(game.Id);
+                }
+                else
+                {
+                    kept.Remove(game.Id);
+                }
+            }
+
+            SaveKept(kept);
+            Toast.Show(api, keep
+                ? "Keeping the Steam Guides link on " + all.Count + (all.Count == 1 ? " game." : " games.")
+                : "Checks can rename the link again on " + all.Count + (all.Count == 1 ? " game." : " games."));
+        }
+
+        // names a game's guides links plain "Steam Guides"
+        private bool PlainLinks(Game game)
+        {
+            Func<Link, bool> other = l => IsMissing(l.Name) || Same(l.Name, DualLanguage);
+            if (game.Links == null || !game.Links.Any(other))
+            {
+                return false;
+            }
+
+            game.Links = new ObservableCollection<Link>(game.Links.Select(l => other(l) ? new Link(HasEnglish, l.Url) : l));
+            api.Database.Games.Update(game);
+            return true;
+        }
+
+        /// <summary>Old "Dual Language" links become plain "Steam Guides" with Keep turned on.</summary>
+        public void MoveDualLanguage()
+        {
+            var games = api.Database.Games.ToList()
+                .Where(g => g.Links != null && g.Links.Any(l => Same(l.Name, DualLanguage))).ToList();
+            if (games.Count == 0)
+            {
+                return;
+            }
+
+            // remember them first, so a link is never renamed without being kept
+            var kept = LoadKept();
+            foreach (var game in games)
+            {
+                kept.Add(game.Id);
+            }
+
+            SaveKept(kept);
+            using (api.Database.BufferedUpdate())
+            {
+                foreach (var game in games)
+                {
+                    PlainLinks(game);
+                    Util.Log("Steam Guides: \"Dual Language\" link is now kept: " + game.Name);
+                }
+            }
+
+            api.Notifications.Add(new NotificationMessage("toolkit-guides-kept",
+                "Playnite Toolkit: " + games.Count + " Dual Language link(s) are now \"Steam Guides\" with Keep turned on.",
+                NotificationType.Info));
+        }
+
+        /// <summary>The kept games, so the setting can be turned off again.</summary>
+        public void ShowKept()
+        {
+            var games = LoadKept().Select(id => api.Database.Games.Get(id)).Where(g => g != null)
+                .OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            if (games.Count == 0)
+            {
+                Dlg.Say(api, "No Kept Games", "Right-click a game, then Playnite Toolkit > Steam Guides > Keep as Steam Guides.");
+                return;
+            }
+
+            var rows = games.Select(game =>
+            {
+                var id = game.Id;
+                return new Removable
+                {
+                    Title = game.Name,
+                    Note = game.Source == null ? "no source" : game.Source.Name,
+                    Button = "Stop Keeping",
+                    Remove = () =>
+                    {
+                        var kept = LoadKept();
+                        kept.Remove(id);
+                        SaveKept(kept);
+                    }
+                };
+            }).ToList();
+            ShowRemovable("Kept Games", "Checks leave these Steam Guides links as they are.", rows);
+        }
+
+        private class Removable
+        {
+            public string Title;
+            public string Note;
+            public string Button;
+            public Action Remove;
+        }
+
+        private void ShowRemovable(string heading, string subtitle, List<Removable> rows)
+        {
+            var list = new StackPanel();
+            foreach (var entry in rows)
+            {
+                var current = entry;
+                var row = new DockPanel { Margin = new Thickness(4, 5, 4, 5) };
+                var button = new Button { Content = current.Button, Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(12, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+                button.Click += delegate
+                {
+                    current.Remove();
+                    row.Visibility = Visibility.Collapsed;
+                };
+                DockPanel.SetDock(button, Dock.Right);
+                row.Children.Add(button);
+                var text = new StackPanel();
+                text.Children.Add(Ui.Text(current.Title));
+                text.Children.Add(new TextBlock { Text = current.Note, FontSize = 12, Foreground = Tk.MutedBrush, TextWrapping = TextWrapping.Wrap });
+                row.Children.Add(text);
+                list.Children.Add(row);
+            }
+
+            var close = new Button { Content = "Close", IsCancel = true, IsDefault = true };
+            var window = Dlg.Shell(api, heading, subtitle, Scrolling(list), null, close);
+            window.Width = 600;
+            window.Height = 500;
+            window.ShowDialog();
+        }
+
+        private static Border Scrolling(UIElement list)
+        {
+            return Dlg.Tile(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
+                new Thickness(10, 8, 6, 8));
+        }
+
+        /// <summary>When the monthly check will next run, as short text.</summary>
+        public string NextCheck()
+        {
+            if (!AutoTasks.IsOn(AutoTasks.Guides))
+            {
+                return "Off";
+            }
+
+            var now = DateTime.Now;
+            if (Load().LastQuarter != now.ToString("yyyy-MM"))
+            {
+                return "Next Start";
+            }
+
+            return new DateTime(now.Year, now.Month, 1).AddMonths(1).ToString("MMM d");
+        }
+
         // ================================================================ menu actions
 
         public void CheckAll()
@@ -144,7 +358,7 @@ namespace PlayniteToolkit
         {
             if (!File.Exists(ReportFile))
             {
-                api.Dialogs.ShowMessage("No Steam Guides check has been run yet.", ToolkitPlugin.Title);
+                Dlg.Say(api, "No Report Yet", "No Steam Guides check has been run yet.");
                 return;
             }
 
@@ -251,12 +465,13 @@ namespace PlayniteToolkit
             return m.Success ? m.Groups[2].Value : null;
         }
 
-        private static List<Target> Find(IEnumerable<Game> games, Func<string, bool> wanted)
+        private List<Target> Find(IEnumerable<Game> games, Func<string, bool> wanted)
         {
             var list = new List<Target>();
+            var kept = LoadKept();
             foreach (var game in games.ToList())
             {
-                if (game.Links == null)
+                if (game.Links == null || kept.Contains(game.Id))
                 {
                     continue;
                 }
@@ -278,15 +493,15 @@ namespace PlayniteToolkit
         {
             if (targets.Count == 0)
             {
-                api.Dialogs.ShowMessage("No matching Steam Guides links.\n\nThe link's address must look like " +
+                Dlg.Say(api, "Nothing to Check", "No matching Steam Guides links. Kept games are left out.\n\nThe link's address must look like " +
                     "https://steamcommunity.com/app/123/guides and its name must be \"" + HasEnglish + "\", \"" +
-                    NoEnglish + "\" or \"" + NoGuides + "\".", ToolkitPlugin.Title);
+                    NoEnglish + "\" or \"" + NoGuides + "\".");
                 return;
             }
 
             if (Interlocked.CompareExchange(ref busy, 1, 0) != 0)
             {
-                api.Dialogs.ShowMessage("A Steam Guides check is already running. Try again in a while.", ToolkitPlugin.Title);
+                Dlg.Say(api, "Already Checking", "A Steam Guides check is already running. Try again in a while.");
                 return;
             }
 
@@ -299,10 +514,10 @@ namespace PlayniteToolkit
                     try
                     {
                         progress.ProgressMaxValue = targets.Count;
-                        result = Check(targets, skipSince, progress.CancelToken, (done, name) =>
+                        result = Check(targets, skipSince, progress.CancelToken, (done, name, left) =>
                         {
                             progress.CurrentProgressValue = done;
-                            progress.Text = "Checking Steam Guides (" + done + " of " + targets.Count + "): " + name;
+                            progress.Text = "Checking Steam Guides (" + done + " of " + targets.Count + ")" + left + ": " + name;
                         });
                     }
                     catch (Exception ex)
@@ -326,13 +541,22 @@ namespace PlayniteToolkit
             }
         }
 
-        private Result Check(List<Target> targets, DateTime? skipSince, CancellationToken cancel, Action<int, string> report)
+        private Result Check(List<Target> targets, DateTime? skipSince, CancellationToken cancel, Action<int, string, string> report)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var result = new Result();
             var state = Load();
             var done = 0;
             var failures = 0;
+
+            // for the time estimate: how many will really be looked up (the recently checked are skipped)
+            var toLook = targets.Select(t => t.AppId).Distinct().Count(id =>
+            {
+                DateTime seen;
+                return !(skipSince != null && state.Checked.TryGetValue(id, out seen) && seen >= skipSince.Value);
+            });
+            var looked = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
 
             // one look per Steam game, however many copies of it there are
             foreach (var group in targets.GroupBy(t => t.AppId))
@@ -346,17 +570,20 @@ namespace PlayniteToolkit
 
                 var name = group.First().Name;
                 done += group.Count();
-                if (report != null)
-                {
-                    report(done, name);
-                }
-
                 DateTime last;
                 if (skipSince != null && state.Checked.TryGetValue(group.Key, out last) && last >= skipSince.Value)
                 {
                     result.Skipped++;
                     continue;
                 }
+
+                if (report != null)
+                {
+                    var each = looked == 0 ? (PauseMs + 500) / 1000.0 : clock.Elapsed.TotalSeconds / looked;
+                    report(done, name, TimeLeft(each * (toLook - looked)));
+                }
+
+                looked++;
 
                 string newName;
                 try
@@ -424,6 +651,17 @@ namespace PlayniteToolkit
 
             SaveChecked(state);
             return result;
+        }
+
+        private static string TimeLeft(double seconds)
+        {
+            if (seconds < 60)
+            {
+                return ", less than a minute left";
+            }
+
+            var minutes = (int)Math.Ceiling(seconds / 60);
+            return ", about " + (minutes < 60 ? minutes + " min" : (minutes / 60) + " h " + (minutes % 60) + " min") + " left";
         }
 
         private static List<SteamTitle> SearchStore(string query, CancellationToken cancel)
@@ -613,7 +851,7 @@ namespace PlayniteToolkit
 
             if (Interlocked.CompareExchange(ref busy, 1, 0) != 0)
             {
-                api.Dialogs.ShowMessage("A Steam Guides check is already running. Try again in a while.", ToolkitPlugin.Title);
+                Dlg.Say(api, "Already Checking", "A Steam Guides check is already running. Try again in a while.");
                 return;
             }
 
@@ -766,8 +1004,7 @@ namespace PlayniteToolkit
         /// <summary>Shows what would be added; only ticked games change.</summary>
         private void Review(List<Candidate> found, Result result)
         {
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            Look.Apply(window);
+            Window window = null;
             var list = new StackPanel();
             var boxes = new List<CheckBox>();
             // the ones that need a decision go first
@@ -847,33 +1084,21 @@ namespace PlayniteToolkit
                 list.Children.Add(row);
             }
 
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            Func<string, Button> button = label =>
-            {
-                var b = new Button { Content = label, Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(8, 12, 0, 0) };
-                buttons.Children.Add(b);
-                return b;
-            };
-            var add = button("Add Ticked");
+            var add = new Button { Content = "Add Ticked", IsDefault = true, Tag = Look.Primary };
+            var cancel = new Button { Content = "Cancel", IsCancel = true };
             add.Click += delegate { window.DialogResult = true; };
-            button("Cancel").IsCancel = true;
             var count = ListTools.CountText();
             ListTools.Track(boxes, count, add, "Add Ticked");
-            var top = ListTools.TopBar("Tick the games to add a Steam Guides link to. Close matches and games Steam only shows when signed in start unticked. Anything left unticked is offered again next time.", count, boxes);
+            var top = ListTools.TopBar("Close matches and games Steam only shows when signed in start unticked. Unticked games are offered again next time.", count, boxes);
 
-            var panel = new DockPanel { Margin = new Thickness(16) };
+            var panel = new DockPanel();
             DockPanel.SetDock(top, Dock.Top);
             panel.Children.Add(top);
-            DockPanel.SetDock(buttons, Dock.Bottom);
-            panel.Children.Add(buttons);
-            panel.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            panel.Children.Add(Scrolling(list));
 
-            window.Title = ToolkitPlugin.Title;
-            window.Content = panel;
+            window = Dlg.Shell(api, "Add Missing Steam Guides Links", "Tick the games to add a link to.", panel, null, cancel, add);
             window.Width = 800;
-            window.Height = 600;
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            window.Height = 620;
             if (window.ShowDialog() != true)
             {
                 return;
@@ -901,7 +1126,7 @@ namespace PlayniteToolkit
 
                 try
                 {
-                    var link = new Link(pick.LinkName, "https://steamcommunity.com/app/" + pick.AppId + "/guides");
+                    var link = new Link(LoadKept().Contains(pick.Id) ? HasEnglish : pick.LinkName, "https://steamcommunity.com/app/" + pick.AppId + "/guides");
                     game.Links = new ObservableCollection<Link>(LinkOrder.Insert(game.Links, link));
                     api.Database.Games.Update(game);
                     result.Changed.Add(game.Name + ":  added " + link.Name);
@@ -937,54 +1162,25 @@ namespace PlayniteToolkit
                 return;
             }
 
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            Look.Apply(window);
-            var list = new StackPanel();
-            var shown = entries.Count;
-            var counter = ListTools.CountText();
-            Action recount = () => counter.Text = shown + " turned down";
-            recount();
-            var note = new TextBlock { Text = "Steam titles you marked \"Not This Game\". Allow one again if it was a mistake.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) };
-            note.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            counter.Margin = new Thickness(0, 0, 0, 10);
-            foreach (var entry in entries)
+            var rows = entries.Select(entry =>
             {
                 var current = entry;
-                var text = new TextBlock { Text = current.Name + "\nis not: " + current.SteamName, TextWrapping = TextWrapping.Wrap };
-                text.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-                var allow = new Button { Content = "Allow Again", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
-                var row = new DockPanel { Margin = new Thickness(0, 0, 0, 14) };
-                allow.Click += delegate
+                return new Removable
                 {
-                    var state = Load();
-                    state.Rejected.RemoveAll(r => r.Key == current.Key && r.AppId == current.AppId);
-                    // also forget "no match" notes, so the library-wide run looks again
-                    state.Unmatched.Clear();
-                    Save(state);
-                    row.Visibility = Visibility.Collapsed;
-                    shown--;
-                    recount();
+                    Title = current.Name,
+                    Note = "is not: " + current.SteamName,
+                    Button = "Allow Again",
+                    Remove = () =>
+                    {
+                        var state = Load();
+                        state.Rejected.RemoveAll(r => r.Key == current.Key && r.AppId == current.AppId);
+                        // also forget "no match" notes, so the library-wide run looks again
+                        state.Unmatched.Clear();
+                        Save(state);
+                    }
                 };
-                DockPanel.SetDock(allow, Dock.Right);
-                row.Children.Add(allow);
-                row.Children.Add(text);
-                list.Children.Add(row);
-            }
-
-            window.Title = ToolkitPlugin.Title;
-            var body = new DockPanel { Margin = new Thickness(16) };
-            var header = new StackPanel();
-            header.Children.Add(note);
-            header.Children.Add(counter);
-            DockPanel.SetDock(header, Dock.Top);
-            body.Children.Add(header);
-            body.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-            window.Content = body;
-            window.Width = 600;
-            window.Height = 500;
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            window.ShowDialog();
+            }).ToList();
+            ShowRemovable("Turned-Down Matches", "Steam titles you marked \"Not This Game\". Allow one again if it was a mistake.", rows);
         }
 
         // ================================================================ report and state
@@ -1045,21 +1241,18 @@ namespace PlayniteToolkit
 
         private void ShowText(string text)
         {
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            Look.Apply(window);
-            window.Title = ToolkitPlugin.Title;
-            window.Content = new TextBox
+            var box = Dlg.Field(new TextBox
             {
                 Text = text,
                 IsReadOnly = true,
-                Margin = new Thickness(16),
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
-            };
-            window.Width = 650;
-            window.Height = 500;
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            });
+            box.VerticalContentAlignment = VerticalAlignment.Top;
+            var close = new Button { Content = "Close", IsCancel = true, IsDefault = true };
+            var window = Dlg.Shell(api, "Steam Guides Report", null, box, null, close);
+            window.Width = 700;
+            window.Height = 520;
             window.ShowDialog();
         }
 

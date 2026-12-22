@@ -27,7 +27,7 @@ namespace PlayniteToolkit
                 <ControlTemplate TargetType=""TextBox"">
                     <Border x:Name=""bd"" CornerRadius=""8"" Background=""{TemplateBinding Background}""
                             BorderBrush=""{TemplateBinding BorderBrush}"" BorderThickness=""{TemplateBinding BorderThickness}"">
-                        <ScrollViewer x:Name=""PART_ContentHost"" Margin=""{TemplateBinding Padding}"" VerticalAlignment=""Center""/>
+                        <ScrollViewer x:Name=""PART_ContentHost"" Margin=""{TemplateBinding Padding}"" VerticalAlignment=""{TemplateBinding VerticalContentAlignment}""/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property=""IsKeyboardFocused"" Value=""True"">
@@ -310,6 +310,78 @@ namespace PlayniteToolkit
             window.Content = root;
             window.ShowDialog();
             return result;
+        }
+
+        /// <summary>The Toolkit window that is open on top right now, or Playnite's own window.</summary>
+        public static Window Front(Playnite.SDK.IPlayniteAPI api)
+        {
+            foreach (Window open in Application.Current.Windows)
+            {
+                if (open.IsActive)
+                {
+                    return open;
+                }
+            }
+
+            return api.Dialogs.GetCurrentAppWindow();
+        }
+
+        /// <summary>A message with one OK button.</summary>
+        public static void Say(Playnite.SDK.IPlayniteAPI api, string heading, string text)
+        {
+            Ask(api, heading, text, "OK");
+        }
+
+        /// <summary>
+        /// The standard Toolkit pop-up: heading, one-line subtitle, the body, and a footer with an optional item on
+        /// the left and buttons on the right. Set the size (or SizeToContent) and then call ShowDialog.
+        /// </summary>
+        public static Window Shell(Playnite.SDK.IPlayniteAPI api, string heading, string subtitle, UIElement body,
+            UIElement footerLeft, params Button[] buttons)
+        {
+            var window = api.Dialogs.CreateWindow(new Playnite.SDK.WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
+            Look.Apply(window);
+            window.Title = ToolkitPlugin.Title;
+            window.Owner = Front(api);
+            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+            var root = new DockPanel { Margin = new Thickness(16) };
+            var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+            var head = Ui.Text(heading);
+            head.FontSize = 17;
+            head.FontWeight = FontWeights.SemiBold;
+            top.Children.Add(head);
+            if (!string.IsNullOrEmpty(subtitle))
+            {
+                top.Children.Add(new TextBlock { Text = subtitle, FontSize = 12, Foreground = Tk.MutedBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) });
+            }
+
+            DockPanel.SetDock(top, Dock.Top);
+            root.Children.Add(top);
+
+            var bottom = new DockPanel { Margin = new Thickness(0, 14, 0, 0), LastChildFill = false };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                buttons[i].Padding = new Thickness(16, 6, 16, 6);
+                buttons[i].Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0);
+                row.Children.Add(buttons[i]);
+            }
+
+            DockPanel.SetDock(row, Dock.Right);
+            bottom.Children.Add(row);
+            if (footerLeft != null)
+            {
+                DockPanel.SetDock(footerLeft, Dock.Left);
+                bottom.Children.Add(footerLeft);
+            }
+
+            DockPanel.SetDock(bottom, Dock.Bottom);
+            root.Children.Add(bottom);
+            root.Children.Add(body);
+            Dress(root);
+            window.Content = root;
+            return window;
         }
 
         private static ResourceDictionary styles;

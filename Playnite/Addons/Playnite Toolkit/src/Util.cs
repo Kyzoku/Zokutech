@@ -315,6 +315,25 @@ namespace PlayniteToolkit
             return window.ShowDialog() == true ? content : null;
         }
 
+        private static readonly System.Text.RegularExpressions.Regex RemakeTag = new System.Text.RegularExpressions.Regex(
+            @"\s*\((remake|remaster(ed)?)\)\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// The name to look a game up by: a trailing "(Remake)" is dropped, and "(Remaster)" becomes
+        /// "Remastered" (the way stores write it), so the original isn't mistaken for the remaster.
+        /// </summary>
+        public static string LookupName(string name)
+        {
+            var match = RemakeTag.Match(name ?? string.Empty);
+            if (!match.Success || match.Index == 0)
+            {
+                return name ?? string.Empty;
+            }
+
+            var rest = name.Substring(0, match.Index).TrimEnd();
+            return match.Groups[1].Value.StartsWith("remaster", StringComparison.OrdinalIgnoreCase) ? rest + " Remastered" : rest;
+        }
+
         public static bool IsChecked(FrameworkElement root, string name)
         {
             var t = root.FindName(name) as System.Windows.Controls.Primitives.ToggleButton;

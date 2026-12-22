@@ -191,7 +191,7 @@ namespace PlayniteToolkit
 
         private static string AddressFor(SearchSite site, string name)
         {
-            name = name ?? string.Empty;
+            name = Util.LookupName(name);
             if (site.Url.IndexOf("howlongtobeat.com", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 // HowLongToBeat finds nothing when the name has a colon

@@ -61,7 +61,7 @@ namespace PlayniteToolkit
             catch (Exception)
             {
                 // no program is set for .log files: Notepad always exists
-                System.Diagnostics.Process.Start("notepad.exe", "\"" + logPath + "\"");
+                System.Diagnostics.Process.Start(System.IO.Path.Combine(Environment.SystemDirectory, "notepad.exe"), "\"" + logPath + "\"");
             }
         }
 
@@ -82,6 +82,7 @@ namespace PlayniteToolkit
             borders = new MediaBorders(api, GetPluginUserDataPath(), sources);
             check = new ConsistencyCheck(api, claude);
             guides = new SteamGuides(api, GetPluginUserDataPath());
+            claude.KeepsGuides = guides.IsKept;
             ages = new AppAges(api, GetPluginUserDataPath());
             updates = new AppUpdates(api, GetPluginUserDataPath(), ages);
             ages.Changed = updates.SyncHeaders;
@@ -153,6 +154,15 @@ namespace PlayniteToolkit
 
             identity.Apply();
             owned.SyncInBackground();
+            try
+            {
+                guides.MoveDualLanguage();
+            }
+            catch (Exception ex)
+            {
+                logger.Error(ex, "Playnite Toolkit: couldn't move the Dual Language links");
+            }
+
             CheckGuidesIfDue();
             UpdateAppAges();
             CheckAppUpdatesIfDue();
@@ -344,6 +354,12 @@ namespace PlayniteToolkit
             {
                 yield return Item(steam, "Check Steam Guides Links", () => guides.CheckSelected(selected));
                 yield return Item(steam, "Add Missing Steam Guides Links...", () => guides.AddToSelected(selected));
+                if (selected.Any(SteamGuides.CanKeep))
+                {
+                    var keptAlready = guides.AllKept(selected);
+                    yield return Item(steam, keptAlready ? "Stop Keeping as Steam Guides" : "Keep as Steam Guides",
+                        () => guides.SetKept(selected, !keptAlready));
+                }
             }
 
             yield return Item(transfer, "Export for Another Playnite...", () => games.Export(selected));
@@ -399,11 +415,13 @@ namespace PlayniteToolkit
                 new ToolEntry(PageImages, "Image Queue...", "Games whose header, cover or background isn't marked done yet, with a report of how far along you are. Set, build or approve images in one window.", artQueue.Show),
                 new ToolEntry(PageMetadata, "Export Unfinished Games...", "Saves the next games that aren't finished to a file for Claude to work on. Changes nothing.", claude.ExportUnfinished).In(edits),
                 new ToolEntry(PageMetadata, "Apply Edits from Claude...", "Shows old and new values from Claude's file, then changes only what you leave ticked.", claude.Apply).In(edits),
+                new ToolEntry(PageMetadata, "Edit Dropped Links", "The auto-generated links left out of exports.", claude.EditDroppedLinks).In(edits),
                 new ToolEntry(PageMetadata, "Undo Last Claude Edits", "Puts back the values from before the last Apply.", claude.Undo).In(edits),
                 new ToolEntry(PageMetadata, "Recheck Missing Guides", "Looks again at links marked (None) or (No English). This also runs by itself once a month.", guides.Recheck).In(steam),
                 new ToolEntry(PageMetadata, "Check All Guide Links", "Names every Steam Guides link by what Steam has. Slow the first time; you can cancel and run it again to carry on.", guides.CheckAll).In(steam),
                 new ToolEntry(PageMetadata, "Add Missing Guide Links...", "Finds games with no Steam Guides link and shows what it would add. Nothing changes until you confirm.", guides.AddMissing).In(steam),
                 new ToolEntry(PageMetadata, "Turned-Down Matches...", "Steam titles you marked \"Not This Game\". Allow one again if it was a mistake.", guides.ShowRejected).In(steam),
+                new ToolEntry(PageMetadata, "Kept Games...", "Games whose Steam Guides link checks leave as it is.", guides.ShowKept).In(steam),
                 new ToolEntry(PageMetadata, "Show Last Report", "What the last check changed and what it couldn't reach.", guides.ShowReport).In(steam),
                 new ToolEntry(PageMetadata, "Check Release Dates and Series...", "Reports copies that disagree, possible missing series and missing dates. Changes nothing.", check.Show).In(dates),
                 new ToolEntry(PageOwned, "Update Owned Games List Now", "Uploads your owned games list to GitHub for the SteamGifts script.", owned.UpdateNow),
@@ -461,6 +479,7 @@ namespace PlayniteToolkit
                 new Dictionary<string, Func<Action<ToolEntry>, System.Windows.UIElement>>
                 {
                     { PageGames, updates.GamesView },
+                    { PageMetadata, p => MetadataPage.View(p, tools, claude, guides) },
                     { PageTransfer, p => TransferPage.View(p, tools.First(t => t.Name == "Import Game(s)..."), tools.First(t => t.Name == "Pack Theme & Settings..."), tools.First(t => t.Name == "Unpack Theme & Settings...")) },
                     { PageApps, updates.AppsView },
                     { PageImages, p => artQueue.ArtView(p, tools.First(t => t.Name == "Image Queue..."),

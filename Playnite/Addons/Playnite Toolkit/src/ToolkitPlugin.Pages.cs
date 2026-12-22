@@ -74,7 +74,7 @@ namespace PlayniteToolkit
                 Color = Ui.Warn,
                 Dim = noGuides == 0,
                 Title = "Guides to Recheck",
-                Help = "Steam Guides links marked as having no guides. They are rechecked each month.",
+                Help = "Steam Guides links with no guides. Next automatic check: " + guides.NextCheck() + ".",
                 Actions = new List<CardAction> { Act("Recheck", tool("Recheck Missing Guides"), noGuides > 0) }
             });
             home.Cards.Add(new HomeCard

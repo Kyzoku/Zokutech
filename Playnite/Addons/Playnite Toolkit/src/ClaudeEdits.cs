@@ -122,9 +122,9 @@ namespace PlayniteToolkit
                 return folder;
             }
 
-            api.Dialogs.ShowMessage(
-                "Choose the folder where game exports for Claude are saved and where Claude puts its edits files.\n\n" +
-                "Use a folder Claude can reach, and not one inside a public GitHub repo.", Title);
+            Dlg.Say(api, "Choose the Export Folder",
+                "Game exports for Claude are saved here, and Claude puts its edits files here.\n\n" +
+                "Use a folder Claude can reach, and not one inside a public GitHub repo.");
             folder = api.Dialogs.SelectFolder();
             if (string.IsNullOrEmpty(folder))
             {
@@ -140,8 +140,303 @@ namespace PlayniteToolkit
             var folder = ExportFolder(true);
             if (folder != null)
             {
-                api.Dialogs.ShowMessage("Exports for Claude will be saved in:\n" + folder, Title);
+                Dlg.Say(api, "Export Folder Set", "Exports for Claude will be saved in:\n" + folder);
             }
+        }
+
+        // ================================================================ auto-generated links
+
+        private string DroppedFile
+        {
+            get { return Path.Combine(dataDir, "dropped-links.txt"); }
+        }
+
+        private const string DroppedHeader =
+            "# Links that add-ons create by themselves. They are left out of exports for Claude.\r\n" +
+            "# Applying edits replaces a game's links with Claude's list. \"Directory\" is never removed.\r\n";
+
+        private const string OldDroppedHeader =
+            "# Links that add-ons create by themselves. They are left out of exports for Claude, and removed\r\n" +
+            "# when you apply edits. Every other link you have is kept, and \"Directory\" is never dropped.\r\n";
+
+        private const string DroppedDefaults =
+            DroppedHeader +
+            "#   name: a link with exactly this name\r\n" +
+            "#   url: a link whose address contains this\r\n" +
+            "#   repeat: extra links with this name, after the first one\r\n" +
+            "name: Community Hub\r\n" +
+            "name: Discussions\r\n" +
+            "name: Guides\r\n" +
+            "name: News\r\n" +
+            "name: Store Page\r\n" +
+            "name: Achievements\r\n" +
+            "url: pcgamingwiki.com/api/appid.php\r\n" +
+            "url: /discussions/\r\n" +
+            "url: store.steampowered.com/news/\r\n" +
+            "url: steamcommunity.com/stats/\r\n" +
+            "repeat: Official Store\r\n";
+
+        private class Dropped
+        {
+            public HashSet<string> Names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public HashSet<string> Repeats = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public List<string> Urls = new List<string>();
+        }
+
+        private void MakeDroppedFile()
+        {
+            if (!File.Exists(DroppedFile))
+            {
+                Directory.CreateDirectory(dataDir);
+                Util.WriteText(DroppedFile, DroppedDefaults);
+                return;
+            }
+
+            var text = Util.ReadText(DroppedFile);
+            if (text.Contains(OldDroppedHeader))
+            {
+                Util.WriteText(DroppedFile, text.Replace(OldDroppedHeader, DroppedHeader));
+            }
+        }
+
+        private Dropped LoadDropped()
+        {
+            var text = DroppedDefaults;
+            try
+            {
+                MakeDroppedFile();
+                text = Util.ReadText(DroppedFile);
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't read dropped-links.txt");
+            }
+
+            var list = new Dropped();
+            foreach (var line in text.Split('\n'))
+            {
+                var colon = line.IndexOf(':');
+                if (colon < 0 || line.TrimStart().StartsWith("#"))
+                {
+                    continue;
+                }
+
+                var kind = line.Substring(0, colon).Trim().ToLowerInvariant();
+                var value = line.Substring(colon + 1).Trim();
+                if (value.Length == 0)
+                {
+                    continue;
+                }
+
+                if (kind == "name")
+                {
+                    list.Names.Add(value);
+                }
+                else if (kind == "url")
+                {
+                    list.Urls.Add(value);
+                }
+                else if (kind == "repeat")
+                {
+                    list.Repeats.Add(value);
+                }
+            }
+
+            return list;
+        }
+
+        /// <summary>A small editor for the list of auto-generated links.</summary>
+        public void EditDroppedLinks()
+        {
+            MakeDroppedFile();
+            var box = Dlg.Field(new TextBox
+            {
+                Text = Util.ReadText(DroppedFile),
+                AcceptsReturn = true,
+                FontFamily = new FontFamily("Consolas"),
+                VerticalContentAlignment = VerticalAlignment.Stretch,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
+            });
+            var cancel = new Button { Content = "Cancel", IsCancel = true };
+            var save = new Button { Content = "Save", Tag = Look.Primary };
+            var window = Dlg.Shell(api, "Edit Dropped Links", "One rule per line. Lines starting with # are notes.",
+                box, null, cancel, save);
+            window.Width = 640;
+            window.Height = 500;
+            save.Click += delegate { window.DialogResult = true; };
+            if (window.ShowDialog() == true)
+            {
+                Util.WriteText(DroppedFile, box.Text);
+            }
+        }
+
+        /// <summary>Which of these links are auto-generated, one answer per link.</summary>
+        private static List<bool> AutoLinks(List<JToken> links, Dropped dropped)
+        {
+            var result = new List<bool>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var link in links)
+            {
+                var name = (Util.Str(link, "Name") ?? string.Empty).Trim();
+                var url = (Util.Str(link, "Url") ?? string.Empty).Trim();
+                var repeated = dropped.Repeats.Contains(name) && !seen.Add(name);
+                // the Directory link, files on this PC and the Toolkit's Steam Guides links always stay
+                var keep = url.Length == 0 || IsLocalLink(url) || string.Equals(name, "Directory", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("Steam Guides", StringComparison.OrdinalIgnoreCase);
+                result.Add(!keep && (repeated || dropped.Names.Contains(name) ||
+                    dropped.Urls.Any(u => url.IndexOf(u, StringComparison.OrdinalIgnoreCase) >= 0)));
+            }
+
+            return result;
+        }
+
+        private static JArray WithoutAutoLinks(JArray links, Dropped dropped)
+        {
+            var list = links.ToList();
+            var auto = AutoLinks(list, dropped);
+            return new JArray(list.Where((l, i) => !auto[i]).ToArray());
+        }
+
+        private class LinkRow
+        {
+            public string Kind; // Added, Changed, Removed or Kept
+            public string Name;
+            public string Detail;
+        }
+
+        private static string UrlKey(JToken link)
+        {
+            return (Util.Str(link, "Url") ?? string.Empty).Trim().TrimEnd('/').ToLowerInvariant();
+        }
+
+        private static string NameKey(JToken link)
+        {
+            return (Util.Str(link, "Name") ?? string.Empty).Trim().ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// Claude's list replaces the game's links. Only Directory, links to files on this PC and the Steam Guides
+        /// link of a game kept as Steam Guides stay when the list leaves them out. Also says what changes.
+        /// </summary>
+        private static JArray ReplaceLinks(JArray old, JArray edit, bool keptGuides, List<LinkRow> rows)
+        {
+            var oldList = old.ToList();
+            var result = edit.ToList();
+            var urls = new HashSet<string>(edit.Select(UrlKey));
+            var names = new HashSet<string>(edit.Select(NameKey));
+            var after = -1; // where in the result the previous old link sits
+            for (var i = 0; i < oldList.Count; i++)
+            {
+                var link = oldList[i];
+                var url = UrlKey(link);
+                var name = NameKey(link);
+                var at = result.FindIndex(x => UrlKey(x) == url && NameKey(x) == name);
+                if (at >= 0)
+                {
+                    after = at;
+                    continue;
+                }
+
+                if (url.Length == 0)
+                {
+                    continue; // divider lines follow the new list
+                }
+
+                var shownName = Util.Str(link, "Name") ?? string.Empty;
+                var shownUrl = Util.Str(link, "Url") ?? string.Empty;
+                if (urls.Contains(url) || (name.Length > 0 && names.Contains(name)))
+                {
+                    continue; // a new name or a new address for the same link: listed as Changed below
+                }
+
+                var directory = string.Equals(name, "directory", StringComparison.Ordinal);
+                if (!directory && !IsLocalLink(shownUrl.Trim()) && !(keptGuides && name.StartsWith("steam guides", StringComparison.Ordinal)))
+                {
+                    rows.Add(new LinkRow { Kind = "Removed", Name = shownName, Detail = shownUrl });
+                    continue;
+                }
+
+                after = directory ? 0 : (after < 0 ? result.Count : Math.Min(after + 1, result.Count));
+                result.Insert(after, link.DeepClone());
+                rows.Add(new LinkRow { Kind = "Kept", Name = shownName, Detail = shownUrl });
+            }
+
+            foreach (var link in edit)
+            {
+                var url = UrlKey(link);
+                var name = NameKey(link);
+                if (url.Length == 0 || oldList.Any(x => UrlKey(x) == url && NameKey(x) == name))
+                {
+                    continue;
+                }
+
+                var was = oldList.FirstOrDefault(x => UrlKey(x) == url) ??
+                    oldList.FirstOrDefault(x => name.Length > 0 && NameKey(x) == name && !urls.Contains(UrlKey(x)));
+                rows.Add(new LinkRow
+                {
+                    Kind = was == null ? "Added" : "Changed",
+                    Name = Util.Str(link, "Name") ?? string.Empty,
+                    Detail = was == null ? Util.Str(link, "Url") :
+                        UrlKey(was) == url ? "was named " + Util.Str(was, "Name") : Util.Str(link, "Url") + "  (was " + Util.Str(was, "Url") + ")"
+                });
+            }
+
+            return new JArray(result.ToArray());
+        }
+
+        // ================================================================ last export and apply
+
+        private static string NewestStamp(string folder, string pattern, string format, out string file)
+        {
+            file = null;
+            var newest = DateTime.MinValue;
+            try
+            {
+                if (folder == null || !Directory.Exists(folder))
+                {
+                    return "Never";
+                }
+
+                foreach (var path in Directory.GetFiles(folder, pattern))
+                {
+                    var match = Regex.Match(Path.GetFileName(path), @"\d{4}-\d{2}-\d{2} \d+");
+                    DateTime when;
+                    if (match.Success && DateTime.TryParseExact(match.Value, format, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.None, out when) && when >= newest)
+                    {
+                        newest = when;
+                        file = Path.GetFileName(path);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, "Playnite Toolkit: couldn't look through " + folder);
+            }
+
+            return newest == DateTime.MinValue ? "Never" : newest.ToString(newest.Year == DateTime.Now.Year ? "MMM d" : "MMM d, yyyy");
+        }
+
+        /// <summary>When games were last exported, and how many the newest export holds (0 if unknown).</summary>
+        public string LastExport(out int games)
+        {
+            string file;
+            var when = NewestStamp(LoadExportFolder(), "export *.json", "yyyy-MM-dd HHmm", out file);
+            games = 0;
+            var count = Regex.Match(file ?? string.Empty, @"\((\d+) games?\)");
+            if (count.Success)
+            {
+                int.TryParse(count.Groups[1].Value, out games);
+            }
+
+            return when;
+        }
+
+        public string LastApply()
+        {
+            string file;
+            return NewestStamp(BackupDir, "backup *.json", "yyyy-MM-dd HHmmss", out file);
         }
 
         // ================================================================ helpers
@@ -419,28 +714,43 @@ namespace PlayniteToolkit
                 return;
             }
 
+            var edited = games.Where(IsEdited).ToList();
+            if (edited.Count > 0)
+            {
+                var one = games.Count == 1;
+                var text = one ? "This game is already tagged " + EditedTag + "." :
+                    edited.Count.ToString("N0") + " of the " + games.Count.ToString("N0") + " selected games are already tagged " + EditedTag + ".";
+                var choice = Dlg.Ask(api, "Already Edited", text, one ? new[] { "Cancel", "Export Anyway" } :
+                    new[] { "Cancel", "Include Them", "Skip Them" });
+                if (choice < 1)
+                {
+                    return;
+                }
+
+                if (choice == 2)
+                {
+                    games = games.Except(edited).ToList();
+                    if (games.Count == 0)
+                    {
+                        Toast.Show(api, "No games left to export.");
+                        return;
+                    }
+                }
+            }
+
             Export(games);
         }
 
-        private const string UnfinishedXaml = @"
-<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml""
-            Margin=""20"" MinWidth=""420"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Export unfinished games for Claude"" FontSize=""16"" FontWeight=""Bold"" Margin=""0,0,0,10""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtInfo"" TextWrapping=""Wrap"" MaxWidth=""420"" Margin=""0,0,0,12""/>
-    <StackPanel Orientation=""Horizontal"" Margin=""0,3"">
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""How many games:"" VerticalAlignment=""Center"" Margin=""0,0,8,0""/>
-        <TextBox x:Name=""txtCount"" Width=""60"" Text=""10""/>
-    </StackPanel>
-    <CheckBox x:Name=""chkInstalled"" Margin=""0,8,0,3"" Content=""Installed games only""/>
-    <CheckBox x:Name=""chkHidden"" Margin=""0,3"" Content=""Include hidden games""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" TextWrapping=""Wrap"" MaxWidth=""420"" Margin=""0,8,0,0""
-               Text=""Games are taken in alphabetical order (by sorting name). Games already in a finished Games category or in the review category are skipped, and so are app entries.""/>
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,20,0,0"">
-        <Button x:Name=""btnOk"" Content=""Export"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-    </StackPanel>
-</StackPanel>";
+        private bool IsEdited(Game g)
+        {
+            return NamesOf(api.Database.Tags, g.TagIds).Contains(EditedTag, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>The tag Claude's edits add to every game they change.</summary>
+        private const string EditedTag = "[Claude Edit]";
+
+        /// <summary>Set by the plugin: is this game kept as Steam Guides?</summary>
+        public Func<Guid, bool> KeepsGuides;
 
         public int UnfinishedCount()
         {
@@ -452,27 +762,56 @@ namespace PlayniteToolkit
             var all = api.Database.Games.ToList();
             var games = all.Where(g => !AppUpdates.IsApp(g)).ToList(); // app entries have their own tools
             var open = games.Where(g => !IsFinished(g) && !IsInReview(g)).ToList();
-            var content = Util.ShowXamlDialog(api, Title, UnfinishedXaml, c =>
+            var countBox = Dlg.Field(new TextBox { Text = "10", Width = 70 });
+            var installedBox = new CheckBox { Content = "Installed Games Only", Margin = new Thickness(0, 12, 0, 0) };
+            var hiddenBox = new CheckBox { Content = "Include Hidden Games", Margin = new Thickness(0, 8, 0, 0) };
+            var editedBox = new CheckBox { Content = "Skip Games Already Edited", IsChecked = true, Margin = new Thickness(0, 8, 0, 0) };
+            var countRow = new DockPanel { LastChildFill = false };
+            var label = Ui.Text("How Many Games");
+            label.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(countBox, Dock.Right);
+            countRow.Children.Add(label);
+            countRow.Children.Add(countBox);
+            var options = new StackPanel();
+            options.Children.Add(countRow);
+            options.Children.Add(installedBox);
+            options.Children.Add(hiddenBox);
+            options.Children.Add(editedBox);
+            options.Children.Add(new TextBlock
             {
-                ((TextBlock)c.FindName("txtInfo")).Text = open.Count + " of " + games.Count + " games aren't finished or waiting for review yet.";
+                Text = "Sorted by series, then name. The last series is finished, even if over the count.",
+                FontSize = 12,
+                Foreground = Tk.MutedBrush,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 12, 0, 0)
             });
-            if (content == null)
+
+            var cancel = new Button { Content = "Cancel", IsCancel = true };
+            var ok = new Button { Content = "Export", IsDefault = true, Tag = Look.Primary };
+            var window = Dlg.Shell(api, "Export Unfinished Games",
+                open.Count.ToString("N0") + " of " + games.Count.ToString("N0") + " games aren't finished or waiting for review.",
+                Dlg.Tile(options, new Thickness(14)), null, cancel, ok);
+            window.SizeToContent = SizeToContent.Height;
+            window.Width = 470;
+            window.ResizeMode = ResizeMode.NoResize;
+            ok.Click += delegate { window.DialogResult = true; };
+            if (window.ShowDialog() != true)
             {
                 return;
             }
 
             int count;
-            if (!int.TryParse(((TextBox)content.FindName("txtCount")).Text.Trim(), out count) || count < 1)
+            if (!int.TryParse(countBox.Text.Trim(), out count) || count < 1)
             {
-                api.Dialogs.ShowErrorMessage("Enter how many games to export (a number of 1 or more).", Title);
+                Dlg.Say(api, "How Many Games?", "Enter a number of 1 or more.");
                 return;
             }
 
-            var installedOnly = Util.IsChecked(content, "chkInstalled");
-            var includeHidden = Util.IsChecked(content, "chkHidden");
-            var pick = open.Where(g => (!installedOnly || g.IsInstalled) && (includeHidden || !g.Hidden))
-                .OrderBy(g => string.IsNullOrWhiteSpace(g.SortingName) ? g.Name : g.SortingName, StringComparer.OrdinalIgnoreCase)
-                .Take(count).ToList();
+            var installedOnly = installedBox.IsChecked == true;
+            var includeHidden = hiddenBox.IsChecked == true;
+            var skipEdited = editedBox.IsChecked == true;
+            var pick = BySeries(open.Where(g => (!installedOnly || g.IsInstalled) && (includeHidden || !g.Hidden) &&
+                (!skipEdited || !IsEdited(g))).ToList(), count);
             if (pick.Count == 0)
             {
                 Toast.Show(api, "No games match.");
@@ -480,6 +819,33 @@ namespace PlayniteToolkit
             }
 
             Export(pick);
+        }
+
+        /// <summary>
+        /// The first games by series name (a game without a series counts under its own name), then by name.
+        /// The last series is finished even when that goes over the count.
+        /// </summary>
+        private List<Game> BySeries(List<Game> games, int count)
+        {
+            var sorted = games.Select(g =>
+            {
+                var name = string.IsNullOrWhiteSpace(g.SortingName) ? (g.Name ?? string.Empty) : g.SortingName;
+                var series = NamesOf(api.Database.Series, g.SeriesIds).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
+                return new { Game = g, Name = name, Series = series, Key = series ?? name };
+            })
+                .OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Series == null ? 1 : 0)
+                .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var take = Math.Min(count, sorted.Count);
+            while (take > 0 && take < sorted.Count && sorted[take - 1].Series != null &&
+                string.Equals(sorted[take - 1].Series, sorted[take].Series, StringComparison.OrdinalIgnoreCase))
+            {
+                take++;
+            }
+
+            return sorted.Take(take).Select(x => x.Game).ToList();
         }
 
         private void Export(List<Game> games)
@@ -547,9 +913,12 @@ namespace PlayniteToolkit
             root["Library"] = lib;
 
             var arr = new JArray();
+            var dropped = LoadDropped();
             foreach (var g in games)
             {
-                arr.Add(GameJson(g));
+                var o = GameJson(g);
+                o["Links"] = WithoutAutoLinks((JArray)o["Links"], dropped);
+                arr.Add(o);
             }
 
             root["Games"] = arr;
@@ -567,11 +936,11 @@ namespace PlayniteToolkit
             {
             }
 
-            api.Dialogs.ShowMessage(
+            Dlg.Say(api, "Export Saved",
                 "Exported " + chosenCount + (chosenCount == 1 ? " game" : " games") +
                 (extra.Count > 0 ? " plus " + extra.Count + (extra.Count == 1 ? " other store copy" : " other store copies") : string.Empty) +
                 " to:\n" + target +
-                "\n\nThe file name is on the clipboard; give it to Claude.", Title);
+                "\n\nThe file name is on the clipboard; give it to Claude.");
         }
 
         // ================================================================ edits model
@@ -583,6 +952,7 @@ namespace PlayniteToolkit
             public JToken NewValue;
             public bool Include = true;
             public List<string> NewNames = new List<string>();   // list items not in the library yet
+            public List<LinkRow> Links;                          // what happens to each link (edits files)
         }
 
         private class GameChange
@@ -773,28 +1143,28 @@ namespace PlayniteToolkit
                     }
 
                     var ov = CurrentValue(g, field);
+                    List<LinkRow> rows = null;
 
                     if (field == "Links" && nv is JArray)
                     {
-                        // Never drop the game's local file links (Directory, Maps, Walkthroughs...).
-                        var newArr = (JArray)nv;
-                        var newUrls = new HashSet<string>(newArr.Select(x => Util.Str(x, "Url") ?? string.Empty), StringComparer.OrdinalIgnoreCase);
-                        foreach (var old in ((JArray)ov).ToList())
+                        if (!allowCategories)
                         {
-                            var url = Util.Str(old, "Url");
-                            if (IsLocalLink(url) && !newUrls.Contains(url))
+                            // an edits file: its list replaces the game's links
+                            rows = new List<LinkRow>();
+                            nv = ReplaceLinks((JArray)ov, (JArray)nv, KeepsGuides != null && KeepsGuides(g.Id), rows);
+                        }
+                        else
+                        {
+                            // Undo: never drop the game's local file links (Directory, Maps, Walkthroughs...).
+                            var newArr = (JArray)nv;
+                            var newUrls = new HashSet<string>(newArr.Select(x => Util.Str(x, "Url") ?? string.Empty), StringComparer.OrdinalIgnoreCase);
+                            foreach (var old in ((JArray)ov).ToList())
                             {
-                                var keep = (JObject)old.DeepClone();
-                                if (string.Equals(Util.Str(old, "Name"), "Directory", StringComparison.OrdinalIgnoreCase))
+                                var url = Util.Str(old, "Url");
+                                if (IsLocalLink(url) && !newUrls.Contains(url))
                                 {
-                                    newArr.Insert(0, keep);
+                                    newArr.Add(old.DeepClone());
                                 }
-                                else
-                                {
-                                    newArr.Add(keep);
-                                }
-
-                                gc.Warnings.Add("Kept the local link '" + Util.Str(old, "Name") + "' that the edit left out.");
                             }
                         }
                     }
@@ -804,7 +1174,7 @@ namespace PlayniteToolkit
                         continue;
                     }
 
-                    var fc = new FieldChange { Field = field, OldValue = ov, NewValue = nv };
+                    var fc = new FieldChange { Field = field, OldValue = ov, NewValue = nv, Links = rows };
                     if (nv.Type == JTokenType.Array && (ListFields.Contains(field) || field == "Categories"))
                     {
                         HashSet<string> known;
@@ -856,20 +1226,20 @@ namespace PlayniteToolkit
             }
             catch (Exception ex)
             {
-                api.Dialogs.ShowErrorMessage("That file isn't valid JSON:\n" + ex.Message, Title);
+                Dlg.Say(api, "Can't Read That File", "That file isn't valid JSON:\n" + ex.Message);
                 return;
             }
 
             var format = Util.Str(root, "Format");
             if (format == ExportFormat)
             {
-                api.Dialogs.ShowErrorMessage("That's an export file (what Claude reads). Pick the edits file Claude wrote.", Title);
+                Dlg.Say(api, "That's an Export File", "An export is what Claude reads. Pick the edits file Claude wrote.");
                 return;
             }
 
             if (format != EditsFormat)
             {
-                api.Dialogs.ShowErrorMessage("That isn't a Claude edits file (Format should be \"" + EditsFormat + "\").", Title);
+                Dlg.Say(api, "Not an Edits File", "That isn't a Claude edits file (Format should be \"" + EditsFormat + "\").");
                 return;
             }
 
@@ -883,7 +1253,7 @@ namespace PlayniteToolkit
                     msg += "\n\n" + string.Join("\n", problems);
                 }
 
-                api.Dialogs.ShowMessage(msg, Title);
+                Dlg.Say(api, "Nothing to Change", msg);
                 return;
             }
 
@@ -983,11 +1353,11 @@ namespace PlayniteToolkit
                 summary += "\nThey're in the '" + ReviewCategory + "' category for you to check.";
             }
 
-            summary += "\n\nBackup of the old values:\n" + backupPath + "\n(Extensions → Playnite Toolkit → Undo Last Claude Edits puts them back.)";
+            summary += "\n\nBackup of the old values:\n" + backupPath + "\n(Undo Last Apply on the Metadata page puts them back.)";
             if (errors.Count > 0)
             {
                 summary += "\n\nProblems:\n - " + string.Join("\n - ", errors);
-                api.Dialogs.ShowMessage(summary, Title);
+                Dlg.Say(api, "Edits Applied, With Problems", summary);
                 return;
             }
 
@@ -1112,7 +1482,7 @@ namespace PlayniteToolkit
             var path = File.Exists(LastBackupFile) ? Util.ReadText(LastBackupFile).Trim() : null;
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
-                api.Dialogs.ShowMessage("There's no Claude edit to undo.\n\nOlder backups are in:\n" + BackupDir, Title);
+                Dlg.Say(api, "Nothing to Undo", "There's no Claude edit to undo.\n\nOlder backups are in:\n" + BackupDir);
                 return;
             }
 
@@ -1123,17 +1493,16 @@ namespace PlayniteToolkit
             }
             catch (Exception ex)
             {
-                api.Dialogs.ShowErrorMessage("Couldn't read the backup:\n" + ex.Message, Title);
+                Dlg.Say(api, "Can't Read the Backup", ex.Message);
                 return;
             }
 
             var count = Util.Items(root["Games"]).Count;
-            var answer = api.Dialogs.ShowMessage(
-                "Undo the Claude edits applied " + (Util.Str(root, "Applied") ?? "last time") + " to " + count +
-                (count == 1 ? " game?" : " games?") + "\n\nThis puts back the old values of every field that was changed, and the old categories. " +
-                "Any changes you made to those fields since then are lost.",
-                Title, MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (answer != MessageBoxResult.Yes)
+            var answer = Dlg.Ask(api, "Undo the Last Apply?",
+                "Edits applied " + (Util.Str(root, "Applied") ?? "last time") + " to " + count +
+                (count == 1 ? " game." : " games.") + "\n\nThis puts back the old values of every field that was changed, and the old categories. " +
+                "Any changes you made to those fields since then are lost.", "Cancel", "Undo Edits");
+            if (answer != 1)
             {
                 return;
             }
@@ -1177,7 +1546,7 @@ namespace PlayniteToolkit
             if (problems.Count > 0)
             {
                 msg += "\n\nProblems:\n - " + string.Join("\n - ", problems);
-                api.Dialogs.ShowMessage(msg, Title);
+                Dlg.Say(api, "Undone, With Problems", msg);
                 return;
             }
 
@@ -1188,7 +1557,7 @@ namespace PlayniteToolkit
 
         private const string PreviewXaml = @"
 <Grid xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-      xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""14"">
+      xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"">
     <Grid.RowDefinitions>
         <RowDefinition Height=""Auto""/>
         <RowDefinition Height=""*""/>
@@ -1199,35 +1568,44 @@ namespace PlayniteToolkit
         <ColumnDefinition Width=""*""/>
     </Grid.ColumnDefinitions>
 
-    <StackPanel Grid.ColumnSpan=""2"" Margin=""0,0,0,10"">
-        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtHeader"" FontSize=""16"" FontWeight=""Bold""/>
+    <StackPanel Grid.ColumnSpan=""2"" Margin=""0,0,0,12"">
+        <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtHeader"" FontSize=""17"" FontWeight=""SemiBold"" TextWrapping=""Wrap""/>
         <TextBlock x:Name=""txtProblems"" TextWrapping=""Wrap"" Foreground=""Orange"" Margin=""0,4,0,0""/>
     </StackPanel>
 
-    <DockPanel Grid.Row=""1"" Margin=""0,0,12,0"">
-        <StackPanel DockPanel.Dock=""Top"" Orientation=""Horizontal"" Margin=""0,0,0,6"">
-            <Button x:Name=""btnAll"" Content=""Select All"" Padding=""8,2"" Margin=""0,0,6,0""/>
-            <Button x:Name=""btnNone"" Content=""Deselect All"" Padding=""8,2"" Margin=""0,0,10,0""/>
-            <TextBlock x:Name=""txtCount"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" VerticalAlignment=""Center""/>
-        </StackPanel>
-        <ListBox x:Name=""lstGames"" ScrollViewer.HorizontalScrollBarVisibility=""Disabled""/>
-    </DockPanel>
+    <Border Grid.Row=""1"" Margin=""0,0,12,0"" Padding=""8"" CornerRadius=""10"" BorderThickness=""1"" Background=""@TILE@"" BorderBrush=""@TILEBORDER@"">
+        <DockPanel>
+            <StackPanel DockPanel.Dock=""Top"" Margin=""4,2,4,6"">
+                <StackPanel Orientation=""Horizontal"">
+                    <Button x:Name=""btnAll"" Content=""Select All"" Padding=""10,3"" Margin=""0,0,6,0""/>
+                    <Button x:Name=""btnNone"" Content=""Deselect All"" Padding=""10,3""/>
+                </StackPanel>
+                <TextBlock x:Name=""txtCount"" Foreground=""@MUTED@"" FontSize=""12"" Margin=""0,6,0,0""/>
+            </StackPanel>
+            <ListBox x:Name=""lstGames"" ScrollViewer.HorizontalScrollBarVisibility=""Disabled""/>
+        </DockPanel>
+    </Border>
 
-    <ScrollViewer Grid.Row=""1"" Grid.Column=""1"" VerticalScrollBarVisibility=""Auto"" HorizontalScrollBarVisibility=""Disabled"">
-        <StackPanel x:Name=""pnlDetail"" Margin=""0,0,8,0""/>
-    </ScrollViewer>
+    <Border Grid.Row=""1"" Grid.Column=""1"" Padding=""14,10,6,10"" CornerRadius=""10"" BorderThickness=""1"" Background=""@TILE@"" BorderBrush=""@TILEBORDER@"">
+        <ScrollViewer VerticalScrollBarVisibility=""Auto"" HorizontalScrollBarVisibility=""Disabled"">
+            <StackPanel x:Name=""pnlDetail"" Margin=""0,0,8,0""/>
+        </ScrollViewer>
+    </Border>
 
-    <DockPanel Grid.Row=""2"" Grid.ColumnSpan=""2"" Margin=""0,12,0,0"" LastChildFill=""False"">
+    <DockPanel Grid.Row=""2"" Grid.ColumnSpan=""2"" Margin=""0,14,0,0"" LastChildFill=""False"">
         <CheckBox x:Name=""chkReview"" IsChecked=""True"" VerticalAlignment=""Center""/>
-        <Button x:Name=""btnCancel"" DockPanel.Dock=""Right"" Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-        <Button x:Name=""btnOk"" DockPanel.Dock=""Right"" Content=""Apply"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
+        <Button x:Name=""btnOk"" DockPanel.Dock=""Right"" Content=""Apply"" IsDefault=""True"" Padding=""16,6""/>
+        <Button x:Name=""btnCancel"" DockPanel.Dock=""Right"" Content=""Cancel"" IsCancel=""True"" Padding=""16,6"" Margin=""0,0,8,0""/>
     </DockPanel>
 </Grid>";
 
         private bool ShowPreview(string fileName, List<GameChange> changes, List<string> problems, out bool addReview)
         {
             addReview = false;
-            var content = (FrameworkElement)XamlReader.Parse(PreviewXaml);
+            var content = (FrameworkElement)XamlReader.Parse(Tk.Fill(PreviewXaml));
+            Dlg.Dress(content);
+            Dlg.Rows((ListBox)content.FindName("lstGames"));
+            ((Button)content.FindName("btnOk")).Tag = Look.Primary;
             var opts = new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true };
             var window = api.Dialogs.CreateWindow(opts);
             Look.Apply(window);
@@ -1237,7 +1615,7 @@ namespace PlayniteToolkit
             window.Height = 760;
             window.ResizeMode = ResizeMode.CanResize;
             WindowSize.Keep(window, "apply-edits");
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
+            window.Owner = Dlg.Front(api);
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
             var fieldCount = changes.Sum(c => c.Fields.Count);
@@ -1253,7 +1631,7 @@ namespace PlayniteToolkit
                 txtProblems.Visibility = Visibility.Collapsed;
             }
 
-            ((CheckBox)content.FindName("chkReview")).Content = "Add the '" + ReviewCategory + "' category to updated games";
+            ((CheckBox)content.FindName("chkReview")).Content = "Add the '" + ReviewCategory + "' Category to Updated Games";
 
             var list = (ListBox)content.FindName("lstGames");
             var detail = (StackPanel)content.FindName("pnlDetail");
@@ -1274,7 +1652,6 @@ namespace PlayniteToolkit
                 cb.Unchecked += delegate { gc.Include = false; };
                 boxes.Add(cb);
                 var name = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-                name.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
                 var row = new DockPanel { Background = Brushes.Transparent };
                 row.Children.Add(cb);
                 row.Children.Add(name);
@@ -1384,7 +1761,7 @@ namespace PlayniteToolkit
             {
                 var fc = f;
                 var box = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 8), Margin = new Thickness(0, 6, 0, 0) };
-                box.SetResourceReference(Border.BorderBrushProperty, "NormalBorderBrush");
+                box.BorderBrush = Tk.TileBorderBrush;
                 var sp = new StackPanel();
                 var cb = new CheckBox { IsChecked = fc.Include, Margin = new Thickness(0, 0, 0, 4) };
                 cb.Content = Text(fc.Field, 14, true, 1);
@@ -1393,7 +1770,11 @@ namespace PlayniteToolkit
                 sp.Children.Add(cb);
 
                 var multi = fc.Field == "Description" || fc.Field == "Links";
-                if (multi)
+                if (fc.Links != null)
+                {
+                    sp.Children.Add(LinkTable(fc.Links));
+                }
+                else if (multi)
                 {
                     sp.Children.Add(Text("Old", 12, true, 0.6));
                     sp.Children.Add(Box(Display(fc.Field, fc.OldValue)));
@@ -1416,6 +1797,39 @@ namespace PlayniteToolkit
             }
         }
 
+        private static FrameworkElement LinkTable(List<LinkRow> rows)
+        {
+            if (rows.Count == 0)
+            {
+                return Text("Only the order changes.", 13, false, 1);
+            }
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var order = new[] { "Added", "Changed", "Removed", "Kept" };
+            var r = 0;
+            foreach (var row in rows.OrderBy(x => Array.IndexOf(order, x.Kind)))
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var cells = new[] { Text(row.Kind, 12, true, 1), Text(row.Name, 12, false, 1), Text(row.Detail, 12, false, 1) };
+                cells[0].Foreground = new SolidColorBrush(row.Kind == "Removed" ? Ui.Bad : row.Kind == "Changed" ? Ui.Warn : Ui.Good);
+                cells[2].Foreground = Tk.MutedBrush;
+                for (var c = 0; c < cells.Length; c++)
+                {
+                    cells[c].Margin = new Thickness(0, 2, 8, 2);
+                    Grid.SetRow(cells[c], r);
+                    Grid.SetColumn(cells[c], c);
+                    grid.Children.Add(cells[c]);
+                }
+
+                r++;
+            }
+
+            return grid;
+        }
+
         private static TextBox Box(string s)
         {
             var t = new TextBox
@@ -1428,7 +1842,7 @@ namespace PlayniteToolkit
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 Margin = new Thickness(0, 2, 0, 6)
             };
-            return t;
+            return Dlg.Field(t);
         }
     }
 }

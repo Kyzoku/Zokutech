@@ -172,6 +172,7 @@ namespace PlayniteToolkit
 
         public static TitleResult Find(string name, Func<string, List<SteamTitle>> search, Func<int, bool> rejected)
         {
+            name = Util.LookupName(name);
             foreach (var query in Queries(name))
             {
                 var best = search(query).Where(t => !rejected(t.AppId)).Select(t => new { Title = t, Score = Score(name, t.Name) })

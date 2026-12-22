@@ -1521,7 +1521,6 @@ namespace PlayniteToolkit
             Px backColors = null;
             BitmapSource backColorsFor = null;
             var lightLogo = true; // a light logo gets a dark patch and edge, a dark one a light patch and edge
-            var noLogo = false; // "No Logo": the header is the background alone
             var quiet = false; // true while settings are put in all at once
             var backCenter = new Point(outW / 2, outH / 2);
             var logoCenter = new Point(outW / 2, outH / 2);
@@ -2111,7 +2110,7 @@ namespace PlayniteToolkit
                 edgeStrength.IsEnabled = haveLogo && edge.SelectedIndex > 0;
                 ((Button)find("btnEdgeColor")).IsEnabled = edgeStrength.IsEnabled;
                 ((Button)find("btnEdgeColorAuto")).IsEnabled = edgeStrength.IsEnabled && edgeColor != null;
-                ok.IsEnabled = back != null && (haveLogo || noLogo);
+                ok.IsEnabled = back != null || haveLogo;
             };
 
             // the preview fills the space the window gives it
@@ -2532,7 +2531,6 @@ namespace PlayniteToolkit
             Action<BitmapSource> useLogo = picture =>
             {
                 logoSource = picture;
-                noLogo = false;
                 if (anchor < 0)
                 {
                     logoCenter = new Point(outW / 2, outH / 2);
@@ -2708,7 +2706,6 @@ namespace PlayniteToolkit
             none.Click += delegate
             {
                 logoSource = null;
-                noLogo = true;
                 rebuildBase();
                 draw();
             };
@@ -2772,6 +2769,15 @@ namespace PlayniteToolkit
             };
             ok.Click += delegate
             {
+                // one picture is enough, but say what's missing first
+                var missing = logo == null ? "Logo" : back == null ? "Background" : null;
+                if (missing != null && Dlg.Ask(api, "No " + missing + " Selected",
+                    "This image does not have a " + missing + " selected.\nAre you sure you wish to create the image?",
+                    "Cancel", "Create Image") < 1)
+                {
+                    return;
+                }
+
                 save();
                 store.Set("last-" + kindKey, collect());
                 window.DialogResult = true;
