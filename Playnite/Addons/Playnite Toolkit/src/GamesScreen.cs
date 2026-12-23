@@ -146,6 +146,7 @@ namespace PlayniteToolkit
 
         // what the page keeps when it is drawn again after a tool ran
         private static int gamesFilter;
+        private static double gamesScroll;
         private static string gamesSearch = string.Empty;
         private static HashSet<Guid> gamesTicked = new HashSet<Guid>();
         private static int gamesSort = 1; // header column: 1 Game, 2 Source, 3 Installed, 4 Size, 5 Installed File, 6 Status
@@ -797,6 +798,7 @@ namespace PlayniteToolkit
             }
 
             var filter = GamesStartFilter >= 0 ? GamesStartFilter : gamesFilter;
+            gamesScroll = GamesStartFilter >= 0 ? 0 : gamesScroll;
             GamesStartFilter = -1;
             var counts = new[]
             {
@@ -824,6 +826,7 @@ namespace PlayniteToolkit
             var panelFactory = new FrameworkElementFactory(typeof(VirtualizingStackPanel));
             list.ItemsPanel = new ItemsPanelTemplate(panelFactory);
             ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Visible);
+            KeepScroll(list, () => gamesScroll, at => gamesScroll = at);
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             ScrollViewer.SetCanContentScroll(list, true);
             VirtualizingPanel.SetIsVirtualizing(list, true);

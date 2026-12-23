@@ -43,10 +43,10 @@ namespace PlayniteToolkit
                 Color = Ui.Good,
                 Dim = found == 0,
                 Title = "App Updates Found",
-                Help = lastCheck.HasValue ? "Waiting for you to apply them. Checked " + Ui.Ago(lastCheck) + "." : "Not checked yet.",
+                Help = lastCheck.HasValue ? "Ready to install. Checked " + Ui.Ago(lastCheck) + "." : "Not checked yet.",
                 Actions = new List<CardAction>
                 {
-                    Act("Review", tool("Review Found Updates..."), found > 0),
+                    Act("Show", tool("Show Updates..."), found > 0),
                     Act("Check Now", tool("Check for App Updates"), true)
                 }
             });

@@ -259,7 +259,7 @@ namespace PlayniteToolkit
                 }
             }
 
-            window.Owner = owner ?? api.Dialogs.GetCurrentAppWindow();
+            window.Owner = owner ?? Host ?? api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
             var root = new StackPanel { Margin = new Thickness(18), MinWidth = 420, MaxWidth = 560 };
@@ -312,6 +312,9 @@ namespace PlayniteToolkit
             return result;
         }
 
+        /// <summary>A window that stays open while it works in the background: questions open on top of it even if another program is in front.</summary>
+        public static Window Host;
+
         /// <summary>The Toolkit window that is open on top right now, or Playnite's own window.</summary>
         public static Window Front(Playnite.SDK.IPlayniteAPI api)
         {
@@ -323,7 +326,7 @@ namespace PlayniteToolkit
                 }
             }
 
-            return api.Dialogs.GetCurrentAppWindow();
+            return Host ?? api.Dialogs.GetCurrentAppWindow();
         }
 
         /// <summary>A message with one OK button.</summary>

@@ -22,7 +22,7 @@ namespace PlayniteToolkit
 {
     /// <summary>
     /// Looks for newer versions of software entries, in Winget or a GitHub repository's latest release.
-    /// Each entry's source is "winget:Id" (several: "winget:Id; Id2"), "github:owner/repo", "steam:appid" or "manual".
+    /// Each entry's source is "winget:Id" (several: "winget:Id; Id2"), "github:owner/repo", "choco:package", "page:address", "file:address", "steam:appid" or "manual".
     /// Nothing in the library changes without the review window.
     /// </summary>
     internal partial class AppUpdates
@@ -34,7 +34,12 @@ namespace PlayniteToolkit
             public DateTime? LastCheck;
             public Dictionary<Guid, string> Sources = new Dictionary<Guid, string>();
             public List<Found> Pending = new List<Found>();
+            public List<Found> Finish = new List<Found>(); // Winget apps whose installer is backed up, waiting for UniGetUI
             public Dictionary<Guid, DateTime> Checked = new Dictionary<Guid, DateTime>(); // manual apps
+            public List<Guid> Ignored = new List<Guid>(); // the user doesn't want updates for these
+            public Dictionary<Guid, string> Steps = new Dictionary<Guid, string>(); // how the user updates an app
+            public Dictionary<Guid, List<string>> NotSources = new Dictionary<Guid, List<string>>(); // Find Sources: turned down by the user
+            public bool ByUniGetUI; // the user installs Winget updates in UniGetUI; otherwise Winget does it right away
             public string NoticeMonth;
             public List<Guid> Queue = new List<Guid>(); // applied updates whose installer isn't downloaded yet
             public Dictionary<Guid, DateTime> Have = new Dictionary<Guid, DateTime>(); // release date already downloaded
@@ -49,6 +54,8 @@ namespace PlayniteToolkit
             public DateTime Date;
             public bool DateGuessed;
             public bool Sure;
+            public string Download; // the installer a page: source found
+            public bool Rolling; // a newer build without a number; the version is read from the program once updated
             public string Page;
         }
 
@@ -59,6 +66,7 @@ namespace PlayniteToolkit
             public string Version;
             public DateTime? Date;
             public string Category;
+            public bool Ignored;
             public List<string> Urls;
             public string Source;
             public string Page;
@@ -69,6 +77,8 @@ namespace PlayniteToolkit
             public string Version;
             public DateTime? Date;
             public string Page;
+            public string Download; // the file a page: source links to
+            public DateTime? Built; // the project keeps replacing one release without a number: the day of that build
         }
 
         private readonly IPlayniteAPI api;
@@ -81,6 +91,7 @@ namespace PlayniteToolkit
             this.api = api;
             this.ages = ages;
             stateFile = Path.Combine(dataPath, "app-updates.json");
+            LoadPortable(); // fills handled
         }
 
         // ------------------------------------------------------------ sources
@@ -106,8 +117,8 @@ namespace PlayniteToolkit
             }
 
             var suggest = false;
-            var save = Window("App Update Sources - " + apps.Count + " apps",
-                "Where to look for each app: winget:Publisher.Name, github:owner/repo, steam:appid, or manual. " +
+            var save = Window("Update Source List - " + apps.Count + " apps",
+                "Where to look for each app: winget:Publisher.Name, github:owner/repo, choco:package, page:https://address (its web page), file:https://address (a download that never changes its address), steam:appid, self (an app that updates itself: its version is read from the installed program), or manual. " +
                 "Blank ones can be filled in for you; check them before saving.",
                 list, "Save", "Fill in Blanks", () => suggest = true);
 
@@ -266,7 +277,7 @@ namespace PlayniteToolkit
             var apps = Apps(state).Where(Checkable).ToList();
             if (apps.Count == 0)
             {
-                api.Dialogs.ShowMessage("No app has a source yet. Use \"App Update Sources...\" first.", ToolkitPlugin.Title);
+                api.Dialogs.ShowMessage("No app has a source yet. Use \"Update Source List...\" first.", ToolkitPlugin.Title);
                 return;
             }
 
@@ -297,6 +308,7 @@ namespace PlayniteToolkit
             }
 
             state = Load();
+            found = Fresh(state, found);
             if (finished)
             {
                 state.LastCheck = DateTime.Now;
@@ -308,6 +320,7 @@ namespace PlayniteToolkit
             }
 
             Save(state);
+            LookForUpdated(true);
             Review(problems);
         }
 
@@ -319,7 +332,7 @@ namespace PlayniteToolkit
             var apps = Apps(state).Where(a => ids.Contains(a.Id) && Checkable(a)).ToList();
             if (apps.Count == 0)
             {
-                api.Dialogs.ShowMessage("None of these can be checked automatically. Set a source in \"App Update Sources...\"; " +
+                api.Dialogs.ShowMessage("None of these can be checked automatically, or their updates are ignored. Set a source in \"Update Source List...\"; " +
                     "ones marked manual are listed in \"Manual Checks Due...\".", ToolkitPlugin.Title);
                 return;
             }
@@ -350,6 +363,7 @@ namespace PlayniteToolkit
             }
 
             state = Load();
+            found = Fresh(state, found);
             state.Pending = found.Concat(state.Pending.Where(p => found.All(f => f.Id != p.Id))).ToList();
             Save(state);
             if (found.Count == 0 && problems.Count == 0)
@@ -358,6 +372,7 @@ namespace PlayniteToolkit
                 return;
             }
 
+            LookForUpdated(found.Any(f => apps.Any(a => a.Id == f.Id && IsWingetSource(a.Source))));
             Review(problems);
         }
 
@@ -409,13 +424,22 @@ namespace PlayniteToolkit
                     var latest = Load();
                     var waitingBefore = latest.Pending.Count;
                     latest.LastCheck = DateTime.Now;
-                    latest.Pending = found;
+                    latest.Pending = Fresh(latest, found);
                     Save(latest);
                     AutoTasks.Ran(AutoTasks.AppUpdates);
-                    if (found.Count > waitingBefore)
+                    var noticed = NoticeUpdated(true);
+                    if (noticed.Count > 0)
+                    {
+                        api.Notifications.Add(new NotificationMessage("toolkit-app-noticed", "Playnite Toolkit: already updated, so the version was written: " +
+                            string.Join(", ", noticed.ToArray()) + ".", NotificationType.Info));
+                    }
+
+                    AutoUpdatePortable();
+                    var waiting = Load().Pending.Count;
+                    if (waiting > waitingBefore)
                     {
                         api.Notifications.Add(new NotificationMessage("toolkit-app-updates",
-                            "Playnite Toolkit: " + found.Count + " app update(s) waiting. Click to review.",
+                            "Playnite Toolkit: " + waiting + " app update(s) waiting. Click to review.",
                             NotificationType.Info, () => Review(problems)));
                     }
                 }
@@ -427,12 +451,21 @@ namespace PlayniteToolkit
                 {
                     Interlocked.Exchange(ref busy, 0);
                 }
+
+                try
+                {
+                    BackUpWaiting(); // can take long, so it doesn't hold up a check by hand
+                }
+                catch (Exception ex)
+                {
+                    logger.Error(ex, "Playnite Toolkit: daily installer backup failed");
+                }
             });
         }
 
         private static bool Checkable(App app)
         {
-            return app.Source != null && !app.Source.Equals("manual", StringComparison.OrdinalIgnoreCase);
+            return !app.Ignored && app.Source != null && !app.Source.Equals("manual", StringComparison.OrdinalIgnoreCase);
         }
 
         private bool Check(List<App> apps, List<Found> found, List<string> problems, CancellationToken cancel, Action<string> step)
@@ -452,6 +485,12 @@ namespace PlayniteToolkit
 
                 try
                 {
+                    if (UpdatesItself(app.Source))
+                    {
+                        FollowInstalled(app);
+                        continue;
+                    }
+
                     Release release;
                     var colon = app.Source.IndexOf(':');
                     var kind = colon < 0 ? string.Empty : app.Source.Substring(0, colon).Trim().ToLowerInvariant();
@@ -470,13 +509,31 @@ namespace PlayniteToolkit
 
                         release = FromGitHub(value);
                     }
+                    else if (kind == "choco")
+                    {
+                        release = FromChoco(value);
+                    }
+                    else if (kind == "page")
+                    {
+                        release = FromPage(app.Source, app.Name);
+                        var mine = Regex.Replace(app.Version ?? string.Empty, @"\s*\[[^\]]*\]", string.Empty).Trim();
+                        if (mine.Length > 0 && !IsCommit(mine) && CompareNumbers(release.Version, mine) < 0)
+                        {
+                            problems.Add(app.Name + ": its page says " + release.Version + ", older than your " + mine + ". The page may be behind, or the wrong number was read");
+                            continue;
+                        }
+                    }
+                    else if (kind == "file")
+                    {
+                        release = FromFile(app.Source, cancel);
+                    }
                     else if (kind == "steam")
                     {
                         release = FromSteam(value);
                     }
                     else
                     {
-                        problems.Add(app.Name + ": the source must start with winget:, github: or steam:, or be manual");
+                        problems.Add(app.Name + ": the source must start with winget:, github:, choco:, page:, file: or steam:, or be self or manual");
                         continue;
                     }
 
@@ -490,8 +547,9 @@ namespace PlayniteToolkit
                 {
                     var response = ex.Response as HttpWebResponse;
                     var code = response == null ? 0 : (int)response.StatusCode;
-                    githubStopped |= code == 403 || code == 429;
-                    problems.Add(app.Name + ": " + (code == 404 ? "no release found on GitHub"
+                    var hub = GitHubRepo(app.Source) != null;
+                    githubStopped |= hub && (code == 403 || code == 429);
+                    problems.Add(app.Name + ": " + (!hub ? ex.Message : code == 404 ? "no release found on GitHub"
                         : code == 403 || code == 429 ? "GitHub's hourly limit was reached; check again in an hour"
                         : ex.Message));
                 }
@@ -538,38 +596,97 @@ namespace PlayniteToolkit
 
         private static Release FromGitHub(string repo)
         {
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            using (var web = new WebClient { Encoding = Encoding.UTF8 })
+            JToken rolling;
+            var json = LatestHub(repo.Trim('/'), out rolling);
+            var built = rolling == null ? null : NewestFile(rolling);
+            var tag = (string)json["tag_name"] ?? string.Empty;
+            var digit = Regex.Match(tag, @"\d.*$");
+            if (!digit.Success)
             {
-                web.Headers[HttpRequestHeader.UserAgent] = "PlayniteToolkit";
-                web.Headers[HttpRequestHeader.Accept] = "application/vnd.github+json";
-                var json = JObject.Parse(web.DownloadString("https://api.github.com/repos/" + repo.Trim('/') + "/releases/latest"));
-                var tag = (string)json["tag_name"] ?? string.Empty;
-                var digit = Regex.Match(tag, @"\d.*$");
-                if (!digit.Success)
+                // rolling releases such as Vita3K's "continuous" name the build in the notes;
+                // the date is that of the newest file, since the release itself may be old
+                var build = Regex.Match((string)json["body"] ?? string.Empty, @"Build:\s*(\d+)");
+                if (build.Success)
                 {
-                    // rolling releases such as Vita3K's "continuous" name the build in the notes;
-                    // the date is that of the newest file, since the release itself may be old
-                    var build = Regex.Match((string)json["body"] ?? string.Empty, @"Build:\s*(\d+)");
-                    if (build.Success)
-                    {
-                        var files = json["assets"] as JArray;
-                        var newest = files == null || files.Count == 0
-                            ? (DateTime?)null
-                            : files.Max(f => f["updated_at"].Value<DateTime>()).ToLocalTime().Date;
-                        return new Release { Version = build.Groups[1].Value, Date = newest, Page = (string)json["html_url"] };
-                    }
-
-                    throw new InvalidOperationException("the latest release is called \"" + tag + "\", which has no version number");
+                    return new Release { Version = build.Groups[1].Value, Date = Day0(NewestFile(json)), Page = (string)json["html_url"] };
                 }
 
-                return new Release
+                if (built.HasValue)
                 {
-                    Version = digit.Value,
-                    Date = json["published_at"] == null ? (DateTime?)null : json["published_at"].Value<DateTime>().ToLocalTime().Date,
-                    Page = (string)json["html_url"]
-                };
+                    return new Release { Date = Day0(built), Built = built, Page = (string)json["html_url"] };
+                }
+
+                throw new InvalidOperationException("the latest release is called \"" + tag + "\", which has no version number");
             }
+
+            return new Release
+            {
+                Version = digit.Value,
+                Date = json["published_at"] == null ? (DateTime?)null : json["published_at"].Value<DateTime>().ToLocalTime().Date,
+                Page = (string)(rolling ?? json)["html_url"],
+                Built = built,
+                Download = built.HasValue ? null : WindowsInstaller(json)
+            };
+        }
+
+        /// <summary>The address of a release's one 64-bit .msi, for apps that are really installed (ImageGlass). Null when there is none or a choice.</summary>
+        private static string WindowsInstaller(JToken release)
+        {
+            var files = release["assets"] as JArray;
+            var fit = files == null ? new List<JToken>() : files.Where(f => IsWindowsInstaller((string)f["name"] ?? string.Empty)).ToList();
+            return fit.Count == 1 ? (string)fit[0]["browser_download_url"] : null;
+        }
+
+        internal static bool IsWindowsInstaller(string name)
+        {
+            return Regex.IsMatch(name, @"\.msi$", RegexOptions.IgnoreCase) && !Regex.IsMatch(name, @"arm|x86(?!_64)|win32|32.?bit|ia32", RegexOptions.IgnoreCase);
+        }
+
+        /// <summary>
+        /// The project's latest release. When that one has no version (DuckStation's is always "latest"),
+        /// the newest finished release that does.
+        /// </summary>
+        private static JToken LatestHub(string repo)
+        {
+            JToken rolling;
+            return LatestHub(repo, out rolling);
+        }
+
+        private static DateTime? Day0(DateTime? moment)
+        {
+            return moment.HasValue ? moment.Value.Date : (DateTime?)null;
+        }
+
+        /// <summary>When the newest file of a release was put there.</summary>
+        private static DateTime? NewestFile(JToken release)
+        {
+            var files = release["assets"] as JArray;
+            return files == null || files.Count == 0 ? (DateTime?)null : files.Max(f => f["updated_at"].Value<DateTime>()).ToLocalTime();
+        }
+
+        /// <summary>Rolling: the latest release when it has no version of its own, else null.</summary>
+        private static JToken LatestHub(string repo, out JToken rolling)
+        {
+            rolling = null;
+            var latest = GitHubJson(repo + "/releases/latest");
+            if (Named(latest) || Regex.IsMatch((string)latest["body"] ?? string.Empty, @"Build:\s*\d+"))
+            {
+                return latest;
+            }
+
+            rolling = latest;
+            var all = GitHubJson(repo + "/releases?per_page=30") as JArray;
+            return (all == null ? null : NewestNamed(all)) ?? latest;
+        }
+
+        private static JToken NewestNamed(IEnumerable<JToken> releases)
+        {
+            return releases.FirstOrDefault(r => !(bool)r["draft"] && !(bool)r["prerelease"] && Named(r));
+        }
+
+        private static bool Named(JToken release)
+        {
+            return Regex.IsMatch((string)release["tag_name"] ?? string.Empty, @"\d");
         }
 
         /// <summary>
@@ -642,10 +759,36 @@ namespace PlayniteToolkit
         }
 
         /// <summary>Null when the entry is already current.</summary>
-        private static Found Compare(App app, Release release)
+        private Found Compare(App app, Release release)
         {
+            if (release.Built.HasValue)
+            {
+                var game = api.Database.Games.Get(app.Id);
+                PortableSetup setup;
+                LoadPortable().TryGetValue(app.Id, out setup);
+                if (!IsPortable(game))
+                {
+                    return CompareBuild(app, release);
+                }
+
+                if (setup == null || Origin(setup) == FromHub)
+                {
+                    return CompareBuild(app, release, game, setup);
+                }
+            }
+
+            if (string.IsNullOrEmpty(release.Version))
+            {
+                throw new InvalidOperationException("the latest release has no version number");
+            }
+
             var old = app.Version ?? string.Empty;
             var bare = Regex.Replace(old, @"\s*\[[^\]]*\]", string.Empty).Trim();
+            if (IsCommit(bare))
+            {
+                bare = string.Empty; // its digits say nothing about being newer or older, so offer the release
+            }
+
             var version = Fit(bare, release.Version);
             if (Regex.Replace(bare, @"\D", string.Empty) == Regex.Replace(version, @"\D", string.Empty))
             {
@@ -674,8 +817,15 @@ namespace PlayniteToolkit
                 Date = release.Date ?? DateTime.Today,
                 DateGuessed = !release.Date.HasValue,
                 Sure = order > 0 && bare.Length > 0 && (!release.Date.HasValue || !app.Date.HasValue || release.Date >= app.Date),
-                Page = release.Page
+                Page = release.Page,
+                Download = release.Download
             };
+        }
+
+        /// <summary>True for a Git commit id (ada626051) used as a version.</summary>
+        private static bool IsCommit(string version)
+        {
+            return Regex.IsMatch(version, @"^(?=.*[a-f])(?=.*\d)[0-9a-f]{7,40}$");
         }
 
         /// <summary>Writes a found version the way the entry already writes it.</summary>
@@ -761,102 +911,6 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ review
 
-        public void ReviewPending()
-        {
-            Review(new List<string>());
-        }
-
-        private void Review(List<string> problems)
-        {
-            var state = Load();
-            var rows = new List<Tuple<Found, CheckBox, TextBox>>();
-            var list = new StackPanel();
-            foreach (var found in state.Pending.OrderBy(f => f.Name))
-            {
-                var date = new TextBox { Text = found.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Width = 90 };
-                var tick = new CheckBox
-                {
-                    IsChecked = found.Sure,
-                    Content = found.Name + ":  " + (string.IsNullOrEmpty(found.OldVersion) ? "(none)" : found.OldVersion) +
-                        "  ->  " + found.NewVersion + (found.DateGuessed ? "   (no release date given; today)" : string.Empty)
-                };
-                tick.SetResourceReference(Control.ForegroundProperty, "TextBrush");
-
-                var right = new StackPanel { Orientation = Orientation.Horizontal };
-                right.Children.Add(date);
-                if (found.Page != null && Util.IsUrl(found.Page))
-                {
-                    var page = new Button { Content = "Page", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0) };
-                    var url = found.Page;
-                    page.Click += delegate { Process.Start(url); };
-                    right.Children.Add(page);
-                }
-
-                var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-                DockPanel.SetDock(right, Dock.Right);
-                row.Children.Add(right);
-                row.Children.Add(tick);
-                list.Children.Add(row);
-                rows.Add(Tuple.Create(found, tick, date));
-            }
-
-            if (problems.Count > 0)
-            {
-                list.Children.Add(Note("\nNot checked:\n" + string.Join("\n", problems.ToArray())));
-            }
-
-            if (rows.Count == 0 && problems.Count == 0)
-            {
-                Toast.Show(api, "No app updates waiting.");
-                return;
-            }
-
-            if (!Window("App Updates - " + rows.Count + " found",
-                "Tick the ones to write to the library. The date can be corrected first. Unticked ones are offered again next check.",
-                list, "Apply Ticked", null, null, false, rows.Select(r => r.Item2).ToList(),
-                () => BadDates(rows.Where(r => r.Item2.IsChecked == true).Select(r => Tuple.Create(r.Item1.Name, r.Item3)))))
-            {
-                return;
-            }
-
-            var applied = new List<Guid>();
-            using (api.Database.BufferedUpdate())
-            {
-                foreach (var row in rows.Where(r => r.Item2.IsChecked == true))
-                {
-                    DateTime date;
-                    if (!ParseDay(row.Item3.Text, out date))
-                    {
-                        continue;
-                    }
-
-                    var game = api.Database.Games.Get(row.Item1.Id);
-                    if (game == null)
-                    {
-                        continue;
-                    }
-
-                    logger.Info("Playnite Toolkit app update: " + game.Name + " " + game.Version + " -> " + row.Item1.NewVersion);
-                    game.Version = row.Item1.NewVersion;
-                    game.ReleaseDate = new ReleaseDate(date);
-                    api.Database.Games.Update(game);
-                    applied.Add(row.Item1.Id);
-                }
-            }
-
-            state = Load();
-            state.Pending.RemoveAll(p => applied.Contains(p.Id));
-            var winget = Apps(state).Where(a => applied.Contains(a.Id) && a.Category == "Winget" && a.Source != null &&
-                a.Source.StartsWith("winget:", StringComparison.OrdinalIgnoreCase)).Select(a => a.Id).ToList();
-            state.Queue = state.Queue.Union(winget).ToList();
-            Save(state);
-            ages.RunIfOn();
-            if (winget.Count > 0)
-            {
-                DownloadQueued();
-            }
-        }
-
         // ------------------------------------------------------------ manual checks
 
         /// <summary>
@@ -868,7 +922,7 @@ namespace PlayniteToolkit
             var now = DateTime.Today;
             return Apps(state).Where(app =>
             {
-                if (Checkable(app))
+                if (app.Ignored || Checkable(app))
                 {
                     return false;
                 }
@@ -907,9 +961,9 @@ namespace PlayniteToolkit
                 right.Children.Add(version);
                 right.Children.Add(date);
                 AddCalendar(right, date);
-                var url = app.Page;
-                var page = new Button { Content = "Page", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(6, 0, 0, 0), IsEnabled = url != null };
-                page.Click += delegate { Process.Start(url); };
+                var page = LinksButton(api.Database.Games.Get(app.Id), null);
+                page.Padding = new Thickness(10, 2, 10, 2);
+                page.Margin = new Thickness(6, 0, 0, 0);
                 right.Children.Add(page);
 
                 var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
@@ -1195,6 +1249,7 @@ namespace PlayniteToolkit
                         ? new DateTime(date.Value.Year, date.Value.Month.Value, date.Value.Day ?? 1)
                         : (DateTime?)null,
                     Category = category.Groups[1].Value,
+                    Ignored = state.Ignored.Contains(game.Id),
                     Urls = game.Links == null ? new List<string>() : game.Links.Select(l => l.Url ?? string.Empty).ToList(),
                     Source = source,
                     Page = game.Links == null ? null : game.Links
@@ -1326,7 +1381,9 @@ namespace PlayniteToolkit
             {
                 if (File.Exists(stateFile))
                 {
-                    return JsonConvert.DeserializeObject<State>(Util.ReadText(stateFile)) ?? new State();
+                    var state = JsonConvert.DeserializeObject<State>(Util.ReadText(stateFile)) ?? new State();
+                    savedSteps = new Dictionary<Guid, string>(state.Steps);
+                    return state;
                 }
             }
             catch (Exception ex)
@@ -1341,6 +1398,7 @@ namespace PlayniteToolkit
         private void Save(State state)
         {
             Util.WriteText(stateFile, JsonConvert.SerializeObject(state, Formatting.Indented));
+            savedSteps = new Dictionary<Guid, string>(state.Steps);
         }
     }
 }

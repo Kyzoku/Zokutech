@@ -186,6 +186,9 @@ namespace PlayniteToolkit
             AddFiles(zips, toolkitBackups, "*", null);
             AddFolders(zips, toolkitBackups);
 
+            var portable = new Group { Key = "portable", Name = "Portable App Backups", Help = "Files replaced by an update, zipped. Without one, that update can't be undone.", Folder = AppUpdates.PortableBackups(dataPath) };
+            AddFiles(portable, portable.Folder, "*.zip", null);
+
             var installers = new Group { Key = "installers", Name = "Old App Installers", Help = "The previous installer in each app's Extras\\Old Version." };
             AddInstallers(installers);
 
@@ -205,7 +208,7 @@ namespace PlayniteToolkit
             {
             }
 
-            return new List<Group> { pictures, claude, unpack, zips, installers, temp };
+            return new List<Group> { pictures, claude, unpack, zips, portable, installers, temp };
         }
 
         private void AddInstallers(Group group)

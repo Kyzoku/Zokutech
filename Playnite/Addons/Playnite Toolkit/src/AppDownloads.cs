@@ -38,7 +38,7 @@ namespace PlayniteToolkit
             if (games.Count == 0)
             {
                 Toast.Show(api, "No installers are waiting or out of date. To fetch one anyway, right-click the game(s) > " +
-                    "Playnite Toolkit > Download installer...");
+                    "Playnite Toolkit > App Tools > Download Installer...");
                 return;
             }
 
@@ -52,7 +52,7 @@ namespace PlayniteToolkit
             foreach (var app in Apps(state))
             {
                 DateTime had;
-                if (app.Category != "Winget" || app.Source == null || !app.Date.HasValue ||
+                if (app.Ignored || app.Category != "Winget" || app.Source == null || !app.Date.HasValue ||
                     !app.Source.StartsWith("winget:", StringComparison.OrdinalIgnoreCase) ||
                     (state.Have.TryGetValue(app.Id, out had) && had >= app.Date.Value))
                 {
@@ -141,7 +141,7 @@ namespace PlayniteToolkit
                 list.Children.Add(Note("\nCan't download:\n" + string.Join("\n", skipped.ToArray())));
             }
 
-            if (!Window("Download installers - " + downloads.Count,
+            if (!Window("Download Installers - " + downloads.Count,
                 "The installer being replaced moves to Extras\\Old Version, over the previous old one. Files that haven't changed are left alone.",
                 list, "Download Ticked", null, null, false, ticks))
             {
@@ -240,6 +240,7 @@ namespace PlayniteToolkit
             {
                 var target = Target(folder, fileName);
                 var file = RunDownload(temp, id, null, cancel);
+                file = OutOfZip(file) ?? file;
                 var extension = Path.GetExtension(file).ToLowerInvariant();
                 if (target != null && !string.Equals(Path.GetExtension(target), extension, StringComparison.OrdinalIgnoreCase))
                 {
@@ -321,6 +322,48 @@ namespace PlayniteToolkit
             }
         }
 
+        /// <summary>
+        /// Some packages (XYplorer) are a zip that only holds the installer. Takes it out, by the name in the manifest that
+        /// Winget saves beside the download. Null for any other file, also a zip with the program itself.
+        /// </summary>
+        private static string OutOfZip(string file)
+        {
+            if (!file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var folder = Path.GetDirectoryName(file);
+            var inside = Directory.GetFiles(folder, "*.yaml").Select(f => NestedInstaller(File.ReadAllText(f))).FirstOrDefault(n => n != null);
+            if (inside == null)
+            {
+                return null;
+            }
+
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(file))
+            {
+                var entry = zip.Entries.FirstOrDefault(e => string.Equals(e.FullName.Replace('/', '\\'), inside, StringComparison.OrdinalIgnoreCase));
+                if (entry == null)
+                {
+                    throw new InvalidOperationException("the .zip doesn't have " + inside + "; nothing was changed");
+                }
+
+                var target = Path.Combine(folder, "inside" + Path.GetExtension(inside).ToLowerInvariant());
+                System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, target, true);
+                File.SetLastWriteTime(target, DateTime.Now); // when it was fetched, as for other installers
+                return target;
+            }
+        }
+
+        /// <summary>The installer named in a Winget manifest for a zip; null when it has none, several, or a plain program.</summary>
+        internal static string NestedInstaller(string manifest)
+        {
+            var type = Regex.Match(manifest, @"(?m)^[ \t-]*NestedInstallerType:\s*[""']?([\w]+)").Groups[1].Value.ToLowerInvariant();
+            var files = Regex.Matches(manifest, @"(?m)^[ \t-]*RelativeFilePath:\s*[""']?([^""'\r\n]+?)[""']?\s*$").Cast<Match>()
+                .Select(m => m.Groups[1].Value.Replace('/', '\\').Replace("\\\\", "\\")).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return type.Length == 0 || type == "portable" || files.Count != 1 || !InstallerTypes.Contains(Path.GetExtension(files[0]).ToLowerInvariant()) ? null : files[0];
+        }
+
         /// <summary>The installer to replace, or null if there is none yet.</summary>
         private static string Target(string folder, string fileName)
         {
@@ -359,12 +402,14 @@ namespace PlayniteToolkit
                     .ToList();
         }
 
-        private static string RunDownload(string folder, string id, string type, CancellationToken cancel)
+        private static string RunDownload(string folder, string id, string type, CancellationToken cancel, string version = null, bool alone = false)
         {
             Directory.CreateDirectory(folder);
             var start = new ProcessStartInfo("winget", "download --id \"" + id.Replace("\"", string.Empty) +
                 "\" --exact --source winget --download-directory \"" + folder + "\"" +
                 (type == null ? string.Empty : " --installer-type " + type) +
+                (version == null ? string.Empty : " --version \"" + version.Replace("\"", string.Empty) + "\"") +
+                (alone ? " --skip-dependencies" : string.Empty) +
                 " --accept-source-agreements --accept-package-agreements --disable-interactivity")
             {
                 UseShellExecute = false,
@@ -388,6 +433,16 @@ namespace PlayniteToolkit
                 // dependencies go in a subfolder and the manifest is a .yaml, so this is the installer
                 var file = Directory.GetFiles(folder)
                     .FirstOrDefault(f => InstallerTypes.Contains(Path.GetExtension(f).ToLowerInvariant()));
+                if ((uint)process.ExitCode == 0x8A150104 && !alone)
+                {
+                    return RunDownload(folder, id, type, cancel, version, true); // something it needs couldn't be had; the app's own file is enough
+                }
+
+                if ((uint)process.ExitCode == 0x8A150011)
+                {
+                    throw new InvalidOperationException("Winget's listing doesn't match the file on the app's site yet; try again in a day or two");
+                }
+
                 if (process.ExitCode != 0 || file == null)
                 {
                     throw new InvalidOperationException("Winget couldn't download it (code 0x" + process.ExitCode.ToString("X8") + ")");

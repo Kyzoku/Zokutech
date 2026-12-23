@@ -459,6 +459,16 @@ namespace PlayniteToolkit
                     return null;
                 }
 
+                if (IsApp(game) && Plain(game.Name) == "playnite")
+                {
+                    // the one place that is certain: this Playnite is running
+                    var here = api.Paths.ApplicationPath.TrimEnd('\\');
+                    var above = Path.GetDirectoryName(here);
+                    var start = above == null ? null : Path.Combine(above, "Playnite.exe"); // the starter beside a Data folder
+                    var own = start != null && Present(start) ? start : Path.Combine(here, "Playnite.DesktopApp.exe");
+                    return isFolder ? Path.GetDirectoryName(own) : Present(own) ? own : null;
+                }
+
                 // a portable app's real program is in Data\, so its own folder is one up
                 var appFolder = string.Equals(Path.GetFileName(oldFolder), "Data", StringComparison.OrdinalIgnoreCase)
                     ? Path.GetDirectoryName(oldFolder) : oldFolder;
@@ -506,6 +516,14 @@ namespace PlayniteToolkit
                     {
                         return hit;
                     }
+                }
+
+                // switched to a Microsoft Store style package (PowerShell, Oh My Posh): Windows keeps a command with the same name
+                var command = isFolder || !IsApp(game) || !fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? null
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", fileName);
+                if (command != null && Present(command))
+                {
+                    return command;
                 }
             }
             catch (Exception ex)
