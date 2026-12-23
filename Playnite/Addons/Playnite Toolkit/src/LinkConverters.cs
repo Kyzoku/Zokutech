@@ -128,17 +128,24 @@ namespace PlayniteToolkit
     /// <summary>The selected game -> false when it has nothing Play can run (no play action and no store add-on to launch it).</summary>
     public class HasPlayActionConverter : IValueConverter
     {
+        /// <summary>The game itself, also when the theme hands over Playnite's own wrapper around it.</summary>
+        internal static Playnite.SDK.Models.Game GameOf(object value)
+        {
+            var game = value as Playnite.SDK.Models.Game;
+            if (game == null && value != null)
+            {
+                var inner = value.GetType().GetProperty("Game");
+                game = inner == null ? null : inner.GetValue(value, null) as Playnite.SDK.Models.Game;
+            }
+
+            return game;
+        }
+
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
             try
             {
-                var game = value as Playnite.SDK.Models.Game;
-                if (game == null && value != null)
-                {
-                    var inner = value.GetType().GetProperty("Game");
-                    game = inner == null ? null : inner.GetValue(value, null) as Playnite.SDK.Models.Game;
-                }
-
+                var game = GameOf(value);
                 if (game == null)
                 {
                     return true;
@@ -194,6 +201,28 @@ namespace PlayniteToolkit
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
             return LinkInfo.Glyph(value as string);
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            throw new NotSupportedException();
+        }
+    }
+
+    /// <summary>The selected game -> true for an app (a category containing "Apps ("), so a theme can say Run instead of Play.</summary>
+    public class IsAppConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        {
+            try
+            {
+                var game = HasPlayActionConverter.GameOf(value);
+                return game != null && AppUpdates.IsApp(game);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

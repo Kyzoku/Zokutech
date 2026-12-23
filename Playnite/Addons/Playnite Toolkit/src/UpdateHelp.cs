@@ -11,7 +11,7 @@ using Playnite.SDK.Models;
 namespace PlayniteToolkit
 {
     /// <summary>
-    /// Update steps for apps the user updates with an installer: shown by How To... in App Updates. The user writes them
+    /// Update steps for apps the user updates with an installer: shown by Update Steps on the Apps page. The user writes them
     /// once per app; a few apps have them built in.
     /// </summary>
     internal partial class AppUpdates
@@ -103,8 +103,8 @@ namespace PlayniteToolkit
                 }
 
                 var answer = Dlg.Ask(api, "How to Update " + game.Name, steps.Replace("{folder}", folder ?? "its folder") +
-                    (buttons.Contains(runIt) ? "\n\nAfter that installer the new version is marked by itself. If you install it another way, tick " + game.Name + " in App Updates and choose Mark as Updated."
-                        : "\n\nThen come back to App Updates, tick " + game.Name + " and choose Mark as Updated."), buttons.ToArray());
+                    (buttons.Contains(runIt) ? "\n\nAfter that installer the new version is marked by itself. If you install it another way, choose Mark as Updated afterwards."
+                        : "\n\nThen come back and choose Mark as Updated."), buttons.ToArray());
                 if (answer >= 0 && buttons[answer] == runIt)
                 {
                     return RunInstaller(row, source, get, folder, steps.Contains("{folder}"));
@@ -304,8 +304,7 @@ namespace PlayniteToolkit
                     Height = 190,
                     Width = 560
                 };
-                if (!Window("Update Steps - " + game.Name, "What you do when it has an update, for example which option to pick in its installer. How To... in App Updates shows this. " +
-                    "{folder} becomes the app's folder. Empty means no steps.", box, "Save", null, null))
+                if (!Window("Update Steps - " + game.Name, "How you update it, for example which option to pick in its installer. {folder} becomes the app's folder. Empty means no steps.", box, "Save", null, null))
                 {
                     return;
                 }

@@ -117,10 +117,9 @@ namespace PlayniteToolkit
             }
 
             var suggest = false;
-            var save = Window("Update Source List - " + apps.Count + " apps",
-                "Where to look for each app: winget:Publisher.Name, github:owner/repo, choco:package, page:https://address (its web page), file:https://address (a download that never changes its address), steam:appid, self (an app that updates itself: its version is read from the installed program), or manual. " +
-                "Blank ones can be filled in for you; check them before saving.",
-                list, "Save", "Fill in Blanks", () => suggest = true);
+            var save = Window("Sources - " + apps.Count + " apps",
+                "Each app's source as text, for changing many at once: winget:id, github:owner/name, page:address, file:address, choco:name, steam:number, self or manual. For one app, click its name on the Apps page instead.",
+                list, "Save", "Find Missing Sources", () => suggest = true);
 
             if (!save && !suggest)
             {
@@ -143,7 +142,12 @@ namespace PlayniteToolkit
             Save(state);
             if (suggest)
             {
-                Suggest(state);
+                if (Apps(state).Any(a => a.Source == null))
+                {
+                    Suggest(state);
+                }
+
+                FindSources(); // for the ones that still have none, or are checked by hand
                 EditSources();
             }
         }
@@ -277,7 +281,7 @@ namespace PlayniteToolkit
             var apps = Apps(state).Where(Checkable).ToList();
             if (apps.Count == 0)
             {
-                api.Dialogs.ShowMessage("No app has a source yet. Use \"Update Source List...\" first.", ToolkitPlugin.Title);
+                Dlg.Say(api, "No Sources Yet", "Choose Sources in the gear menu of the Apps page first.");
                 return;
             }
 
@@ -321,7 +325,7 @@ namespace PlayniteToolkit
 
             Save(state);
             LookForUpdated(true);
-            Review(problems);
+            ShowOnPage(problems);
         }
 
         /// <summary>Right-click: check only the selected apps, then review.</summary>
@@ -332,8 +336,7 @@ namespace PlayniteToolkit
             var apps = Apps(state).Where(a => ids.Contains(a.Id) && Checkable(a)).ToList();
             if (apps.Count == 0)
             {
-                api.Dialogs.ShowMessage("None of these can be checked automatically, or their updates are ignored. Set a source in \"Update Source List...\"; " +
-                    "ones marked manual are listed in \"Manual Checks Due...\".", ToolkitPlugin.Title);
+                Dlg.Say(api, "Nothing to Check", "These have no source, are checked by you, or have their updates ignored. Click an app's name to change that.");
                 return;
             }
 
@@ -373,7 +376,7 @@ namespace PlayniteToolkit
             }
 
             LookForUpdated(found.Any(f => apps.Any(a => a.Id == f.Id && IsWingetSource(a.Source))));
-            Review(problems);
+            ShowOnPage(problems);
         }
 
         /// <summary>True for entries in an "Apps (...)" category.</summary>
@@ -440,7 +443,7 @@ namespace PlayniteToolkit
                     {
                         api.Notifications.Add(new NotificationMessage("toolkit-app-updates",
                             "Playnite Toolkit: " + waiting + " app update(s) waiting. Click to review.",
-                            NotificationType.Info, () => Review(problems)));
+                            NotificationType.Info, () => ShowOnPage(problems)));
                     }
                 }
                 catch (Exception ex)
@@ -491,49 +494,17 @@ namespace PlayniteToolkit
                         continue;
                     }
 
-                    Release release;
-                    var colon = app.Source.IndexOf(':');
-                    var kind = colon < 0 ? string.Empty : app.Source.Substring(0, colon).Trim().ToLowerInvariant();
-                    var value = app.Source.Substring(colon + 1).Trim();
-                    if (kind == "winget")
+                    if (githubStopped && GitHubRepo(app.Source) != null)
                     {
-                        release = FromWinget(value, app.Version);
+                        problems.Add(app.Name + ": skipped, GitHub's hourly limit was reached");
+                        continue;
                     }
-                    else if (kind == "github")
-                    {
-                        if (githubStopped)
-                        {
-                            problems.Add(app.Name + ": skipped, GitHub's hourly limit was reached");
-                            continue;
-                        }
 
-                        release = FromGitHub(value);
-                    }
-                    else if (kind == "choco")
+                    var release = NewestAt(app, cancel);
+                    var older = OlderPage(app, release);
+                    if (older != null)
                     {
-                        release = FromChoco(value);
-                    }
-                    else if (kind == "page")
-                    {
-                        release = FromPage(app.Source, app.Name);
-                        var mine = Regex.Replace(app.Version ?? string.Empty, @"\s*\[[^\]]*\]", string.Empty).Trim();
-                        if (mine.Length > 0 && !IsCommit(mine) && CompareNumbers(release.Version, mine) < 0)
-                        {
-                            problems.Add(app.Name + ": its page says " + release.Version + ", older than your " + mine + ". The page may be behind, or the wrong number was read");
-                            continue;
-                        }
-                    }
-                    else if (kind == "file")
-                    {
-                        release = FromFile(app.Source, cancel);
-                    }
-                    else if (kind == "steam")
-                    {
-                        release = FromSteam(value);
-                    }
-                    else
-                    {
-                        problems.Add(app.Name + ": the source must start with winget:, github:, choco:, page:, file: or steam:, or be self or manual");
+                        problems.Add(app.Name + ": " + older);
                         continue;
                     }
 
@@ -547,11 +518,8 @@ namespace PlayniteToolkit
                 {
                     var response = ex.Response as HttpWebResponse;
                     var code = response == null ? 0 : (int)response.StatusCode;
-                    var hub = GitHubRepo(app.Source) != null;
-                    githubStopped |= hub && (code == 403 || code == 429);
-                    problems.Add(app.Name + ": " + (!hub ? ex.Message : code == 404 ? "no release found on GitHub"
-                        : code == 403 || code == 429 ? "GitHub's hourly limit was reached; check again in an hour"
-                        : ex.Message));
+                    githubStopped |= GitHubRepo(app.Source) != null && (code == 403 || code == 429);
+                    problems.Add(app.Name + ": " + WebProblem(app.Source, ex));
                 }
                 catch (Exception ex)
                 {
@@ -940,14 +908,20 @@ namespace PlayniteToolkit
 
         public void ShowManual()
         {
-            var state = Load();
-            var due = Due(state);
+            var due = Due(Load());
             if (due.Count == 0)
             {
                 Toast.Show(api, "No manual checks are due.");
                 return;
             }
 
+            ManualChecks(due);
+        }
+
+        /// <summary>The window for checking these apps by hand: a tick when nothing changed, or the new version and date.</summary>
+        private void ManualChecks(List<App> due)
+        {
+            var state = Load();
             var rows = new List<Tuple<App, CheckBox, TextBox, TextBox>>();
             var list = new StackPanel();
             foreach (var app in due)
@@ -974,9 +948,8 @@ namespace PlayniteToolkit
                 rows.Add(Tuple.Create(app, tick, version, date));
             }
 
-            if (!Window("Manual Checks Due - " + due.Count,
-                "Open each page. If there is a newer version, type it over the old one, then pick its date with the calendar button (or type it, like 2026-12-31). " +
-                "If not, just tick the box. Then click Save; the rest stay on this list.",
+            if (!Window("Manual Checks - " + due.Count,
+                "Open each page. No newer version? Tick the app. Otherwise type the new version and pick its date. The rest stay on this list.",
                 list, "Save", null, null, false, rows.Select(r => r.Item2).ToList(),
                 () => BadDates(rows.Where(r => r.Item4.Text.Trim() != Day(r.Item1.Date))
                     .Select(r => Tuple.Create(r.Item1.Name, r.Item4)))))

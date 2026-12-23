@@ -19,10 +19,15 @@ namespace PlayniteToolkit
     /// </summary>
     internal partial class AppUpdates
     {
-        /// <summary>The widths of the resizable Apps columns (App, Age, Version, Source, Portable Updates), shared by the header and every row.</summary>
+        /// <summary>The widths of a table's resizable columns, shared by its header and every row.</summary>
         public class AppCols : INotifyPropertyChanged
         {
-            private readonly double[] w = { 230, 150, 100, 200, 170 };
+            private readonly double[] w;
+
+            public AppCols(params double[] widths)
+            {
+                w = widths;
+            }
 
             public event PropertyChangedEventHandler PropertyChanged;
 
@@ -87,6 +92,7 @@ namespace PlayniteToolkit
             public string Age { get; set; }
             public string Version { get; set; }
             public string Source { get; set; }
+            public string SourceTip { get; set; }
             public string Portable { get; set; }
             public Brush PortableBrush { get; set; }
             public string StatusText { get; set; }
@@ -130,22 +136,25 @@ namespace PlayniteToolkit
             }
         }
 
-        private static readonly string[] Filters = { "All", "Update Found", "Check Due", "No Images", "No Source", "Not Installed", "No Installed File", "Portable", "Ignored" };
+        private static readonly string[] Filters = { "All", "Updates", "Manual", "No Images", "No Source", "Not Installed", "No Installed File", "Portable", "Ignored" };
+        private const int UpdatesFilter = 1;
+        private const int ManualFilter = 2;
         private const int PortableFilter = 7;
         private const int IgnoredFilter = 8;
-        private static readonly int[] FilterOrder = { 0, 1, 7, 2, 3, 4, 5, 6, 8 };
+        private static readonly int[] FilterOrder = { 0, UpdatesFilter, ManualFilter, PortableFilter, 5 };
+        private static readonly int[] MoreFilters = { 3, 4, 6, IgnoredFilter }; // under More
 
         private static readonly string[] FilterHelp =
         {
-            "Every app. Pick a filter to narrow the list.",
-            "A newer version was found. Show Updates lists them all.",
-            "Apps you check yourself that are due for a look.",
-            "Apps with no Toolkit images yet. Create App Images builds them.",
-            "Apps with no place to check for updates. Edit Source sets one.",
-            "Apps whose files are gone. Check Installed finds them.",
-            "Apps with no file to tell if they are installed. Set Installed File picks one.",
-            "Portable apps, which the Toolkit can update itself after a one-time Portable Setup.",
-            "Apps whose updates you ignore. They show only here. More > Stop Ignoring Updates brings one back."
+            "Click a name to open the app.",
+            "Ticked apps are updated. Click a name for more.",
+            "Apps you check yourself that are due.",
+            "Apps with no Toolkit images yet.",
+            "Apps with no place to look for updates. Click a name to pick one.",
+            "Apps whose files are gone.",
+            "Apps with no file that shows they are installed.",
+            "Apps the Toolkit updates by replacing their files.",
+            "Apps whose updates you ignore. They show only here."
         };
 
         // what the page keeps when it is drawn again after a tool ran
@@ -166,10 +175,12 @@ namespace PlayniteToolkit
             "<ColumnDefinition Width='*' MinWidth='120'/>" +
             "</Grid.ColumnDefinitions>" +
             "<CheckBox Grid.Column='0' IsChecked='{Binding IsTicked, Mode=TwoWay}' VerticalAlignment='Center' Margin='10,0,0,0' Background='@CONTROL@' BorderBrush='@MUTED@'/>" +
-            "<TextBlock Grid.Column='1' Text='{Binding Name}' ToolTip='{Binding Name}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='{DynamicResource TextBrush}'/>" +
+            "<TextBlock Grid.Column='1' Text='{Binding Name}' ToolTip='{Binding Name}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' HorizontalAlignment='Left' Margin='8,0' Cursor='Hand' Tag='open' Foreground='{DynamicResource TextBrush}'>" +
+            "<TextBlock.TextDecorations><TextDecorationCollection><TextDecoration Location='Underline' PenOffset='2' PenOffsetUnit='Pixel' PenThicknessUnit='Pixel'>" +
+            "<TextDecoration.Pen><Pen Brush='@TILEBORDER@' Thickness='1'/></TextDecoration.Pen></TextDecoration></TextDecorationCollection></TextBlock.TextDecorations></TextBlock>" +
             "<TextBlock Grid.Column='2' Text='{Binding Age}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='@MUTED@'/>" +
             "<TextBlock Grid.Column='3' Text='{Binding Version}' ToolTip='{Binding Version}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='{DynamicResource TextBrush}'/>" +
-            "<TextBlock Grid.Column='4' Text='{Binding Source}' ToolTip='{Binding Source}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='@MUTED@'/>" +
+            "<TextBlock Grid.Column='4' Text='{Binding Source}' ToolTip='{Binding SourceTip}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='@MUTED@'/>" +
             "<TextBlock Grid.Column='5' Text='{Binding Portable}' ToolTip='{Binding Portable}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='{Binding PortableBrush}'/>" +
             "<TextBlock Grid.Column='6' Text='{Binding StatusText}' ToolTip='{Binding StatusTip}' TextTrimming='CharacterEllipsis' VerticalAlignment='Center' Margin='8,0' Foreground='{Binding StatusBrush}'/>" +
             "</Grid></DataTemplate>";
@@ -185,19 +196,9 @@ namespace PlayniteToolkit
             var setups = LoadPortable();
 
             // column widths: dragging a header edge changes them, and they are kept between sessions
-            var cols = new AppCols();
-            var colFile = ToolkitWindow.SizeFile == null ? null
-                : Path.Combine(Path.GetDirectoryName(ToolkitWindow.SizeFile), "apps-columns.txt");
-            try
-            {
-                if (colFile != null && File.Exists(colFile))
-                {
-                    cols.Load(File.ReadAllText(colFile));
-                }
-            }
-            catch (Exception)
-            {
-            }
+            var cols = new AppCols(230, 130, 110, 150, 150);
+            var colFile = PageFile("apps-columns.txt");
+            LoadColumns(cols, colFile);
 
             var good = new SolidColorBrush(Ui.Good);
             var warn = new SolidColorBrush(Ui.Warn);
@@ -217,7 +218,7 @@ namespace PlayniteToolkit
                     : pending.Contains(app.Id) ? "Update Found"
                     : finish.Contains(app.Id) ? "Finish in UniGetUI"
                     : app.Source == null ? "No Source"
-                    : due.Contains(app.Id) ? "Check Due"
+                    : due.Contains(app.Id) ? "Manual Check Due"
                     : Checkable(app) ? "Up to Date" : "Manual";
                 var line = new AppLine
                 {
@@ -226,9 +227,10 @@ namespace PlayniteToolkit
                     Name = app.Name,
                     Age = age,
                     Version = app.Version ?? string.Empty,
-                    Source = app.Source ?? "none",
+                    Source = SourceText.Label(app.Source),
+                    SourceTip = app.Source ?? "Not set",
                     UpdateFound = status == "Update Found",
-                    CheckDue = status == "Check Due",
+                    CheckDue = status == "Manual Check Due",
                     NoSource = status == "No Source",
                     NoArt = !art.Games.ContainsKey(app.Id),
                     NotInstalled = !game.IsInstalled,
@@ -255,7 +257,12 @@ namespace PlayniteToolkit
             }
 
             appsFilter = filter;
-            StartFilter = 0;
+            if (StartFilter != 0)
+            {
+                appsSearch = string.Empty; // or it would hide what was asked for
+                StartFilter = 0;
+            }
+
             var shown = lines.Where(l => !l.Ignored).ToList(); // ignored apps are only under their own filter
             var counts = new[]
             {
@@ -318,6 +325,15 @@ namespace PlayniteToolkit
             Action<List<AppLine>> forKind = null; // shows the buttons that fit the ticked apps
             var bulk = false;
 
+            Border tableTile = null;
+            var tableHost = new Grid(); // the table, or the Updates list
+            UIElement updates = null;
+            Action<string> searchUpdates = null;
+            Action<string, Action> run = (text, action) => pick(new ToolEntry("Apps", text, string.Empty, action));
+            var install = new Button { Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), Tag = Look.Primary };
+            Action fillTools = null; // the buttons beside the filter's help follow the filter
+            Button moreFilter = null;
+
             var titles = new[] { null, "App", "Age", "Version", "Source", "Portable Updates", "Status" };
             var sortTitles = new List<TextBlock>();
             for (var k = 0; k < titles.Length; k++)
@@ -329,6 +345,20 @@ namespace PlayniteToolkit
             {
                 appsSearch = search.Text;
                 var text = search.Text.Trim();
+                var onUpdates = filter == UpdatesFilter;
+                if (onUpdates && updates == null)
+                {
+                    updates = UpdatesView(run, install, out searchUpdates);
+                    tableHost.Children.Add(updates);
+                }
+
+                if (updates != null)
+                {
+                    updates.Visibility = onUpdates ? Visibility.Visible : Visibility.Collapsed;
+                    searchUpdates(text);
+                }
+
+                tableTile.Visibility = onUpdates ? Visibility.Collapsed : Visibility.Visible;
                 view.Filter = o =>
                 {
                     var l = (AppLine)o;
@@ -348,11 +378,20 @@ namespace PlayniteToolkit
                 }
 
                 view.Refresh();
-                count.Text = "Showing " + view.Cast<object>().Count().ToString("N0") + " of " + (filter == IgnoredFilter ? lines.Count - shown.Count : shown.Count).ToString("N0") + " Apps";
+                count.Text = onUpdates ? "Last checked: " + Ui.Ago(LastCheckTime()) : "Showing " + view.Cast<object>().Count().ToString("N0") + " of " + (filter == IgnoredFilter ? lines.Count - shown.Count : shown.Count).ToString("N0") + " apps  \u00B7  Last checked: " + Ui.Ago(LastCheckTime());
                 help.Text = FilterHelp[filter];
                 for (var i = 0; i < chips.Count; i++)
                 {
                     chips[i].Tag = FilterOrder[i] == filter ? Look.Selected : null;
+                }
+
+                var hidden = MoreFilters.Contains(filter);
+                moreFilter.Tag = hidden ? Look.Selected : null;
+                moreFilter.Content = (hidden ? Filters[filter] + "  " + counts[filter].ToString("N0") : "More") + " \u25BE";
+                fillTools();
+                if (bottom != null)
+                {
+                    bottom.Visibility = !onUpdates && lines.Any(l => l.IsTicked) ? Visibility.Visible : Visibility.Collapsed;
                 }
 
                 hint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -370,7 +409,7 @@ namespace PlayniteToolkit
 
                 if (bottom != null)
                 {
-                    bottom.Visibility = ticked.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    bottom.Visibility = ticked.Count > 0 && filter != UpdatesFilter ? Visibility.Visible : Visibility.Collapsed;
                 }
             };
             foreach (var line in lines)
@@ -393,14 +432,38 @@ namespace PlayniteToolkit
                     filter = appsFilter = index;
                     apply();
                 };
-                if (index == IgnoredFilter && counts[index] == 0)
-                {
-                    chip.Visibility = Visibility.Collapsed;
-                }
-
                 chips.Add(chip);
                 chipRow.Children.Add(chip);
             }
+
+            var filterMenu = new ContextMenu();
+            foreach (var each in MoreFilters)
+            {
+                var index = each;
+                if (counts[index] == 0 && index != filter)
+                {
+                    continue;
+                }
+
+                var entry = new MenuItem { Header = Filters[index] + "  " + counts[index].ToString("N0") };
+                entry.Click += delegate
+                {
+                    filter = appsFilter = index;
+                    apply();
+                };
+                filterMenu.Items.Add(entry);
+            }
+
+            Look.Dress(filterMenu);
+            moreFilter = new Button { Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 8) };
+            moreFilter.Click += delegate
+            {
+                filterMenu.PlacementTarget = moreFilter;
+                filterMenu.Placement = PlacementMode.Bottom;
+                filterMenu.IsOpen = true;
+            };
+            moreFilter.Visibility = filterMenu.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            chipRow.Children.Add(moreFilter);
 
             search.TextChanged += delegate { apply(); };
 
@@ -408,8 +471,6 @@ namespace PlayniteToolkit
             DockPanel.SetDock(searchFrame, Dock.Right);
             chipLine.Children.Add(searchFrame);
             chipLine.Children.Add(chipRow);
-
-            Action<string, Action> run = (text, action) => pick(new ToolEntry("Apps", text, string.Empty, action));
 
             // the gear: everything that isn't the daily job, each with a sentence on what it does
             var gearMenu = new ContextMenu();
@@ -427,18 +488,11 @@ namespace PlayniteToolkit
                 entry.Click += delegate { run(text, action); };
                 gearMenu.Items.Add(entry);
             };
-            gearItem("Update Source List...", "Edit where each app is checked for updates.", EditSources);
-            gearItem("Find Sources...", "For apps you check by hand: tries their links and Winget.", FindSources);
-            gearItem("Set Up Portable Apps...", "Sets up every portable app where nothing has to be decided.", SetUpAll);
-            gearItem("Update App Ages", "Refresh each app's Current / Discontinued label.", ages.UpdateNow);
-            gearItem("Check Installed", "Mark apps whose files are gone as Not Installed.", CheckInstalledNow);
-            gearItem("Check Versions...", "Find apps that aren't really at the version Playnite shows.", CheckPortableVersions);
-            gearItem("Open Logos Folder", "Add a logo named after the app to build its images.", OpenLogos);
-            gearMenu.Items.Add(new Separator());
-            gearItem("Show Updates...", "Open the updates waiting from the last check.", ReviewPending);
-            gearItem("Finish Winget Updates...", "Mark apps you updated in UniGetUI.", FinishWinget);
-            gearItem("Manual Checks Due...", "Apps you check yourself, with their pages.", ShowManual);
-            gearItem("Download Waiting Installers...", "Get installers for apps that have a new version.", DownloadQueued);
+            gearItem("Sources...", "Where every app is checked, in one list. Also finds missing ones.", EditSources);
+            gearItem("Set Up All Portable Apps...", "Every app where nothing has to be decided.", SetUpAll);
+            gearItem("Check Installed Apps...", "Finds missing apps and wrong version numbers.", CheckInstalledApps);
+            gearItem("Update App Ages", "Current or Discontinued. Also runs by itself.", ages.UpdateNow);
+            gearItem("Open Logos Folder", "Logos for app images, named after the app.", OpenLogos);
             Look.Dress(gearMenu);
             var gear = new Button { Content = "\uE713", FontFamily = new FontFamily(Ui.IconFont), Padding = new Thickness(11, 6, 11, 6), ToolTip = "More Tools" };
             gear.Click += delegate
@@ -448,32 +502,45 @@ namespace PlayniteToolkit
                 gearMenu.IsOpen = true;
             };
 
-            var checkAll = new Button { Content = "Check for Updates", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), Tag = Look.Primary };
-            checkAll.Click += delegate { run("Check for App Updates", CheckNow); };
             var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
-            var last = Ui.Muted("Last checked: " + Ui.Ago(LastCheckTime()));
-            last.VerticalAlignment = VerticalAlignment.Center;
-            last.Margin = new Thickness(0, 0, 14, 0);
-            tools.Children.Add(last);
-            if (state.Finish.Count > 0)
+            Func<string, string, Action, Button> toolButton = (text, log, action) =>
             {
-                var finishWinget = new Button { Content = "Finish Winget Updates (" + state.Finish.Count + ")", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), Tag = Look.Primary };
-                finishWinget.Click += delegate { run("Finish Winget Updates", FinishWinget); };
-                checkAll.Tag = null;
-                tools.Children.Add(finishWinget);
-            }
-
-            if (state.Pending.Count > 0)
+                var button = new Button { Content = text, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0) };
+                button.Click += delegate { run(log, action); };
+                return button;
+            };
+            fillTools = () =>
             {
-                // a found update is the thing to do next, so Review takes the main-button look
-                var review = new Button { Content = "Show Updates (" + state.Pending.Count + ")", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), Tag = state.Finish.Count > 0 ? null : Look.Primary };
-                review.Click += delegate { run("Show Updates", ReviewPending); };
-                checkAll.Tag = null;
-                tools.Children.Add(review);
-            }
+                // from left to right the same every time; only the next step is highlighted
+                tools.Children.Clear();
+                var onUpdates = filter == UpdatesFilter;
+                Button next = null;
+                if (due.Count > 0)
+                {
+                    var manual = toolButton("Manual Checks (" + due.Count + ")", "Manual Checks", ShowManual);
+                    next = filter == ManualFilter ? manual : null;
+                    tools.Children.Add(manual);
+                }
 
-            tools.Children.Add(checkAll);
-            tools.Children.Add(gear);
+                var checkAll = toolButton("Check for Updates", "Check for App Updates", CheckNow);
+                tools.Children.Add(checkAll);
+                if (state.Finish.Count > 0)
+                {
+                    var finishWinget = toolButton("Finish Winget Updates (" + state.Finish.Count + ")", "Finish Winget Updates", FinishWinget);
+                    next = next ?? (onUpdates && counts[UpdatesFilter] > 0 ? null : finishWinget);
+                    tools.Children.Add(finishWinget);
+                }
+
+                if (counts[UpdatesFilter] > 0)
+                {
+                    var show = onUpdates ? install : toolButton("Show Updates (" + counts[UpdatesFilter] + ")", "Show Updates", ReviewPending);
+                    next = next ?? show;
+                    tools.Children.Add(show);
+                }
+
+                (next ?? checkAll).Tag = Look.Primary;
+                tools.Children.Add(gear);
+            };
 
             count.Margin = new Thickness(0, 4, 0, 0);
             var helpBox = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
@@ -546,32 +613,7 @@ namespace PlayniteToolkit
                 head.Children.Add(title);
                 if (c <= 5)
                 {
-                    // a thin marker at the column's right edge, with a wider invisible handle to grab
-                    var marker = new Border { Width = 1, Margin = new Thickness(0, 7, 3, 7), HorizontalAlignment = HorizontalAlignment.Right, Background = Tk.TileBorderBrush };
-                    Grid.SetColumn(marker, c);
-                    head.Children.Add(marker);
-                    var handle = new Thumb { Width = 8, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Right, Cursor = System.Windows.Input.Cursors.SizeWE, Opacity = 0 };
-                    var which = c - 1;
-                    handle.DragDelta += (s, e) =>
-                    {
-                        cols.Set(which, cols.Get(which) + e.HorizontalChange);
-                        head.ColumnDefinitions[which + 1].Width = new GridLength(cols.Get(which));
-                    };
-                    handle.DragCompleted += delegate
-                    {
-                        try
-                        {
-                            if (colFile != null)
-                            {
-                                File.WriteAllText(colFile, cols.Text());
-                            }
-                        }
-                        catch (Exception)
-                        {
-                        }
-                    };
-                    Grid.SetColumn(handle, c);
-                    head.Children.Add(handle);
+                    AddColumnHandle(head, cols, c, colFile);
                 }
             }
 
@@ -580,7 +622,42 @@ namespace PlayniteToolkit
             DockPanel.SetDock(headLine, Dock.Top);
             table.Children.Add(headLine);
             table.Children.Add(list);
-            var tableTile = GameTile(table, new Thickness(0, 0, 0, 4));
+            tableTile = GameTile(table, new Thickness(0, 0, 0, 4));
+            tableHost.Children.Add(tableTile);
+
+            // a click on a name opens the app; anywhere else on the row ticks it
+            list.AddHandler(UIElement.MouseLeftButtonUpEvent, new System.Windows.Input.MouseButtonEventHandler((s, e) =>
+            {
+                var at = e.OriginalSource as DependencyObject;
+                var text = e.OriginalSource as TextBlock;
+                while (at != null && !(at is ListBoxItem))
+                {
+                    if (at is ButtonBase)
+                    {
+                        return; // the tick box does this itself
+                    }
+
+                    at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at);
+                }
+
+                var line = at == null ? null : ((ListBoxItem)at).DataContext as AppLine;
+                if (line == null)
+                {
+                    return;
+                }
+
+                if (text == null || !"open".Equals(text.Tag))
+                {
+                    line.IsTicked = !line.IsTicked;
+                    return;
+                }
+
+                var game = api.Database.Games.Get(line.Id);
+                if (game != null)
+                {
+                    list.Dispatcher.BeginInvoke(new Action(() => run("App: " + game.Name, () => OpenApp(game))));
+                }
+            }), true);
 
             // ---- the bar for ticked apps; it shows only while something is ticked
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
@@ -616,8 +693,8 @@ namespace PlayniteToolkit
                 buttons.Children.Add(button);
                 return button;
             };
-            var updateApp = act("Update App...", games => () => UpdatePortable(games), true);
-            var checkTicked = act("Check for Updates", games => () => CheckSelected(games), true);
+            var updateApp = act("Update", games => () => UpdateApps(games), false);
+            act("Check for Updates", games => () => CheckSelected(games), false);
             var installer = act("Download Installer", games => () => DownloadFor(games), false);
             act("Create App Images", games => () => CreateArt(games), false);
 
@@ -635,16 +712,12 @@ namespace PlayniteToolkit
                 };
                 moreMenu.Items.Add(entry);
             };
-            moreItem("Portable Setup...", games => () => SetUpPortable(games));
             moreItem("Undo Last Update...", games => () => UndoPortable(games));
-            var portableItems = moreMenu.Items.Cast<MenuItem>().ToList();
+            var undoItem = (MenuItem)moreMenu.Items[0];
             moreItem("Ignore Updates", games => () => ToggleIgnored(games));
             var ignoreItem = (MenuItem)moreMenu.Items[moreMenu.Items.Count - 1];
-            moreItem("Edit Source...", games => () => EditSourcesFor(games));
-            moreItem("Update Steps...", games => () => EditSteps(games));
-            moreItem("Read Version from Program", games => () => ReadVersions(games));
+            moreItem("Edit Sources...", games => () => EditSourcesFor(games));
             moreItem("Set Installed File...", games => () => SetInstalledFiles(games));
-            moreItem("Restore Previous Images", games => () => RestoreArt(games));
             Look.Dress(moreMenu);
             var more = new Button { Content = "More \u25BE", Padding = new Thickness(14, 6, 14, 6) };
             more.Click += delegate
@@ -657,12 +730,10 @@ namespace PlayniteToolkit
             forKind = ticked =>
             {
                 var anyPortable = ticked.Any(l => l.Portable.Length > 0);
-                updateApp.Visibility = anyPortable ? Visibility.Visible : Visibility.Collapsed;
+                updateApp.Visibility = anyPortable || ticked.Any(l => l.UpdateFound) ? Visibility.Visible : Visibility.Collapsed;
                 installer.Visibility = ticked.All(l => l.Portable.Length > 0) ? Visibility.Collapsed : Visibility.Visible;
                 ignoreItem.Header = ticked.Count > 0 && ticked.All(l => l.Ignored) ? "Stop Ignoring Updates" : "Ignore Updates";
-                checkTicked.Tag = anyPortable ? null : Look.Primary; // one main button
-                portableItems[0].Visibility = tickedGames().Any(CanSetUp) ? Visibility.Visible : Visibility.Collapsed;
-                portableItems[1].Visibility = anyPortable ? Visibility.Visible : Visibility.Collapsed;
+                undoItem.Visibility = anyPortable ? Visibility.Visible : Visibility.Collapsed;
             };
             bottom = GameTile(buttons, new Thickness(14, 10, 14, 10));
             bottom.Margin = new Thickness(0, 14, 0, 0);
@@ -672,7 +743,7 @@ namespace PlayniteToolkit
             DockPanel.SetDock(bottom, Dock.Bottom);
             page.Children.Add(top);
             page.Children.Add(bottom);
-            page.Children.Add(tableTile);
+            page.Children.Add(tableHost);
             apply();
             ticksChanged();
             return page;
@@ -747,6 +818,12 @@ namespace PlayniteToolkit
                 return;
             }
 
+            if (apps.Count == 1)
+            {
+                OpenApp(games.First(g => g.Id == apps[0].Id)); // its window has the picker
+                return;
+            }
+
             var boxes = new Dictionary<Guid, TextBox>();
             var list = new StackPanel();
             foreach (var app in apps)
@@ -756,8 +833,8 @@ namespace PlayniteToolkit
                 list.Children.Add(Row(app.Name + "  (" + app.Category + ")", box));
             }
 
-            if (!Window("Edit Source - " + apps.Count + (apps.Count == 1 ? " app" : " apps"),
-                "Where to look: winget:Publisher.Name, github:owner/repo, choco:package, page:https://address (its web page), file:https://address (a download that never changes its address), steam:appid, self (it updates itself; the version is read from the installed program), or manual. Empty means no source yet.",
+            if (!Window("Sources - " + apps.Count + " apps",
+                "winget:id, github:owner/name, page:address, file:address, choco:name, steam:number, self or manual.",
                 list, "Save", null, null))
             {
                 return;

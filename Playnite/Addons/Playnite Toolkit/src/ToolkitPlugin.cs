@@ -20,7 +20,7 @@ namespace PlayniteToolkit
     ///  - draw headers, covers and backgrounds for software entries
     ///  - search window: open web searches for a game on your own list of sites
     ///  - upload the owned games list to GitHub for the SteamGifts userscript
-    ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter}
+    ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter|HasPlayActionConverter|IsAppConverter}
     /// </summary>
     public partial class ToolkitPlugin : GenericPlugin
     {
@@ -108,7 +108,7 @@ namespace PlayniteToolkit
             AddConvertersSupport(new AddConvertersSupportArgs
             {
                 SourceName = "PlayniteToolkit",
-                Converters = new List<IValueConverter> { new LinkRowConverter(), new LinkKindConverter(), new LinkGlyphConverter(), new HasPlayActionConverter() }
+                Converters = new List<IValueConverter> { new LinkRowConverter(), new LinkKindConverter(), new LinkGlyphConverter(), new HasPlayActionConverter(), new IsAppConverter() }
             });
 
             // buttons a theme can place on the game details page (ContentControl named PlayniteToolkit_SearchButton, ...)
@@ -357,25 +357,30 @@ namespace PlayniteToolkit
             yield return Item(images, "Add or Fix Image Borders...", () => borders.FixCurrent(selected));
 
             yield return Item(install, "Set Installed File...", () => updates.SetInstalledFiles(selected.ToList()));
-            yield return Item(install, "Check Installed", () => updates.CheckInstalledNow());
+            yield return Item(install, "Check Installed Apps and Games", () => updates.CheckInstalledNow());
 
             if (anyApp)
             {
                 yield return Item(appTools, "Create App Images...", () => updates.CreateArt(selected));
                 yield return Item(appTools, "Restore Previous Images", () => updates.RestoreArt(selected));
                 yield return Item(appTools, "-", null);
-                yield return Item(appTools, "Check for Update", () => updates.CheckSelected(selected));
+                if (single)
+                {
+                    yield return Item(appTools, "Open App Window...", () => updates.OpenApp(selected[0]));
+                }
+
+                yield return Item(appTools, "Check for Updates", () => updates.CheckSelected(selected));
                 yield return Item(appTools, "Download Installer...", () => updates.DownloadFor(selected));
                 yield return Item(appTools, updates.IgnoreLabel(selected.Where(AppUpdates.IsApp).ToList()), () => updates.ToggleIgnored(selected.ToList()));
                 if (selected.Any(AppUpdates.CanSetUp))
                 {
                     yield return Item(appTools, "-", null);
-                    yield return Item(appTools, "Portable Setup...", () => updates.SetUpPortable(selected));
+                    yield return Item(appTools, "Set Up Updates...", () => updates.SetUpPortable(selected));
                 }
 
                 if (selected.Any(AppUpdates.IsPortable))
                 {
-                    yield return Item(appTools, "Update App...", () => updates.UpdatePortable(selected));
+                    yield return Item(appTools, "Update", () => updates.UpdateApps(selected));
                     yield return Item(appTools, "Undo Last Update...", () => updates.UndoPortable(selected));
                 }
             }
@@ -467,13 +472,13 @@ namespace PlayniteToolkit
                 }),
                 new ToolEntry(PageGames, "Find Moved Games...", "Looks for games whose folder is gone and finds where they went. You choose which to fix.", updates.FindMovedGames),
                 new ToolEntry(PageGames, "Calculate Install Sizes...", "Fills the Size column for installed games, from Playnite's own number or by adding up the install folder.", updates.CalculateAllSizes),
-                new ToolEntry(PageApps, "Check for App Updates", "Asks Winget and GitHub for newer versions, then you choose what to install. Also runs by itself once a day.", updates.CheckNow),
-                new ToolEntry(PageApps, "Show Updates...", "Opens the updates waiting from the last check: portable, Winget and manual.", updates.ReviewPending),
+                new ToolEntry(PageApps, "Check for App Updates", "Looks for newer versions of every app, then you choose what to install. Also runs once a day by itself.", updates.CheckNow),
+                new ToolEntry(PageApps, "Show Updates...", "The updates waiting from the last check, on the Apps page.", updates.ReviewPending),
                 new ToolEntry(PageApps, "Download Installers...", "Downloads installers for applied or out-of-date Winget apps, keeping one old copy.", updates.DownloadQueued),
                 new ToolEntry(PageApps, "Create App Images...", "Draws headers, covers and backgrounds from each app's logo. You preview them before anything changes.", updates.CreateArtForApps),
                 new ToolEntry(PageApps, "Open Logos Folder", "Put a logo here, named after the app, to use it in the images.", updates.OpenLogos),
-                new ToolEntry(PageApps, "Manual Checks Due...", "Lists the apps you check yourself that are due, with their pages and room to type a new version.", updates.ShowManual),
-                new ToolEntry(PageApps, "Update Source List...", "Tells the check where to look for each app.", updates.EditSources),
+                new ToolEntry(PageApps, "Manual Checks...", "Apps you check yourself that are due, with their pages and room to type a new version.", updates.ShowManual),
+                new ToolEntry(PageApps, "Sources...", "Where every app is checked, in one list. Also finds missing ones.", updates.EditSources),
                 new ToolEntry(PageApps, "Update App Ages...", "Sets each app's age region and platform status from its release date. After the first time it also does this by itself.", ages.UpdateNow),
                 new ToolEntry(PageSettings, "Image Sources...", "Keys for SteamGridDB, IGDB and RAWG, used when getting images. Steam, GOG and LaunchBox need none.", sources.Setup),
                 new ToolEntry(PageSettings, "LaunchBox Database...", "Downloads LaunchBox's picture database for the Toolkit, now or once a month.", launchBox.Setup),

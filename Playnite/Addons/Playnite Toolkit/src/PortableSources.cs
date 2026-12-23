@@ -21,7 +21,7 @@ namespace PlayniteToolkit
         private const string FromPackage = "winget";
         private const string FromAddress = "web";
         private static readonly string[] Origins = { FromHub, FromPackage, FromAddress };
-        private static readonly string[] OriginNames = { "GitHub", "Winget", "Download Address" };
+        private static readonly string[] OriginNames = { "GitHub", "Winget", "Download Link" };
 
         private static string WingetId(string source)
         {
@@ -106,7 +106,7 @@ namespace PlayniteToolkit
             version = version ?? PageVersion.Find(html, name, arrow < 0 ? null : source.Substring(arrow + 1));
             if (version == null)
             {
-                throw new InvalidOperationException("no version found on its page. Add the words in front of the version to its source: page:address > words");
+                throw new InvalidOperationException("no version found on its page. Fill in Words Before It in the app's window");
             }
 
             return new Release { Version = version, Page = address, Download = link ?? KnownInstaller(address) };
@@ -257,7 +257,7 @@ namespace PlayniteToolkit
             var id = WingetId(source);
             if (id == null)
             {
-                throw new InvalidOperationException("The Toolkit can't look up its newest version. Give it a winget:, github:, choco:, page: or file: source first.");
+                throw new InvalidOperationException("The Toolkit can't look up its newest version. Pick a source first.");
             }
 
             return FromWinget(id, null);
@@ -364,7 +364,7 @@ namespace PlayniteToolkit
                 kinds = exact ? kinds : WingetKinds(place, null);
                 if (kinds.Count == 0)
                 {
-                    throw new InvalidOperationException("Winget only has an installer for it, which would break the portable copy. Use GitHub or a download address instead.");
+                    throw new InvalidOperationException("Winget only has an installer for it, which would break the portable copy. Use GitHub or a download link instead.");
                 }
 
                 files = kinds.Select(k => (JToken)OneFile(place + (k == "zip" ? ".zip" : ".exe"))).ToList();
@@ -559,7 +559,7 @@ namespace PlayniteToolkit
                 var id = WingetId(source);
                 if (id == null)
                 {
-                    Dlg.Say(api, "No Winget Source", "This needs a source with one Winget package (winget:Publisher.Name). Set it with More > Edit Source.");
+                    Dlg.Say(api, "No Winget Source", "Pick Winget as its source first, with one package id.");
                 }
 
                 return id;
@@ -567,7 +567,7 @@ namespace PlayniteToolkit
 
             if (!TellsVersion(source))
             {
-                Dlg.Say(api, "The Version Is Missing", "The Toolkit needs a winget:, github:, choco:, page: or file: source to learn about new versions. Set it with More > Edit Source.");
+                Dlg.Say(api, "The Version Is Missing", "Pick a source first, so the Toolkit can learn about new versions.");
                 return null;
             }
 
@@ -601,7 +601,7 @@ namespace PlayniteToolkit
                 }
 
                 var answer = Dlg.Ask(api, "Where Do " + game.Name + "'s Files Come From?", "Winget only has an installer for it, which would break the portable copy.\n" +
-                    "If its site has a portable download, use that link. Winget still tells when there is a new version.", "Cancel", "GitHub...", "Download Address...");
+                    "If its site has a portable download, use that link. Winget still tells when there is a new version.", "Cancel", "GitHub...", "Download Link...");
                 if (answer <= 0)
                 {
                     return false;

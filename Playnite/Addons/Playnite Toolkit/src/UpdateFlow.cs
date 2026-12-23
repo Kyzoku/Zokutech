@@ -16,7 +16,7 @@ using Playnite.SDK.Models;
 namespace PlayniteToolkit
 {
     /// <summary>
-    /// What happens after a check: the App Updates list (Portable, Winget, Manual), Install Updates with a result for each
+    /// What happens after a check: the rows of the Updates list (Portable, Winget, Manual), Install Updates with a result for each
     /// app, and Finish Winget Updates. An entry's version changes only once the new version is really there.
     /// </summary>
     internal partial class AppUpdates
@@ -30,7 +30,7 @@ namespace PlayniteToolkit
             public bool Warn;
             public bool CanTick = true;
             public bool Tick;
-            public string Button;    // "Set Up..."
+            public string Button;    // "Set Up Updates..." or "Update Steps..."
         }
 
         private class StepResult
@@ -168,6 +168,18 @@ namespace PlayniteToolkit
             return links;
         }
 
+        private static void OpenLink(string address)
+        {
+            try
+            {
+                Process.Start(address);
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Couldn't open " + address + ": " + ex.Message);
+            }
+        }
+
         private static void AddLinks(ItemsControl menu, List<KeyValuePair<string, string>> links)
         {
             foreach (var each in links)
@@ -176,14 +188,7 @@ namespace PlayniteToolkit
                 var item = new MenuItem { Header = new TextBlock { Text = link.Key }, ToolTip = link.Value };
                 item.Click += delegate
                 {
-                    try
-                    {
-                        Process.Start(link.Value);
-                    }
-                    catch (Exception ex)
-                    {
-                        Util.Log("Couldn't open " + link.Value + ": " + ex.Message);
-                    }
+                    OpenLink(link.Value);
                 };
                 menu.Items.Add(item);
             }
@@ -278,7 +283,7 @@ namespace PlayniteToolkit
             appsTicked.RemoveWhere(ids.Contains); // they move to another filter, so a hidden tick must not stay behind
             var what = ids.Count == 1 ? games.First(IsApp).Name : ids.Count + " apps";
             Util.Log((ignore ? "Ignoring updates: " : "No longer ignoring updates: ") + string.Join(", ", games.Where(IsApp).Select(g => g.Name).ToArray()));
-            Toast.Show(api, ignore ? "Updates for " + what + " are ignored. To change it: Apps, More, Stop Ignoring Updates." : "Updates for " + what + " are checked again.");
+            Toast.Show(api, ignore ? "Updates for " + what + " are ignored. They are under Apps, More, Ignored." : "Updates for " + what + " are checked again.");
         }
 
         public string IgnoreLabel(List<Game> games)
@@ -371,26 +376,7 @@ namespace PlayniteToolkit
             return new Border { BorderBrush = Tk.TileBorderBrush, BorderThickness = new Thickness(0, 1, 0, 0), Child = child };
         }
 
-        // ------------------------------------------------------------ the App Updates list
-
-        public void ReviewPending()
-        {
-            var state = Load();
-            if (state.Finish.Count > 0 || state.Pending.Count > 0)
-            {
-                LookForUpdated(state.Finish.Count > 0);
-            }
-
-            Review(new List<string>());
-        }
-
-        private void Review(List<string> problems)
-        {
-            var ticks = new Dictionary<Guid, bool>(); // kept while the list is redrawn after a setup
-            while (ShowUpdates(problems, ticks))
-            {
-            }
-        }
+        // ------------------------------------------------------------ the rows of the Updates list
 
         private List<UpdateRow> UpdateRows(State state)
         {
@@ -416,22 +402,21 @@ namespace PlayniteToolkit
                         string problem;
                         var root = PortableRoot(game, out problem);
                         row.Tick = found.Sure;
-                        row.Text = "Replaces the files" +
-                            (root != null && running.Any(r => PortableFiles.Inside(r, root)) ? " (running, will be restarted)" : string.Empty) +
-                            (setup.Reviewed ? string.Empty : " (you see a preview first)");
+                        row.Text = !setup.Reviewed ? "Shows you a preview first"
+                            : root != null && running.Any(r => PortableFiles.Inside(r, root)) ? "Replaces the files, then restarts it" : "Replaces the files";
                     }
                     else if (setup == null && HasSteps(game, app.Source))
                     {
                         row.Section = 2; // updated by the user, with the installer
                         row.Text = "Run its installer, then mark it";
-                        row.Button = "How To...";
+                        row.Button = "Update Steps...";
                     }
                     else
                     {
                         row.CanTick = false;
                         row.Warn = true;
-                        row.Text = "Needs setup first, or update it yourself";
-                        row.Button = "Set Up...";
+                        row.Text = "Needs a one-time setup";
+                        row.Button = "Set Up Updates...";
                     }
                 }
                 else if (IsWingetApp(app))
@@ -449,7 +434,7 @@ namespace PlayniteToolkit
                 else
                 {
                     row.Section = 2;
-                    row.Button = StepsFor(game, app.Source, found.Download) != null ? "How To..." : null;
+                    row.Button = StepsFor(game, app.Source, found.Download) != null ? "Update Steps..." : null;
                     row.Text = found.Rolling ? "A newer build is out (" + Day(found.Date) + ")" : "Marks it as updated";
                 }
 
@@ -459,351 +444,22 @@ namespace PlayniteToolkit
             return rows;
         }
 
-        /// <summary>Shows the list. True = draw it again (an app was set up or marked).</summary>
-        private bool ShowUpdates(List<string> problems, Dictionary<Guid, bool> ticks)
-        {
-            var state = Load();
-            var rows = UpdateRows(state);
-            if (rows.Count == 0 && problems.Count == 0)
-            {
-                if (state.Finish.Count > 0)
-                {
-                    FinishWinget();
-                }
-                else
-                {
-                    Toast.Show(api, "No app updates waiting.");
-                }
-
-                return false;
-            }
-
-            var again = false;
-            Window window = null;
-            var widths = new[] { 34.0, 0, 250, -1, 290 };
-            var titles = new[] { "Portable", "Winget", "Manual" };
-            var body = new StackPanel { UseLayoutRounding = true };
-            Grid.SetIsSharedSizeScope(body, true);
-            var boxes = new List<Tuple<UpdateRow, CheckBox>>();
-            var install = new Button { Tag = Look.Primary };
-            var changes = new List<Action>(); // each section's own count
-            Action count = () =>
-            {
-                var ticked = boxes.Count(b => b.Item2.IsChecked == true);
-                install.Content = ticked > 0 && boxes.Where(b => b.Item2.IsChecked == true).All(b => b.Item1.Section == 2) ? "Mark as Updated (" + ticked + ")" : "Install Updates (" + ticked + ")";
-                install.IsEnabled = ticked > 0;
-                changes.ForEach(c => c());
-            };
-
-            for (var s = 0; s < titles.Length; s++)
-            {
-                var section = s;
-                var some = rows.Where(r => r.Section == section).ToList();
-                var byHand = section == 2 ? Due(state).Count : 0;
-                if (some.Count == 0 && byHand == 0)
-                {
-                    continue;
-                }
-
-                var panel = new StackPanel();
-                var all = new CheckBox { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), IsEnabled = some.Any(r => r.CanTick), ToolTip = "Tick or untick this section" };
-                var title = Ui.Bold(titles[section]);
-                title.FontSize = 15;
-                title.Margin = new Thickness(0, 0, 12, 0);
-                var note = Ui.Muted(string.Empty);
-                note.VerticalAlignment = VerticalAlignment.Center;
-                var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
-                head.Children.Add(all);
-                head.Children.Add(title);
-                head.Children.Add(note);
-                if (section == 0 && some.Any(r => !r.CanTick))
-                {
-                    var setAll = RowButton(new Button { Content = "Set Up All", Margin = new Thickness(14, 0, 0, 0), ToolTip = "Sets up every portable app where nothing has to be decided" }, 90);
-                    setAll.Click += delegate
-                    {
-                        SetUpAll();
-                        again = true;
-                        window.Close();
-                    };
-                    head.Children.Add(setAll);
-                }
-                panel.Children.Add(head);
-                if (some.Count > 0)
-                {
-                    panel.Children.Add(FlowLine(widths, null, Dlg.ColumnTitle("App"), Dlg.ColumnTitle("Version"), Dlg.ColumnTitle("What Happens")));
-                }
-
-                var mine = new List<CheckBox>();
-                foreach (var each in some)
-                {
-                    var row = each;
-                    bool before;
-                    var box = new CheckBox { IsEnabled = row.CanTick, IsChecked = row.CanTick && (ticks.TryGetValue(row.Found.Id, out before) ? before : row.Tick) };
-                    box.Click += delegate
-                    {
-                        ticks[row.Found.Id] = box.IsChecked == true;
-                        count();
-                    };
-                    mine.Add(box);
-                    boxes.Add(Tuple.Create(row, box));
-
-                    var version = Ui.Text((string.IsNullOrEmpty(row.Found.OldVersion) ? "none" : row.Found.OldVersion) + "  \u2192  " + (row.Found.Rolling ? "newer build" : row.Found.NewVersion));
-                    version.ToolTip = row.Found.Rolling ? "This project doesn't number its newest build. The version is read from the program after you update it." : row.Found.DateGuessed ? "No release date was given" : "Released " + Day(row.Found.Date);
-                    version.Margin = new Thickness(0, 0, 10, 0);
-                    var what = row.Warn ? Colored(row.Text, Ui.Warn) : Ui.Muted(row.Text);
-                    var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 3, 2, 3) };
-                    if (row.Button != null)
-                    {
-                        var button = RowButton(new Button { Content = row.Button }, 80);
-                        button.Click += delegate
-                        {
-                            if (section == 2)
-                            {
-                                if (ShowSteps(row))
-                                {
-                                    ticks.Remove(row.Found.Id);
-                                    again = true;
-                                    window.Close();
-                                }
-                            }
-                            else if (SetUpOne(row.Game))
-                            {
-                                ticks.Remove(row.Found.Id);
-                                again = true;
-                                window.Close();
-                            }
-                        };
-                        button.Margin = new Thickness(0, 0, section == 2 ? 6 : 0, 0);
-                        buttons.Children.Add(button);
-                    }
-
-                    {
-                        var menu = new ContextMenu();
-                        if (section == 2)
-                        {
-                            if (CanRun(row.Game))
-                            {
-                                var start = RowButton(new Button { Content = "Run", Margin = new Thickness(0, 0, 6, 0), ToolTip = "Start it to use its own updater. This list stays open." }, 60);
-                                start.Click += delegate
-                                {
-                                    RunApp(row.Game);
-                                    box.IsChecked = true; // the next step is marking it
-                                    ticks[row.Found.Id] = true;
-                                    count();
-                                };
-                                buttons.Children.Add(start);
-                            }
-
-                            buttons.Children.Add(RowButton(LinksButton(row.Game, row.Found.Page), 80));
-                        }
-                        else
-                        {
-                            if (CanRun(row.Game))
-                            {
-                                var start = new MenuItem { Header = "Run App" };
-                                start.Click += delegate { RunApp(row.Game); };
-                                menu.Items.Add(start);
-                            }
-
-                            var links = WebLinks(row.Game, row.Found.Page);
-                            if (links.Count > 0)
-                            {
-                                AddLinks(menu, links);
-                                menu.Items.Add(new Separator());
-                            }
-                        }
-
-                        var mark = new MenuItem { Header = "I Updated It Myself..." };
-                        mark.Click += delegate
-                        {
-                            if (Dlg.Ask(api, "Mark " + row.Found.Name + " as Updated?", "Only do this if you already updated it yourself. This just changes the version in Playnite.",
-                                    "Cancel", "Mark as Updated") == 1)
-                            {
-                                MarkByProgram(row);
-                                again = true;
-                                window.Close();
-                            }
-                        };
-                        if (section == 0)
-                        {
-                            menu.Items.Add(mark); // for apps updated some other way
-                            if (!InPortableCategory(row.Game))
-                            {
-                                var back = new MenuItem { Header = "Stop Letting the Toolkit Update It" };
-                                back.Click += delegate
-                                {
-                                    ForgetSetup(row.Game);
-                                    again = true;
-                                    window.Close();
-                                };
-                                menu.Items.Add(back);
-                            }
-                        }
-                        else if (section == 2 && row.Button == null && CanSetUp(row.Game))
-                        {
-                            var take = new MenuItem { Header = "Let the Toolkit Update It..." };
-                            take.Click += delegate
-                            {
-                                if (SetUpOne(row.Game))
-                                {
-                                    ticks.Remove(row.Found.Id);
-                                    again = true;
-                                    window.Close();
-                                }
-                            };
-                            menu.Items.Add(take);
-                        }
-
-                        if (section == 2)
-                        {
-                            var steps = new MenuItem { Header = "Update Steps..." };
-                            steps.Click += delegate
-                            {
-                                EditSteps(new List<Game> { row.Game });
-                                again = true;
-                                window.Close();
-                            };
-                            menu.Items.Add(steps);
-                        }
-
-                        var ignore = new MenuItem { Header = "Ignore Updates" };
-                        ignore.Click += delegate
-                        {
-                            ToggleIgnored(new List<Game> { row.Game });
-                            again = true;
-                            window.Close();
-                        };
-                        menu.Items.Add(ignore);
-                        Look.Dress(menu);
-                        var more = RowButton(new Button { Content = "\u22EF", Margin = new Thickness(6, 0, 0, 0), ToolTip = "More" }, 36);
-                        more.Click += delegate
-                        {
-                            menu.PlacementTarget = more;
-                            menu.IsOpen = true;
-                        };
-                        buttons.Children.Add(more);
-                    }
-
-                    panel.Children.Add(Ruled(FlowLine(widths, box, NameText(row.Found.Name), version, what, buttons)));
-                }
-
-                if (byHand > 0)
-                {
-                    var line = new DockPanel { MinHeight = 34, LastChildFill = false };
-                    var text = Ui.Muted(byHand + (byHand == 1 ? " more app is" : " more apps are") + " due for a check by hand; the Toolkit can't look those up.");
-                    text.VerticalAlignment = VerticalAlignment.Center;
-                    var openDue = RowButton(new Button { Content = "Open List", Margin = new Thickness(0, 0, 2, 0) }, 90);
-                    openDue.Click += delegate
-                    {
-                        ShowManual();
-                        again = true;
-                        window.Close();
-                    };
-                    DockPanel.SetDock(openDue, Dock.Right);
-                    line.Children.Add(openDue);
-                    line.Children.Add(text);
-                    panel.Children.Add(Ruled(line));
-                }
-
-                all.Click += delegate
-                {
-                    foreach (var pair in boxes.Where(b => b.Item1.Section == section && b.Item1.CanTick))
-                    {
-                        pair.Item2.IsChecked = all.IsChecked == true;
-                        ticks[pair.Item1.Found.Id] = all.IsChecked == true;
-                    }
-
-                    count();
-                };
-                changes.Add(() =>
-                {
-                    var on = mine.Count(b => b.IsChecked == true);
-                    all.IsChecked = on > 0 && on == mine.Count(b => b.IsEnabled);
-                    note.Text = section == 2 ? "Run the app or open its page to update it, then tick it here." : on + " of " + some.Count + " ticked";
-                });
-
-                var tile = Dlg.Tile(panel, new Thickness(16, 12, 16, 10));
-                tile.Margin = new Thickness(0, 0, 0, 14);
-                body.Children.Add(tile);
-            }
-
-            if (problems.Count > 0)
-            {
-                var text = Ui.Muted(string.Join("\n", problems.ToArray()));
-                text.MaxWidth = double.PositiveInfinity;
-                body.Children.Add(PageParts.Card("Couldn't Check", "Try these again later.", text));
-            }
-
-            var close = new Button { Content = "Close", IsCancel = true };
-            var direct = Dlg.Switch(new CheckBox { IsChecked = !state.ByUniGetUI, VerticalAlignment = VerticalAlignment.Center });
-            direct.Click += delegate
-            {
-                var latest = Load();
-                latest.ByUniGetUI = direct.IsChecked != true;
-                Save(latest);
-                again = true;
-                window.Close(); // the list says what happens, so draw it again
-            };
-            var directText = Ui.Text("Install Winget Updates Here");
-            directText.VerticalAlignment = VerticalAlignment.Center;
-            directText.Margin = new Thickness(8, 0, 0, 0);
-            directText.ToolTip = "Off: only back up the installers, and update in UniGetUI yourself";
-            var footer = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            footer.Children.Add(direct);
-            footer.Children.Add(directText);
-            window = Dlg.Shell(api, "App Updates", rows.Count + " found. Nothing changes until you choose Install Updates.", PageParts.Scroll(body), footer, close, install);
-            window.Width = 1180;
-            window.Height = Math.Min(820, SystemParameters.WorkArea.Height * 0.95);
-            WindowSize.Keep(window, "app-updates");
-            install.Click += delegate { window.DialogResult = true; };
-            count();
-            if (window.ShowDialog() != true)
-            {
-                return again;
-            }
-
-            var chosen = boxes.Where(b => b.Item2.IsChecked == true).Select(b => b.Item1).ToList();
-            if (chosen.All(r => r.Section == 2))
-            {
-                // only marks apps the user updated, so there is nothing to watch: write the versions and show the list again
-                var marked = new List<string>();
-                foreach (var row in chosen)
-                {
-                    var written = MarkByProgram(row);
-                    ticks.Remove(row.Found.Id);
-                    if (written != null)
-                    {
-                        marked.Add(row.Found.Name + " is now " + written + ".");
-                    }
-                }
-
-                ages.RunIfOn();
-                if (marked.Count > 0)
-                {
-                    Toast.Show(api, marked.Count == 1 ? marked[0] : marked.Count + " apps marked as updated.");
-                }
-
-                return Load().Pending.Count > 0;
-            }
-
-            InstallUpdates(chosen);
-            return false;
-        }
-
         // ------------------------------------------------------------ Install Updates
 
-        /// <summary>The right-click and Apps page button: updates the chosen portable apps, setting them up first if needed.</summary>
-        public void UpdatePortable(List<Game> games)
+        /// <summary>Update on the right-click menu and the Apps page: portable apps (set up first if needed) and waiting Winget updates.</summary>
+        public void UpdateApps(List<Game> games)
         {
             var portable = games.Where(IsPortable).OrderBy(g => g.Name).ToList();
-            if (portable.Count == 0)
+            // Winget apps with an update waiting; the manual ones can't be installed from here
+            var byWinget = UpdateRows(Load()).Where(r => r.Section == 1 && games.Any(g => g.Id == r.Game.Id)).ToList();
+            if (portable.Count == 0 && byWinget.Count == 0)
             {
-                Dlg.Say(api, "Not Set Up", "This is for apps in the category \"Apps (Portable)\" and apps with a Portable Setup.");
+                Dlg.Say(api, "Nothing to Install", "No update is waiting that the Toolkit can install. Click an app's name to see how it is updated.");
                 return;
             }
 
             var ignored = Load().Ignored;
-            if (portable.All(g => ignored.Contains(g.Id)))
+            if (byWinget.Count == 0 && portable.All(g => ignored.Contains(g.Id)))
             {
                 Dlg.Say(api, "Updates Are Ignored", "Choose Stop Ignoring Updates first (Apps, More).");
                 return;
@@ -832,6 +488,7 @@ namespace PlayniteToolkit
                 rows.Add(new UpdateRow { Found = found, Game = game });
             }
 
+            rows.AddRange(byWinget);
             if (rows.Count > 0)
             {
                 InstallUpdates(rows);
@@ -894,7 +551,7 @@ namespace PlayniteToolkit
                 if (running.Count > 0)
                 {
                     var answer = Dlg.Ask(api, running.Count == 1 ? "1 App Is Running" : running.Count + " Apps Are Running",
-                        "These have to close to be updated. The Toolkit can start them again afterwards. Save your work in them first.\n" + string.Join("\n", running.ToArray()),
+                        "They have to close first. Save your work in them.\n" + string.Join("\n", running.ToArray()),
                         "Cancel", "Skip These", "Close and Restart");
                     if (answer <= 0)
                     {
@@ -1097,7 +754,7 @@ namespace PlayniteToolkit
             if (root == null || !Directory.Exists(setup.Folder) || !PortableFiles.Inside(setup.Folder, root) ||
                 (PortableFiles.Inside(root, setup.Folder) && PortableFiles.HasWrapper(root)))
             {
-                return StepResult.Bad(problem ?? "Its folder isn't the one from Portable Setup. Set it up again.");
+                return StepResult.Bad(problem ?? "Its folder has changed. Set it up again.");
             }
 
             if (!closeRunning && RunningFrom(root).Count > 0)
@@ -1124,7 +781,7 @@ namespace PlayniteToolkit
                 }
                 catch (PortableFiles.LayoutException ex)
                 {
-                    return StepResult.Bad("Not updated: " + ex.Message + " If it keeps happening, open Portable Setup and pick the file again.");
+                    return StepResult.Bad("Not updated: " + ex.Message + " If this keeps happening, choose Set Up Updates and pick the file again.");
                 }
 
                 if (ready == null)
@@ -1222,8 +879,8 @@ namespace PlayniteToolkit
 
             if (!setup.ForceClose)
             {
-                if (FromUi(() => Dlg.Ask(api, game.Name + " Didn't Close", "It was asked to exit but is still running. It may be asking you something.\n" +
-                        "Force Close loses anything unsaved in it. The Toolkit remembers this for " + game.Name + " and won't ask again.",
+                if (FromUi(() => Dlg.Ask(api, game.Name + " Didn't Close", "It is still running and may be asking you something.\n" +
+                        "Force Close loses unsaved work. The Toolkit remembers your choice for this app.",
                         "Skip It", "Force Close")) != 1)
                 {
                     return false;
@@ -1288,7 +945,7 @@ namespace PlayniteToolkit
             if (updated == true)
             {
                 WriteVersion(row.Found); // the program was already updated
-                return !keeps ? StepResult.Good("Already installed, so the version is updated") : problem == null ? StepResult.Good("Installer backed up; already installed, so the version is updated") : StepResult.Bad("Already installed, but the installer wasn't backed up: " + problem);
+                return !keeps ? StepResult.Good("Already installed, version updated") : problem == null ? StepResult.Good("Already installed; installer backed up") : StepResult.Bad("Already installed, but the installer wasn't backed up: " + problem);
             }
 
             if (updated == null && !game.IsInstalled)
@@ -1305,8 +962,7 @@ namespace PlayniteToolkit
             if (packages.Any(p => BecomesStoreApp(p[0])))
             {
                 // Windows would keep it somewhere else, with new settings, and shortcuts to the old program stop working
-                return StepResult.Bad("Not updated: Winget now only has it as a Microsoft Store style package, which replaces the normal program and moves it. " +
-                    "Update it from its own page, or give it a GitHub source. Don't update it in UniGetUI either");
+                return StepResult.Bad("Skipped: Winget would replace this with a Store version. Update it from its website, not in UniGetUI.");
             }
 
             string failed = null;
@@ -1331,7 +987,7 @@ namespace PlayniteToolkit
                 failed = failed ?? "it is still " + now;
                 if (!keeps)
                 {
-                    return StepResult.Bad("Not updated: " + failed + ". Use Run or its page instead.");
+                    return StepResult.Bad("Not updated: " + failed + ". Run the app or open its page instead.");
                 }
             }
 

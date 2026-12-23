@@ -276,7 +276,7 @@ namespace PlayniteToolkit
             var text = game.Name + " is from PortableApps.com, which gives an installer (.paf.exe) that goes over the old copy. Your data is kept.\n\n" +
                 "1. Download the installer from its PortableApps page.\n" +
                 "2. Close " + game.Name + ", run the installer and set its destination to exactly this folder:\n     " + folder + "\n" +
-                "3. Come back to App Updates, tick " + game.Name + " and choose Mark as Updated." +
+                "3. Come back to the Updates list, tick " + game.Name + " and choose Mark as Updated." +
                 (follow ? "\n\nIts updates are now looked up at " + (source ?? "nowhere") + ". PortableApps can be a little later, so it's better to check there." : string.Empty);
             while (true)
             {
@@ -390,7 +390,7 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ letting the Toolkit update an app outside Apps (Portable)
 
-        private static readonly HashSet<Guid> handled = new HashSet<Guid>(); // apps with a Portable Setup
+        private static readonly HashSet<Guid> handled = new HashSet<Guid>(); // apps with a portable setup
 
         private static void Handled(IEnumerable<Guid> ids)
         {
@@ -550,59 +550,6 @@ namespace PlayniteToolkit
                 state.Pending.AddRange(waiting);
                 Save(state);
             }
-        }
-
-        // ------------------------------------------------------------ Read Version from Program
-
-        /// <summary>For apps updated outside the Toolkit: takes each version from the program itself.</summary>
-        public void ReadVersions(List<Game> games)
-        {
-            var changes = new List<Tuple<Game, string, DateTime>>();
-            var same = 0;
-            var unknown = new List<string>();
-            if (!Work("Reading the programs...", "Couldn't Read the Versions", progress =>
-            {
-                foreach (var game in games.OrderBy(g => g.Name))
-                {
-                    var program = ReadProgram(game, game.Version);
-                    if (program == null)
-                    {
-                        unknown.Add(game.Name);
-                        continue;
-                    }
-
-                    var real = WriteLike(program.Raw, game.Version, null);
-                    if (SameNumbers(real, game.Version) || SameVersion(game.Version, program.Raw))
-                    {
-                        same++;
-                        continue;
-                    }
-
-                    changes.Add(Tuple.Create(game, real, BuildDate(game, program.Made, program.Made)));
-                }
-            }))
-            {
-                return;
-            }
-
-            var rest = (same > 0 ? "\n" + same + " already right." : string.Empty) +
-                (unknown.Count > 0 ? "\nNo version to read: " + string.Join(", ", unknown.Take(15).ToArray()) + (unknown.Count > 15 ? " and " + (unknown.Count - 15) + " more" : string.Empty) + "." : string.Empty);
-            if (changes.Count == 0)
-            {
-                Dlg.Say(api, "Nothing to Change", rest.Trim());
-                return;
-            }
-
-            var shown = string.Join("\n", changes.Take(20).Select(c => c.Item1.Name + ":  " + (string.IsNullOrEmpty(c.Item1.Version) ? "none" : c.Item1.Version) + "  \u2192  " + c.Item2 + "  (" + Day(c.Item3) + ")").ToArray()) +
-                (changes.Count > 20 ? "\n... and " + (changes.Count - 20) + " more" : string.Empty);
-            if (Dlg.Ask(api, "Use the Programs' Versions?", shown + "\n" + rest, "Cancel", "Change " + changes.Count) != 1)
-            {
-                return;
-            }
-
-            changes.ForEach(c => SetVersion(c.Item1, c.Item2, c.Item3));
-            ages.RunIfOn();
-            Toast.Show(api, changes.Count == 1 ? changes[0].Item1.Name + " is now " + changes[0].Item2 + "." : changes.Count + " versions corrected.");
         }
     }
 }

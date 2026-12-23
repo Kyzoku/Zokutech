@@ -160,7 +160,7 @@ namespace PlayniteToolkit
             setups.TryGetValue(game.Id, out setup);
             if (!TellsVersion(source))
             {
-                return "By Hand";
+                return "Manual";
             }
 
             if (!CanUpdate(setup, source))
@@ -168,8 +168,7 @@ namespace PlayniteToolkit
                 return setup == null && RunsOnline(game) ? "Always Newest" : setup == null && HasSteps(game, source) ? "By Installer" : "Not Set Up";
             }
 
-            var from = Origin(setup) == FromHub ? "GitHub" : Origin(setup) == FromPackage ? "Winget" : "Address";
-            return (setup.Auto ? "Automatic" : "Review First") + " (" + from + ")";
+            return setup.Auto ? "Automatic" : "Review First";
         }
 
         /// <summary>The app's own folder (the one holding the wrapper), or null with the reason.</summary>
@@ -364,7 +363,7 @@ namespace PlayniteToolkit
             var code = response == null ? 0 : (int)response.StatusCode;
             if (response != null && !response.ResponseUri.Host.EndsWith("github.com", StringComparison.OrdinalIgnoreCase))
             {
-                return code == 404 ? "The download address doesn't exist any more. Change it in Portable Setup." : "The site answered with an error (" + code + "). Try again later.";
+                return code == 404 ? "The download address doesn't exist any more. Pick another under Portable Files." : "The site answered with an error (" + code + "). Try again later.";
             }
 
             return code == 404 ? "GitHub has no such project, or it has no releases."
@@ -626,7 +625,7 @@ namespace PlayniteToolkit
 
                 if (!asked)
                 {
-                    var answer = Dlg.Ask(api, name + " Is Running", "It has to close first. The Toolkit can close it now and start it again afterwards.\nNothing has changed yet.",
+                    var answer = Dlg.Ask(api, name + " Is Running", "It has to close first. The Toolkit can start it again afterwards.",
                         "Cancel", "I Closed It", "Close and Restart");
                     if (answer <= 0)
                     {
@@ -669,7 +668,7 @@ namespace PlayniteToolkit
                     continue;
                 }
 
-                var force = Dlg.Ask(api, name + " Didn't Close", "It was asked to exit but is still running. It may be asking you something.\nClosing it by force loses anything unsaved in it.",
+                var force = Dlg.Ask(api, name + " Didn't Close", "It is still running and may be asking you something.\nClosing it by force loses unsaved work.",
                     "Cancel", "Force Close", "Check Again");
                 if (force <= 0)
                 {
@@ -795,7 +794,7 @@ namespace PlayniteToolkit
             var portable = games.Where(CanSetUp).OrderBy(g => g.Name).ToList();
             if (portable.Count == 0)
             {
-                Dlg.Say(api, "Can't Be Set Up", "Portable Setup is for apps in an \"Apps (\" category, except Winget ones.");
+                Dlg.Say(api, "Can't Be Set Up", "Only apps in an \"Apps (\" category can be, except Winget ones.");
                 return;
             }
 
@@ -804,7 +803,7 @@ namespace PlayniteToolkit
                 string source;
                 Load().Sources.TryGetValue(game.Id, out source);
                 if (StepsFor(game, source) != null && !LoadPortable().ContainsKey(game.Id) &&
-                    Dlg.Ask(api, game.Name + " Updates with Its Installer", "It has update steps, so it doesn't need Portable Setup. Choose Update App to follow them.\nPortable Setup is only for apps with a .zip or a plain program to download.",
+                    Dlg.Ask(api, game.Name + " Updates with Its Installer", "It has update steps, so it needs no setup. Choose Update to follow them.\nSetting it up only works for apps with a .zip or a plain program to download.",
                         "Set It Up Anyway", "Close") != 0)
                 {
                     continue;
@@ -1440,7 +1439,7 @@ namespace PlayniteToolkit
                 auto.Click += delegate { save.IsEnabled = true; };
             }
 
-            var window = Dlg.Shell(api, "Portable Setup: " + game.Name, "Done once. Nothing in the app's folder changes here.", PageParts.Scroll(body), autoLine, cancel, save);
+            var window = Dlg.Shell(api, "Set Up Updates: " + game.Name, "Done once. Nothing in the app's folder changes here.", PageParts.Scroll(body), autoLine, cancel, save);
             window.Width = 900;
             window.Height = Math.Min(760, SystemParameters.WorkArea.Height * 0.95);
             WindowSize.Keep(window, "portable-setup");
@@ -1493,7 +1492,7 @@ namespace PlayniteToolkit
             window.ShowDialog();
             if (done)
             {
-                Toast.Show(api, "Portable Setup saved for " + game.Name + ".");
+                Toast.Show(api, game.Name + " is set up.");
             }
 
             return done;

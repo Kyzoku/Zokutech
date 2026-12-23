@@ -42,7 +42,7 @@ namespace PlayniteToolkit
                 Value = found.ToString(),
                 Color = Ui.Good,
                 Dim = found == 0,
-                Title = "App Updates Found",
+                Title = "App Updates",
                 Help = lastCheck.HasValue ? "Ready to install. Checked " + Ui.Ago(lastCheck) + "." : "Not checked yet.",
                 Actions = new List<CardAction>
                 {
@@ -64,9 +64,9 @@ namespace PlayniteToolkit
                 Value = manual.ToString(),
                 Color = Ui.Warn,
                 Dim = manual == 0,
-                Title = "Manual Checks Due",
+                Title = "Manual Checks",
                 Help = "Apps you check yourself",
-                Actions = new List<CardAction> { Act("Open List", tool("Manual Checks Due..."), manual > 0) }
+                Actions = new List<CardAction> { Act("Open List", tool("Manual Checks..."), manual > 0) }
             });
             home.Cards.Add(new HomeCard
             {
@@ -154,7 +154,7 @@ namespace PlayniteToolkit
             // Order: apps first (the daily checks), then the game library (install problems, images, Claude edits), then housekeeping.
             string[] order =
             {
-                "App Updates Found", "Installers to Download", "Manual Checks Due",
+                "App Updates", "Installers to Download", "Manual Checks",
                 "Games Needing Attention", "Images Left", "Games Not Finished",
                 "Guides to Recheck", "Owned Games Upload", "Can Be Cleared"
             };

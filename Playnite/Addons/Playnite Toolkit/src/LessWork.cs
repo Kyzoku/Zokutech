@@ -127,7 +127,7 @@ namespace PlayniteToolkit
             var done = new List<string>();
             if (Work("Looking for apps that are already updated...", "Couldn't Look at the Installed Versions", progress => done = NoticeUpdated(askWinget)) && done.Count > 0)
             {
-                Toast.Show(api, "Already updated, version written: " + string.Join(", ", done.Take(5).ToArray()) + (done.Count > 5 ? " and " + (done.Count - 5) + " more" : string.Empty) + ".");
+                Toast.Show(api, "Already updated: " + string.Join(", ", done.Take(5).ToArray()) + (done.Count > 5 ? " and " + (done.Count - 5) + " more" : string.Empty) + ".");
             }
         }
 
@@ -279,7 +279,7 @@ namespace PlayniteToolkit
             }
 
             if (Dlg.Ask(api, "Set Up " + games.Count + (games.Count == 1 ? " Portable App?" : " Portable Apps?"),
-                    "The Toolkit downloads a copy of each app to learn which files are yours. Nothing in their folders changes.\nApps where something isn't clear are left for you, with the reason. You can stop at any time.",
+                    "It downloads a copy of each app to learn which files are yours. Nothing in their folders changes.\nApps where something isn't clear are left for you, with the reason.",
                     "Cancel", "Set Up All") != 1 || !TakePortable())
             {
                 return;
@@ -331,9 +331,9 @@ namespace PlayniteToolkit
 
             var report = new List<string>();
             AddSection(report, "Set up (" + good.Count + ")", good);
-            AddSection(report, "Left for you (" + left.Count + "), with Portable Setup", left);
+            AddSection(report, "Left for you (" + left.Count + "): click the app's name, then Set Up Updates", left);
             Util.Log("Set Up All: " + string.Join(" | ", report.ToArray()));
-            Window("Portable Setup - " + good.Count + " of " + games.Count, string.Empty, new TextBox
+            Window("Set Up Updates - " + good.Count + " of " + games.Count, string.Empty, new TextBox
             {
                 Text = report.Count == 0 ? "Stopped; nothing was set up." : string.Join(Environment.NewLine, report.ToArray()),
                 IsReadOnly = true,
@@ -391,7 +391,7 @@ namespace PlayniteToolkit
                 place = WingetId(source);
                 if (WingetKinds(place, null).Count == 0)
                 {
-                    throw new InvalidOperationException("Winget only has an installer for it. It needs a Download Address.");
+                    throw new InvalidOperationException("Winget only has an installer for it. It needs a download link.");
                 }
             }
             else if (place == null)
@@ -406,7 +406,7 @@ namespace PlayniteToolkit
 
                 if (place == null)
                 {
-                    throw new InvalidOperationException("Its page has no download the Toolkit recognizes. It needs a Download Address.");
+                    throw new InvalidOperationException("Its page has no download the Toolkit recognizes. It needs a download link.");
                 }
             }
 

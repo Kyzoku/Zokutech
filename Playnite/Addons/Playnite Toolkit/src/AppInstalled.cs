@@ -813,7 +813,14 @@ namespace PlayniteToolkit
             });
         }
 
-        /// <summary>The Apps screen's Check Installed button.</summary>
+        /// <summary>The gear menu's Check Installed Apps: what is gone or moved, then versions that look wrong.</summary>
+        private void CheckInstalledApps()
+        {
+            CheckInstalledNow();
+            CheckPortableVersions();
+        }
+
+        /// <summary>Marks apps and games whose files are gone as not installed.</summary>
         public void CheckInstalledNow()
         {
             var result = CheckInstalled();
