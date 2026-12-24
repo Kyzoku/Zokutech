@@ -465,7 +465,7 @@ namespace PlayniteToolkit
                 new ToolEntry(PageOwned, "Update Owned Games List Now", "Uploads your owned games list to GitHub for the SteamGifts script.", owned.UpdateNow),
                 new ToolEntry(PageOwned, "Games with No Steam Match...", "Lists owned games that couldn't be matched to a Steam entry.", owned.ShowUnmatched),
                 new ToolEntry(PageOwned, "Owned Games Upload...", "The GitHub token and which stores go on the owned games list.", owned.Setup),
-                new ToolEntry(PageGames, "Check Installed Games", "Marks games not installed when their install folder or installed file is gone. Never marks one installed by itself.", updates.CheckInstalledNow),
+                new ToolEntry(PageGames, "Check Installed Games", "Marks games installed or not installed by Steam's records, their installed file or their install folder.", updates.CheckInstalledNow),
                 new ToolEntry(PageGames, "Games Needing Attention...", "Opens the Games page on the games with a missing folder, nothing to check, or a wrong installed mark.", () =>
                 {
                     AppUpdates.GamesStartFilter = 1;

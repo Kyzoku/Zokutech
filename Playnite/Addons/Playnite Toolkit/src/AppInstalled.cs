@@ -50,6 +50,10 @@ namespace PlayniteToolkit
             public List<string> NewlyGoneGames = new List<string>();
             public List<Guid> GoneGameIds = new List<Guid>();
             public List<string> GoneGameFiles = new List<string>();
+            public List<string> NewlyInstalled = new List<string>(); // store games marked installed again
+            public List<Guid> NewlyInstalledIds = new List<Guid>();
+            public Dictionary<Guid, string> Folders = new Dictionary<Guid, string>(); // install folders to fill in
+            public SteamRecords Steam;
             public List<MovedApp> Moved = new List<MovedApp>();
         }
 
@@ -645,7 +649,7 @@ namespace PlayniteToolkit
                 {
                     if (!app && game.PluginId != Guid.Empty)
                     {
-                        // Steam, GOG and the rest keep their own add-on's status; only a missing install folder is noticed
+                        // Steam, GOG and the rest: by Steam's records or the install folder
                         CheckStoreFolder(game, state, result, setInstalled);
                         continue;
                     }
@@ -718,6 +722,12 @@ namespace PlayniteToolkit
                         if (game != null)
                         {
                             game.IsInstalled = pair.Value;
+                            string folder;
+                            if (pair.Value && result.Folders.TryGetValue(game.Id, out folder))
+                            {
+                                game.InstallDirectory = folder;
+                            }
+
                             changed.Add(game);
                             Util.Log("Installed check: " + game.Name + (pair.Value ? " is installed" : " is not installed"));
                         }
@@ -769,6 +779,27 @@ namespace PlayniteToolkit
                             }));
                     }
 
+                    if (result.NewlyInstalled.Count > 0)
+                    {
+                        var back = result.NewlyInstalled;
+                        var backIds = result.NewlyInstalledIds;
+                        api.Notifications.Add(new NotificationMessage("toolkit-game-back-" + DateTime.Now.Ticks,
+                            "Playnite Toolkit: marked " + back.Count + (back.Count == 1 ? " game" : " games") + " installed: "
+                            + string.Join(", ", back.Take(5).ToArray()) + (back.Count > 5 ? " and more" : string.Empty) + ". Click to select "
+                            + (back.Count == 1 ? "it." : "them."),
+                            NotificationType.Info, () =>
+                            {
+                                try
+                                {
+                                    api.MainView.SelectGames(backIds);
+                                }
+                                catch (Exception ex)
+                                {
+                                    logger.Warn(ex, "Playnite Toolkit: couldn't select the installed games");
+                                }
+                            }));
+                    }
+
                     if (result.NewlyGoneGames.Count > 0)
                     {
                         var names = result.NewlyGoneGames;
@@ -780,7 +811,7 @@ namespace PlayniteToolkit
                             + (names.Count > 5 ? " and more" : string.Empty) + ". Click for details.",
                             NotificationType.Info, () =>
                             {
-                                api.Dialogs.ShowMessage("No longer installed (the file the Toolkit looks for is missing):\n\n"
+                                api.Dialogs.ShowMessage("No longer installed:\n\n"
                                     + string.Join("\n", missing.ToArray())
                                     + "\n\nIf one is wrong, right-click it, then Playnite Toolkit, then Set Installed File...", ToolkitPlugin.Title);
                                 try
@@ -832,6 +863,7 @@ namespace PlayniteToolkit
             Toast.Show(api, "Checked " + result.Checked + " apps and games: "
                 + (result.Checked - result.Missing - result.Moved.Count) + " installed, " + result.Missing + " not installed"
                 + (result.Moved.Count > 0 ? ", " + result.Moved.Count + " moved" : string.Empty) + "."
+                + Gone("\nMarked installed: ", result.NewlyInstalled)
                 + Gone("\nNo longer installed: ", result.NewlyGone.Concat(result.NewlyGoneGames).ToList()));
         }
 

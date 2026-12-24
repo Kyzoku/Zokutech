@@ -486,26 +486,86 @@ namespace PlayniteToolkit
         // ------------------------------------------------------------ install folders of store games
 
         /// <summary>
-        /// A store add-on (Steam, GOG, Epic...) keeps its own installed status, so the Toolkit only notices one thing: the game is marked installed
-        /// but its install folder is gone. It then marks the game not installed. It never marks a game installed by itself.
+        /// Store add-ons (Steam, GOG, Epic...) only correct a game's installed status during a library update, so the Toolkit checks it too.
+        /// Steam games follow Steam's own records, the same ones its add-on reads. Other games are installed when their install folder holds a program,
+        /// and not installed when it is gone. Games with Playnite's "Override installation state" ticked are left alone.
         /// </summary>
         private void CheckStoreFolder(Game game, InstalledState state, InstalledResult result, Dictionary<Guid, bool> setInstalled)
         {
+            if (game.OverrideInstallState)
+            {
+                return;
+            }
+
             var folder = ExpandFor(game, game.InstallDirectory);
             if (string.IsNullOrEmpty(folder) || !Path.IsPathRooted(folder))
             {
-                return;
+                folder = null;
             }
 
-            if (PathExists(folder))
+            bool there;
+            var why = folder;
+            uint steamId;
+            if (game.PluginId == steamPlugin && uint.TryParse(game.GameId, out steamId)
+                && (folder == null || folder.IndexOf("\\steamapps\\", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                if (result.Steam == null)
+                {
+                    result.Steam = SteamRecords.Read(SteamFolder());
+                }
+
+                string steamFolder;
+                there = result.Steam.Installed.TryGetValue(game.GameId, out steamFolder);
+                if (!there && (!result.Steam.Complete || result.Steam.Unclear.Contains(game.GameId)))
+                {
+                    return; // a Steam library isn't there now, or the game is still downloading
+                }
+
+                if (!there && folder == null && PathExists(DerivedFile(game)))
+                {
+                    return; // it runs from a file of its own, outside Steam
+                }
+
+                if (there && folder == null)
+                {
+                    result.Folders[game.Id] = steamFolder;
+                }
+
+                why = "Steam doesn't list it as installed";
+            }
+            else if (folder == null)
+            {
+                return;
+            }
+            else
+            {
+                there = PathExists(folder);
+                if (there && !game.IsInstalled && !GameFiles.HasProgram(folder))
+                {
+                    return; // only leftovers, such as saves
+                }
+
+                if (!there && !DriveThere(folder))
+                {
+                    return; // an unplugged drive
+                }
+            }
+
+            if (there)
             {
                 result.Checked++;
                 state.Gone.Remove(game.Id);
+                if (!game.IsInstalled)
+                {
+                    setInstalled[game.Id] = true;
+                    result.NewlyInstalled.Add(game.Name);
+                    result.NewlyInstalledIds.Add(game.Id);
+                }
+
                 return;
             }
 
-            // an unplugged drive or a game that is already uninstalled: leave it alone
-            if (!game.IsInstalled || !DriveThere(folder))
+            if (!game.IsInstalled)
             {
                 return;
             }
@@ -515,19 +575,44 @@ namespace PlayniteToolkit
             setInstalled[game.Id] = false;
             result.NewlyGoneGames.Add(game.Name);
             result.GoneGameIds.Add(game.Id);
-            result.GoneGameFiles.Add(game.Name + ":  " + folder);
+            result.GoneGameFiles.Add(game.Name + ":  " + why);
             if (!state.Gone.Contains(game.Id))
             {
                 state.Gone.Add(game.Id);
             }
         }
 
+        private static readonly Guid steamPlugin = new Guid("cb91dfc9-b977-43bf-8e70-55f46e410fab");
+
+        private static string SteamFolder()
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+                {
+                    return key == null ? null : key.GetValue("SteamPath") as string;
+                }
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         // ------------------------------------------------------------ the "Installed Games" category
+
+        /// <summary>The "Installed Games" category, with or without an icon in its name; the most used one if there are two. Null when there is none.</summary>
+        private Category FindInstalledCategory()
+        {
+            var found = api.Database.Categories.Where(c => GameFiles.SameName(c.Name, InstalledCategory)).ToList();
+            return found.Count < 2 ? found.FirstOrDefault()
+                : found.OrderByDescending(c => api.Database.Games.Count(g => g.CategoryIds != null && g.CategoryIds.Contains(c.Id))).First();
+        }
 
         /// <summary>Adds the "Installed Games" category to installed games and takes it off the others (apps are left alone). Needs Playnite's own thread.</summary>
         public int SyncInstalledCategory(ICollection<Guid> only)
         {
-            var category = api.Database.Categories.FirstOrDefault(c => string.Equals(c.Name, InstalledCategory, StringComparison.OrdinalIgnoreCase));
+            var category = FindInstalledCategory();
             if (category == null)
             {
                 return 0;
@@ -547,17 +632,13 @@ namespace PlayniteToolkit
                 var has = game.CategoryIds != null && game.CategoryIds.Contains(category.Id);
                 if (game.IsInstalled && !has)
                 {
-                    if (game.CategoryIds == null)
-                    {
-                        game.CategoryIds = new List<Guid>();
-                    }
-
-                    game.CategoryIds.Add(category.Id);
+                    // a new list, so Playnite notices the change
+                    game.CategoryIds = new List<Guid>(game.CategoryIds ?? new List<Guid>()) { category.Id };
                     changed.Add(game);
                 }
                 else if (!game.IsInstalled && has)
                 {
-                    game.CategoryIds.Remove(category.Id);
+                    game.CategoryIds = game.CategoryIds.Where(id => id != category.Id).ToList();
                     changed.Add(game);
                 }
             }
@@ -565,7 +646,8 @@ namespace PlayniteToolkit
             if (changed.Count > 0)
             {
                 api.Database.Games.Update(changed);
-                Util.Log("Installed Games category: updated " + changed.Count + " game(s)");
+                Util.Log("Installed Games category: updated " + changed.Count + " game(s): "
+                    + string.Join(", ", changed.Take(30).Select(g => (g.IsInstalled ? "+" : "-") + g.Name).ToArray()) + (changed.Count > 30 ? " and more" : string.Empty));
             }
 
             return changed.Count;
@@ -732,7 +814,9 @@ namespace PlayniteToolkit
                 else if (store)
                 {
                     line.FileText = "Automatic";
-                    line.FileTip = "The " + storeName + " add-on keeps this game's installed status."
+                    line.FileTip = (game.OverrideInstallState ? "\"Override installation state\" is ticked in Playnite, so this game's status is left alone."
+                            : game.PluginId == steamPlugin ? "The status follows Steam's own records."
+                            : "The status follows the " + storeName + " add-on and the install folder.")
                         + (string.IsNullOrEmpty(path) ? string.Empty : "\nInstall folder: " + path);
                 }
                 else if (!string.IsNullOrEmpty(path))
@@ -753,7 +837,7 @@ namespace PlayniteToolkit
                 else
                 {
                     // its folder or file is there, yet Playnite says not installed: something failed
-                    line.NotMarked = !string.IsNullOrEmpty(path) && PathExists(path);
+                    line.NotMarked = !string.IsNullOrEmpty(path) && PathExists(path) && (hasChosen || !game.OverrideInstallState);
                 }
 
                 if (line.FolderMissing)
