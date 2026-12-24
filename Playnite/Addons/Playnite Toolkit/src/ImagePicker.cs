@@ -625,7 +625,7 @@ namespace PlayniteToolkit
             }
         }
 
-        private static BitmapSource Thumb(byte[] bytes)
+        internal static BitmapSource Thumb(byte[] bytes)
         {
             if (bytes == null)
             {

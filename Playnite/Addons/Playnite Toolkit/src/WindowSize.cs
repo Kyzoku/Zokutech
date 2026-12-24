@@ -12,7 +12,7 @@ namespace PlayniteToolkit
     /// <summary>
     /// Remembers a resizable window's size exactly. WPF's Width/ActualWidth drift a few pixels between closing and
     /// opening again, so this reads and sets the real window size in screen pixels instead.
-    /// Kept in window-sizes.txt in the Toolkit's data folder, one "name=width,height" line per window.
+    /// Kept in window-sizes.txt in the Toolkit's data folder, one "name=width,height,left,top" line per window (and ",max" if maximized).
     /// </summary>
     internal static class WindowSize
     {
@@ -45,6 +45,16 @@ namespace PlayniteToolkit
 
         [DllImport("user32.dll")]
         private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorDetails details);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Point32
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(Point32 point, uint flags);
 
         private const uint NoSize = 0x0001;
         private const uint NoZOrder = 0x0004;
@@ -127,9 +137,14 @@ namespace PlayniteToolkit
             MoveTo(window, new Point(Math.Max(work.Left, x), Math.Max(work.Top, y)));
         }
 
-        /// <summary>Call before the window is shown. Its current Width/Height are used until a size has been saved.</summary>
+        /// <summary>
+        /// Call before the window is shown. Its current Width/Height are used until a size has been saved.
+        /// It also opens where it was closed (or centered, when that was on another screen). A window closed while
+        /// maximized opens maximized again, and goes back to its last normal size from there.
+        /// </summary>
         public static void Keep(Window window, string name)
         {
+            var wanted = new int[0]; // the size (and place) put back, checked again once the window is drawn
             window.Loaded += delegate
             {
                 string saved;
@@ -140,7 +155,7 @@ namespace PlayniteToolkit
 
                 var parts = saved.Split(',');
                 int w, h;
-                if (parts.Length != 2 || !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out w) ||
+                if (parts.Length < 2 || !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out w) ||
                     !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out h))
                 {
                     return;
@@ -148,30 +163,20 @@ namespace PlayniteToolkit
 
                 try
                 {
-                    var handle = new WindowInteropHelper(window).Handle;
-                    Rect32 now;
-                    if (handle == IntPtr.Zero || !GetWindowRect(handle, out now))
+                    wanted = Fit(window, w, h);
+                    int x, y;
+                    if (parts.Length > 3 && int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out x) &&
+                        int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out y) &&
+                        MonitorFromPoint(new Point32 { X = x + w / 2, Y = y + h / 2 }, 0) == MonitorFromWindow(new WindowInteropHelper(window).Handle, 2)) // 0 = none if off every screen
                     {
-                        return;
+                        wanted = new[] { wanted[0], wanted[1], x, y };
                     }
 
-                    // never bigger than the screen area the window is on
-                    var source = PresentationSource.FromVisual(window);
-                    var scaleX = source == null ? 1.0 : source.CompositionTarget.TransformToDevice.M11;
-                    var scaleY = source == null ? 1.0 : source.CompositionTarget.TransformToDevice.M22;
-                    w = Math.Min(w, (int)(SystemParameters.WorkArea.Width * scaleX));
-                    h = Math.Min(h, (int)(SystemParameters.WorkArea.Height * scaleY));
-                    var oldW = now.Right - now.Left;
-                    var oldH = now.Bottom - now.Top;
-                    if (w == oldW && h == oldH)
+                    Resize(window, wanted);
+                    if (parts[parts.Length - 1] == "max" && window.ResizeMode != ResizeMode.NoResize)
                     {
-                        return;
+                        window.WindowState = WindowState.Maximized;
                     }
-
-                    // keep it centred where WPF placed it
-                    var x = now.Left + (oldW - w) / 2;
-                    var y = Math.Max((int)(SystemParameters.WorkArea.Top * scaleY), now.Top + (oldH - h) / 2);
-                    SetWindowPos(handle, IntPtr.Zero, x, y, w, h, NoZOrder | NoActivate);
                 }
                 catch (Exception ex)
                 {
@@ -179,35 +184,116 @@ namespace PlayniteToolkit
                 }
             };
 
+            window.ContentRendered += delegate
+            {
+                try
+                {
+                    var now = Pixels(window);
+                    var note = now == null ? "unknown" : now[0] + " x " + now[1] + " at " + now[2] + ", " + now[3];
+                    if (wanted.Length > 0 && now != null && window.WindowState == WindowState.Normal && (now[0] != wanted[0] || now[1] != wanted[1]))
+                    {
+                        Resize(window, wanted); // something changed it while the window was opening
+                        note += ", put back to " + wanted[0] + " x " + wanted[1];
+                    }
+
+                    Util.Log("Window " + name + " opened: " + note + (window.WindowState == WindowState.Maximized ? " (maximized)" : string.Empty));
+                }
+                catch (Exception ex)
+                {
+                    Util.Log("Couldn't check the size of " + name + ": " + ex.Message);
+                }
+            };
+
             window.Closing += delegate
             {
-                if (window.WindowState != WindowState.Normal)
+                if (window.WindowState == WindowState.Minimized)
                 {
                     return;
                 }
 
                 try
                 {
-                    var handle = new WindowInteropHelper(window).Handle;
-                    Rect32 now;
-                    if (handle == IntPtr.Zero || !GetWindowRect(handle, out now))
+                    var max = window.WindowState == WindowState.Maximized;
+                    var size = Pixels(window);
+                    if (max)
+                    {
+                        // the size it had before it was maximized
+                        var before = window.RestoreBounds;
+                        var scale = Scale(window);
+                        size = before.IsEmpty ? size : new[]
+                        {
+                            (int)Math.Round(before.Width * scale.X), (int)Math.Round(before.Height * scale.Y),
+                            (int)Math.Round(before.Left * scale.X), (int)Math.Round(before.Top * scale.Y)
+                        };
+                    }
+
+                    var file = File();
+                    if (size == null || file == null)
                     {
                         return;
                     }
 
                     var all = Read();
-                    all[name] = (now.Right - now.Left).ToString(CultureInfo.InvariantCulture) + "," + (now.Bottom - now.Top).ToString(CultureInfo.InvariantCulture);
-                    var file = File();
-                    if (file != null)
-                    {
-                        System.IO.File.WriteAllLines(file, all.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value).ToArray());
-                    }
+                    all[name] = string.Join(",", size.Select(n => n.ToString(CultureInfo.InvariantCulture)).ToArray()) + (max ? ",max" : string.Empty);
+                    System.IO.File.WriteAllLines(file, all.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value).ToArray());
+                    Util.Log("Window " + name + " closed: " + all[name]);
                 }
                 catch (Exception ex)
                 {
                     Util.Log("Couldn't save the size of " + name + ": " + ex.Message);
                 }
             };
+        }
+
+        /// <summary>The window's width, height, left and top in screen pixels, or null.</summary>
+        private static int[] Pixels(Window window)
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            Rect32 now;
+            return handle == IntPtr.Zero || !GetWindowRect(handle, out now) ? null : new[] { now.Right - now.Left, now.Bottom - now.Top, now.Left, now.Top };
+        }
+
+        private static Point Scale(Window window)
+        {
+            var source = PresentationSource.FromVisual(window);
+            return source == null || source.CompositionTarget == null
+                ? new Point(1, 1)
+                : new Point(source.CompositionTarget.TransformToDevice.M11, source.CompositionTarget.TransformToDevice.M22);
+        }
+
+        /// <summary>Never bigger than the screen the window is on.</summary>
+        private static int[] Fit(Window window, int w, int h)
+        {
+            var details = new MonitorDetails { Size = Marshal.SizeOf(typeof(MonitorDetails)) };
+            if (GetMonitorInfo(MonitorFromWindow(new WindowInteropHelper(window).Handle, 2), ref details)) // 2 = nearest
+            {
+                w = Math.Min(w, details.Work.Right - details.Work.Left);
+                h = Math.Min(h, details.Work.Bottom - details.Work.Top);
+            }
+
+            return new[] { w, h };
+        }
+
+        /// <summary>Sets the size in screen pixels: at the place given after it, else around the same middle. Kept on the window's screen.</summary>
+        private static void Resize(Window window, int[] size)
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            Rect32 now;
+            if (handle == IntPtr.Zero || !GetWindowRect(handle, out now))
+            {
+                return;
+            }
+
+            var x = size.Length > 2 ? size[2] : now.Left + (now.Right - now.Left - size[0]) / 2;
+            var y = size.Length > 2 ? size[3] : now.Top + (now.Bottom - now.Top - size[1]) / 2;
+            var details = new MonitorDetails { Size = Marshal.SizeOf(typeof(MonitorDetails)) };
+            if (GetMonitorInfo(MonitorFromWindow(handle, 2), ref details))
+            {
+                x = Math.Max(details.Work.Left, Math.Min(details.Work.Right - size[0], x));
+                y = Math.Max(details.Work.Top, Math.Min(details.Work.Bottom - size[1], y));
+            }
+
+            SetWindowPos(handle, IntPtr.Zero, x, y, size[0], size[1], NoZOrder | NoActivate);
         }
     }
 }
