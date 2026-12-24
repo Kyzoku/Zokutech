@@ -285,7 +285,7 @@ namespace PlayniteToolkit
                 if (choice.StartsWith("Check"))
                 {
                     state = Load();
-                    state.Sources[game.Id] = "page:" + page + " > Version";
+                    state.Sources[game.Id] = PafFiles.Page(page) == null ? "page:" + page + " > Version" : "paf:" + PafFiles.Page(page);
                     Save(state);
                     buttons.Remove(choice);
                     text = text.Substring(0, text.LastIndexOf("\n\n", StringComparison.Ordinal)) + "\n\nDone: its updates are now looked up on its PortableApps page.";

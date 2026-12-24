@@ -43,6 +43,10 @@ namespace PlayniteToolkit
             public string NoticeMonth;
             public List<Guid> Queue = new List<Guid>(); // applied updates whose installer isn't downloaded yet
             public Dictionary<Guid, DateTime> Have = new Dictionary<Guid, DateTime>(); // release date already downloaded
+            public Dictionary<Guid, SavedInstaller> Installers = new Dictionary<Guid, SavedInstaller>(); // GitHub apps: the installer backed up last
+            public Dictionary<Guid, string> InstallerPick = new Dictionary<Guid, string>(); // the release file the user picked
+            public List<Guid> NoInstaller = new List<Guid>(); // GitHub apps whose installer isn't backed up
+            public List<Guid> InstallerAsked = new List<Guid>(); // told once that a file has to be picked
         }
 
         private class Found
@@ -91,6 +95,7 @@ namespace PlayniteToolkit
             this.api = api;
             this.ages = ages;
             stateFile = Path.Combine(dataPath, "app-updates.json");
+            pafNotes = dataPath;
             LoadPortable(); // fills handled
         }
 
@@ -118,7 +123,7 @@ namespace PlayniteToolkit
 
             var suggest = false;
             var save = Window("Sources - " + apps.Count + " apps",
-                "Each app's source as text, for changing many at once: winget:id, github:owner/name, page:address, file:address, choco:name, steam:number, self or manual. For one app, click its name on the Apps page instead.",
+                "Each app's source as text, for changing many at once: winget:id, github:owner/name, paf:category/name (PortableApps.com), page:address, file:address, choco:name, steam:number, self or manual. For one app, click its name on the Apps page instead.",
                 list, "Save", "Find Missing Sources", () => suggest = true);
 
             if (!save && !suggest)
@@ -325,6 +330,7 @@ namespace PlayniteToolkit
 
             Save(state);
             LookForUpdated(true);
+            UpdateIdleApps();
             ShowOnPage(problems);
         }
 
@@ -376,6 +382,7 @@ namespace PlayniteToolkit
             }
 
             LookForUpdated(found.Any(f => apps.Any(a => a.Id == f.Id && IsWingetSource(a.Source))));
+            UpdateIdleApps();
             ShowOnPage(problems);
         }
 
@@ -457,7 +464,9 @@ namespace PlayniteToolkit
 
                 try
                 {
+                    UpdateIdleApps();
                     BackUpWaiting(); // can take long, so it doesn't hold up a check by hand
+                    BackUpHubWaiting();
                 }
                 catch (Exception ex)
                 {

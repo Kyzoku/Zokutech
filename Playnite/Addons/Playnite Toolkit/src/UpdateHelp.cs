@@ -50,7 +50,7 @@ namespace PlayniteToolkit
         /// <summary>True for an app the user updates with an installer, following steps the Toolkit can show.</summary>
         private bool HasSteps(Game game, string source)
         {
-            return StepsFor(game, source) != null || PortableAppsFolder(game) != null;
+            return StepsFor(game, source) != null || (SevenZip() == null && PortableAppsFolder(game) != null); // with 7-Zip the Toolkit does those itself
         }
 
         private string ProgramFolder(Game game)

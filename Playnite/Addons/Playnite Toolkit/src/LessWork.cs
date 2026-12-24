@@ -264,7 +264,7 @@ namespace PlayniteToolkit
                     PortableSetup setup;
                     setups.TryGetValue(p.App.Id, out setup);
                     return !CanUpdate(setup, p.App.Source) && (GitHubRepo(p.App.Source) != null || WingetId(p.App.Source) != null ||
-                        FileAddress(p.App.Source) != null || PageAddress(p.App.Source) != null);
+                        FileAddress(p.App.Source) != null || PafPage(p.App.Source) != null || PageAddress(p.App.Source) != null);
                 }).Select(p => p.Game).OrderBy(g => g.Name).ToList();
         }
 
@@ -380,7 +380,24 @@ namespace PlayniteToolkit
 
             string origin = FromHub, place = GitHubRepo(source);
             var mine = ProgramOf(game);
-            if (KnownAddress(source) != null)
+            var home = PortableAppsFolder(game);
+            var kit = KitOf(source);
+            if (kit != null && (home != null || NeedsKit(kit, root)))
+            {
+                throw new InvalidOperationException("Its own portable version isn't in its folder yet. Click its name, then Set Up Updates.");
+            }
+
+            if (home != null || PafPage(source) != null)
+            {
+                // its files only fit the copy from PortableApps.com, wherever its version was looked up so far
+                origin = FromPaf;
+                place = PafPage(source) ?? PafPageOf(game, home);
+                if (home == null || place == null || SevenZip() == null)
+                {
+                    throw new InvalidOperationException(home == null ? "The app in its folder isn't from PortableApps.com." : place == null ? "Its PortableApps.com page isn't known. Pick PortableApps.com as its source." : "7-Zip has to be installed to unpack it.");
+                }
+            }
+            else if (KnownAddress(source) != null)
             {
                 origin = FromAddress;
                 place = KnownAddress(source);
@@ -433,6 +450,14 @@ namespace PlayniteToolkit
 
                 mine = there[0];
             }
+            else if (kit != null)
+            {
+                tries = files.Where(f => Regex.IsMatch((string)f["name"], kit.File, RegexOptions.IgnoreCase)).ToList();
+                if (tries.Count != 1)
+                {
+                    throw new InvalidOperationException("Its release has no installer the Toolkit knows.");
+                }
+            }
             else if (origin == FromHub)
             {
                 // the program under its own name is the surest; then what looks like a portable Windows file
@@ -456,10 +481,17 @@ namespace PlayniteToolkit
             Exception why = null;
             foreach (var asset in tries.Take(3))
             {
-                var work = Path.Combine(temp, Guid.NewGuid().ToString("N"));
+                var work = Path.Combine(temp, Guid.NewGuid().ToString("N").Substring(0, 8)); // short: some apps have long paths
                 try
                 {
-                    return SetUpWith(game, root, mine, origin, place, asset, Tag(found), exact, work, cancel, step) + (fix == null ? string.Empty : "; version corrected to " + fix);
+                    var how = SetUpWith(game, root, mine, origin, place, asset, Tag(found), exact, work, cancel, step);
+                    if (origin == FromPaf && PafPage(source) == null)
+                    {
+                        UsePaf(game, place);
+                        how += "; checked at PortableApps.com from now on";
+                    }
+
+                    return how + (fix == null ? string.Empty : "; version corrected to " + fix);
                 }
                 catch (OperationCanceledException)
                 {
@@ -611,8 +643,12 @@ namespace PlayniteToolkit
             {
                 file = TakeOut(file, part.Program, temp, cancel);
             }
+            else if (origin == FromHub && KitOf(source) != null)
+            {
+                file = AsKit(file);
+            }
 
-            var folder = Unpack(file, temp, cancel);
+            var folder = UnpackFor(game, file, temp, cancel);
             Dictionary<string, string> map;
             if (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             {
@@ -629,7 +665,7 @@ namespace PlayniteToolkit
             else
             {
                 string into, strip, theirs, own;
-                PortableFiles.Match(root, null, PortableFiles.List(folder), out into, out strip);
+                PortableFiles.Match(root, origin == FromPaf ? PortableAppsFolder(game) : null, PortableFiles.List(folder), out into, out strip);
                 setup.Folder = into;
                 setup.Strip = strip;
                 map = PortableFiles.Map(folder, setup);
@@ -650,6 +686,7 @@ namespace PlayniteToolkit
             string corrected = null;
             int equal;
             var learned = PortableFiles.Learn(setup.Folder, map, exact, version, out equal);
+            NotYours(origin, learned);
             var known = map.Keys.Count(k => File.Exists(PortableFiles.Full(setup.Folder, k)));
             var programs = map.Keys.Where(k => k.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).ToList();
             var allThere = programs.Count > 0 && programs.All(k => File.Exists(PortableFiles.Full(setup.Folder, k))); // only a readme or license is missing
@@ -658,7 +695,7 @@ namespace PlayniteToolkit
                 throw new InvalidOperationException("Only " + known + " of the download's " + map.Count + " files are in its folder, so it may be another edition.");
             }
 
-            var odd = exact ? learned.FirstOrDefault(l => l.Rel.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && map.ContainsKey(l.Rel)) : null;
+            var odd = exact && origin != FromPaf ? learned.FirstOrDefault(l => l.Rel.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && map.ContainsKey(l.Rel)) : null;
             if (odd != null)
             {
                 // the entry's version is wrong, and the program doesn't say its own: its release can still be found
@@ -719,7 +756,7 @@ namespace PlayniteToolkit
 
                         try
                         {
-                            var release = source.StartsWith("github:") ? FromGitHub(source.Substring(7)) : IsWingetSource(source) ? FromWinget(source.Substring(7), app.Version) : FromPage(source, app.Name);
+                            var release = source.StartsWith("github:") ? FromGitHub(source.Substring(7)) : PafPage(source) != null ? FromPortableApps(source) : IsWingetSource(source) ? FromWinget(source.Substring(7), app.Version) : FromPage(source, app.Name);
                             if (Believable(app.Version, release))
                             {
                                 hits.Add(Tuple.Create(app, source, release));
@@ -837,7 +874,7 @@ namespace PlayniteToolkit
             // a page of search results says nothing about the newest version
             foreach (var url in app.Urls.Where(u => Util.IsUrl(u) && !Regex.IsMatch(u, @"github\.com|[?&/](?:q|s|search|keywords|nm)=|/search|steampowered\.com|youtube\.com|reddit\.com|wikipedia\.org", RegexOptions.IgnoreCase)))
             {
-                yield return "page:" + url + (IsPortableAppsPage(url) ? " > Version" : string.Empty);
+                yield return !IsPortableAppsPage(url) ? "page:" + url : PafFiles.Page(url) != null ? "paf:" + PafFiles.Page(url) : "page:" + url + " > Version";
             }
         }
 

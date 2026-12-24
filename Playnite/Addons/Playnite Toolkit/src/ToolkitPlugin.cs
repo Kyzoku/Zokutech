@@ -242,6 +242,7 @@ namespace PlayniteToolkit
             try
             {
                 updates.RunIfDue();
+                updates.UpdateIdleApps();
                 updates.RemindIfDue();
             }
             catch (Exception ex)

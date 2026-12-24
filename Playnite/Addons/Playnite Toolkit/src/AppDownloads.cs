@@ -88,6 +88,12 @@ namespace PlayniteToolkit
 
         public void DownloadFor(List<Game> games)
         {
+            games = DownloadHub(games);
+            if (games.Count == 0)
+            {
+                return;
+            }
+
             var state = Load();
             var apps = Apps(state).ToDictionary(a => a.Id);
             var downloads = new List<Download>();

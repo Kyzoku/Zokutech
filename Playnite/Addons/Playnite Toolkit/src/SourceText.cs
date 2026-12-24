@@ -12,22 +12,24 @@ namespace PlayniteToolkit
         public const int None = -1; // no source, or one the picker doesn't know
         public const int Hub = 0;
         public const int Winget = 1;
-        public const int Page = 2;
-        public const int File = 3;
-        public const int Choco = 4;
-        public const int Steam = 5;
-        public const int Self = 6;
-        public const int Manual = 7;
+        public const int Paf = 2;
+        public const int Page = 3;
+        public const int File = 4;
+        public const int Choco = 5;
+        public const int Steam = 6;
+        public const int Self = 7;
+        public const int Manual = 8;
 
-        private static readonly string[] Prefixes = { "github:", "winget:", "page:", "file:", "choco:", "steam:", "self", "manual" };
+        private static readonly string[] Prefixes = { "github:", "winget:", "paf:", "page:", "file:", "choco:", "steam:", "self", "manual" };
 
-        public static readonly string[] Labels = { "GitHub", "Winget", "Web Page", "Download Link", "Chocolatey", "Steam", "Updates Itself", "I Check It Myself" };
+        public static readonly string[] Labels = { "GitHub", "Winget", "PortableApps.com", "Web Page", "Download Link", "Chocolatey", "Steam", "Updates Itself", "I Check It Myself" };
 
         /// <summary>What goes in the box beside each kind.</summary>
         public static readonly string[] Hints =
         {
             "The project's address, or owner/name.",
             "The package id, such as 7zip.7zip.",
+            "The app's page on PortableApps.com. Needs 7-Zip to update.",
             "The page that shows the newest version.",
             "A download link that never changes. The version is read from the file.",
             "The package name on chocolatey.org.",
@@ -105,6 +107,10 @@ namespace PlayniteToolkit
                 var address = Regex.Match(value, @"^(?:https?://)?(?:www\.)?github\.com/([^/\s?#]+/[^/\s?#]+)", RegexOptions.IgnoreCase);
                 value = Regex.Replace(address.Success ? address.Groups[1].Value : value.Trim('/'), @"\.git$", string.Empty, RegexOptions.IgnoreCase);
             }
+            else if (kind == Paf)
+            {
+                value = PafFiles.Page(value) ?? value;
+            }
             else if (kind == Steam)
             {
                 var number = Regex.Match(value, @"/app/(\d+)");
@@ -143,6 +149,8 @@ namespace PlayniteToolkit
                     return Regex.IsMatch(value, @"^[\w.\-]+/[\w.\-]+$") ? null : "A GitHub project looks like ShareX/ShareX.";
                 case Winget:
                     return Regex.IsMatch(value, @"[\w\-]\.[\w\-]") || Regex.IsMatch(value, @"^[A-Z0-9]{12,14}$") ? null : "A Winget id looks like 7zip.7zip.";
+                case Paf:
+                    return PafFiles.Page(value) != null ? null : "A PortableApps.com page looks like internet/filezilla_portable.";
                 case Page:
                 case File:
                     return Uri.TryCreate(value, UriKind.Absolute, out uri) && (uri.Scheme == "https" || uri.Scheme == "http") && uri.Host.IndexOf('.') > 0

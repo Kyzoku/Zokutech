@@ -20,8 +20,8 @@ namespace PlayniteToolkit
         private const string FromHub = "github";
         private const string FromPackage = "winget";
         private const string FromAddress = "web";
-        private static readonly string[] Origins = { FromHub, FromPackage, FromAddress };
-        private static readonly string[] OriginNames = { "GitHub", "Winget", "Download Link" };
+        private static readonly string[] Origins = { FromHub, FromPackage, FromAddress, FromPaf };
+        private static readonly string[] OriginNames = { "GitHub", "Winget", "Download Link", "PortableApps.com" };
 
         private static string WingetId(string source)
         {
@@ -48,7 +48,7 @@ namespace PlayniteToolkit
         /// <summary>True when the entry's source can tell its newest version.</summary>
         private static bool TellsVersion(string source)
         {
-            return WingetId(source) != null || GitHubRepo(source) != null || ChocoId(source) != null || PageAddress(source) != null || FileAddress(source) != null;
+            return WingetId(source) != null || GitHubRepo(source) != null || ChocoId(source) != null || PafPage(source) != null || PageAddress(source) != null || FileAddress(source) != null;
         }
 
         /// <summary>The address in a "page:https://..." source; "> words" behind it say what stands in front of the version.</summary>
@@ -215,6 +215,7 @@ namespace PlayniteToolkit
             var origin = Origin(setup);
             return origin == FromHub ? GitHubRepo(source) != null
                 : origin == FromPackage ? WingetId(source) != null
+                : origin == FromPaf ? PafPage(source) != null
                 : setup.Address != null && TellsVersion(source);
         }
 
@@ -236,6 +237,11 @@ namespace PlayniteToolkit
             if (package != null)
             {
                 return FromChoco(package);
+            }
+
+            if (PafPage(source) != null)
+            {
+                return FromPortableApps(source);
             }
 
             if (PageAddress(source) != null)
@@ -356,6 +362,14 @@ namespace PlayniteToolkit
                 return found;
             }
 
+            if (origin == FromPaf)
+            {
+                var offer = PafOffer(place); // only the newest one is offered
+                exact = bare.Length > 0 && SameVersion(bare, offer.Version);
+                files = new List<JToken> { PafAsset(offer) };
+                return new JObject { { "tag_name", exact ? bare : offer.Version } };
+            }
+
             var newest = NewestRelease(source, name).Version;
             if (origin == FromPackage)
             {
@@ -392,14 +406,20 @@ namespace PlayniteToolkit
                 return RunDownload(Path.Combine(folder, "winget"), place, kind, cancel, version);
             }
 
+            if (origin == FromPaf)
+            {
+                return DownloadPaf((string)asset["browser_download_url"], place, folder, cancel, step);
+            }
+
             return DownloadAddress(PortableFiles.FillAddress(place, version), folder, cancel, step);
         }
 
-        private static string DownloadAddress(string address, string folder, CancellationToken cancel, Action<long, long> step)
+        private static string DownloadAddress(string address, string folder, CancellationToken cancel, Action<long, long> step, string from = null)
         {
             Directory.CreateDirectory(folder);
             var file = Path.Combine(folder, Util.SafeFileName(Path.GetFileName(AddressFile(address))));
             var request = GitHubRequest(address);
+            request.Referer = from; // the page the link is on, for sites that want to know
             using (var response = (HttpWebResponse)request.GetResponse())
             {
                 if (response.ResponseUri.Scheme != "https")
@@ -565,6 +585,16 @@ namespace PlayniteToolkit
                 return id;
             }
 
+            if (origin == FromPaf)
+            {
+                if (PafPage(source) == null)
+                {
+                    Dlg.Say(api, "No PortableApps.com Source", "Pick PortableApps.com as its source first.");
+                }
+
+                return PafPage(source);
+            }
+
             if (!TellsVersion(source))
             {
                 Dlg.Say(api, "The Version Is Missing", "Pick a source first, so the Toolkit can learn about new versions.");
@@ -581,6 +611,13 @@ namespace PlayniteToolkit
             place = GitHubRepo(source);
             if (place != null)
             {
+                return true;
+            }
+
+            if (PafPage(source) != null)
+            {
+                origin = FromPaf;
+                place = PafPage(source);
                 return true;
             }
 

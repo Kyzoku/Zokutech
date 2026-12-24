@@ -29,6 +29,7 @@ namespace PlayniteToolkit
                 case "winget": return FromWinget(value, app.Version);
                 case "github": return FromGitHub(value);
                 case "choco": return FromChoco(value);
+                case "paf": return FromPortableApps(app.Source);
                 case "page": return FromPage(app.Source, app.Name);
                 case "file": return FromFile(app.Source, cancel);
                 case "steam": return FromSteam(value);
@@ -419,6 +420,7 @@ namespace PlayniteToolkit
                 }
 
                 picker.SelectedIndex = kind; // -1 shows nothing chosen
+                NoWheel(picker);
                 var valueBox = Dlg.Field(new TextBox { Text = value });
                 var wordsBox = Dlg.Field(new TextBox { Text = words });
                 var tester = SmallButton("Test", () => act(test));
@@ -515,7 +517,7 @@ namespace PlayniteToolkit
                                 }
                             })),
                             SmallButton("Change...", () => act(() => SetUpOne(game)))));
-                        var from = Cell(Ui.Text(OriginNames[Array.IndexOf(Origins, Origin(setup))] + "  \u00B7  " + (setup.Asset ?? setup.Address)), setup.Address);
+                        var from = Cell(Ui.Text(OriginNames[Array.IndexOf(Origins, Origin(setup))] + "  \u00B7  " + (setup.Asset ?? setup.Address) + (Origin(setup) == FromPaf ? ".exe" : string.Empty)), setup.Address);
                         from.Margin = new Thickness(0);
                         var place = Cell(Ui.Text(setup.Folder), null);
                         place.Margin = new Thickness(0);
@@ -535,10 +537,29 @@ namespace PlayniteToolkit
                                     var copy = latest.Light();
                                     copy.Auto = auto.IsChecked == true;
                                     SavePortable(id, copy);
+                                    UpdateIdleApps();
                                 }
                             });
                         };
                         files.Children.Add(SwitchLine(auto, "Update Automatically", setup.Reviewed ? "Backed up first, so you can undo it." : "After the first update you looked at."));
+                        var idle = Dlg.Switch(new CheckBox { IsChecked = setup.CloseIdle, IsEnabled = setup.Reviewed && setup.Auto });
+                        idle.Click += delegate
+                        {
+                            act(() =>
+                            {
+                                PortableSetup latest;
+                                if (LoadPortable().TryGetValue(id, out latest))
+                                {
+                                    var copy = latest.Light();
+                                    copy.CloseIdle = idle.IsChecked == true;
+                                    SavePortable(id, copy);
+                                    UpdateIdleApps();
+                                }
+                            });
+                        };
+                        var idleLine = SwitchLine(idle, "Close It When It Isn't Busy", "Then it is updated and started again.");
+                        idleLine.Margin = new Thickness(40, 4, 0, 2);
+                        files.Children.Add(idleLine);
                     }
                     else
                     {
@@ -559,11 +580,18 @@ namespace PlayniteToolkit
                     tile(files);
                 }
 
+                // ---- installer backup
+                var installer = touched ? null : InstallerTile(game, app, act);
+                if (installer != null)
+                {
+                    tile(installer);
+                }
+
                 // ---- update steps
                 var steps = StepsFor(game, app.Source, found == null ? null : found.Download);
                 var stepsTile = new StackPanel();
                 stepsTile.Children.Add(TileHead("Update Steps", steps != null ? string.Empty
-                        : PortableAppsFolder(game) != null ? "It has a PortableApps installer."
+                        : PortableAppsFolder(game) != null && !CanUpdate(setup, app.Source) ? "Set Up Updates does it for you."
                         : row != null && row.Section == 2 ? "Write down how you update it." : "None needed.",
                     SmallButton(steps == null ? "Add..." : "Edit...", () => act(() => EditSteps(one)))));
                 if (steps != null)
@@ -709,6 +737,7 @@ namespace PlayniteToolkit
         private static string LinkFor(App app, int kind)
         {
             var pattern = kind == SourceText.Hub ? @"^https?://(?:www\.)?github\.com/[^/?#]+/[^/?#]+"
+                : kind == SourceText.Paf ? @"^https?://(?:www\.)?portableapps\.com/apps/[^/?#]+/[^/?#]+"
                 : kind == SourceText.Steam ? @"^https?://store\.steampowered\.com/app/\d+" : null;
             return pattern == null ? string.Empty : app.Urls.Select(u => Regex.Match(u, pattern, RegexOptions.IgnoreCase).Value).FirstOrDefault(u => u.Length > 0) ?? string.Empty;
         }

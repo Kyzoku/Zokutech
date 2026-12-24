@@ -165,7 +165,7 @@ namespace PlayniteToolkit
 
             if (!CanUpdate(setup, source))
             {
-                return setup == null && RunsOnline(game) ? "Always Newest" : setup == null && HasSteps(game, source) ? "By Installer" : "Not Set Up";
+                return setup == null && RunsOnline(game) ? "Always Newest" : HasSteps(game, source) ? "By Installer" : "Not Set Up";
             }
 
             return setup.Auto ? "Automatic" : "Review First";
@@ -361,6 +361,11 @@ namespace PlayniteToolkit
             var web = ex as WebException;
             var response = web == null ? null : web.Response as HttpWebResponse;
             var code = response == null ? 0 : (int)response.StatusCode;
+            if (code == 403 && response.ResponseUri.Host.EndsWith("portableapps.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return "PortableApps.com refused the Toolkit (403). Nothing was changed.";
+            }
+
             if (response != null && !response.ResponseUri.Host.EndsWith("github.com", StringComparison.OrdinalIgnoreCase))
             {
                 return code == 404 ? "The download address doesn't exist any more. Pick another under Portable Files." : "The site answered with an error (" + code + "). Try again later.";
@@ -475,7 +480,7 @@ namespace PlayniteToolkit
             {
                 PortableFiles.Unzip(file, folder, () => cancel.IsCancellationRequested);
             }
-            else if (type == ".7z")
+            else if (type == ".7z" || type == ".paf")
             {
                 var info = new ProcessStartInfo(SevenZip(), "x \"" + file + "\" -o\"" + folder + "\" -y -bso0 -bsp0") { UseShellExecute = false, CreateNoWindow = true };
                 using (var process = Process.Start(info))
@@ -857,6 +862,13 @@ namespace PlayniteToolkit
             return row;
         }
 
+        private string SourceOf(Game game)
+        {
+            string source;
+            Load().Sources.TryGetValue(game.Id, out source);
+            return source;
+        }
+
         private bool SetUpOne(Game game)
         {
             string problem;
@@ -868,7 +880,14 @@ namespace PlayniteToolkit
             }
 
             var installerFolder = PortableAppsFolder(game);
-            if (installerFolder != null && !LoadPortable().ContainsKey(game.Id))
+            var kit = KitOf(SourceOf(game));
+            if (kit != null && (installerFolder != null || NeedsKit(kit, root)))
+            {
+                return FirstKit(game, root, SourceOf(game), kit);
+            }
+
+            var paf = installerFolder != null && !LoadPortable().ContainsKey(game.Id);
+            if (paf && (SevenZip() == null || (PafPageOf(game, installerFolder) == null && PafPage(SourceOf(game)) == null)))
             {
                 ShowPortableAppsHelp(game, installerFolder);
                 return false;
@@ -886,7 +905,7 @@ namespace PlayniteToolkit
                 Load().Sources.TryGetValue(game.Id, out source);
                 PortableSetup before;
                 LoadPortable().TryGetValue(game.Id, out before);
-                if (PartOf(source) != null || !CanUpdate(before, source))
+                if (paf || kit != null || PartOf(source) != null || !CanUpdate(before, source))
                 {
                     // the first time without the window; it only opens when something isn't clear
                     string how = null;
@@ -903,7 +922,7 @@ namespace PlayniteToolkit
                         }
                         catch (Exception ex)
                         {
-                            if (PartOf(source) != null)
+                            if (paf || kit != null || PartOf(source) != null)
                             {
                                 throw;
                             }
@@ -920,6 +939,10 @@ namespace PlayniteToolkit
                     if (ok)
                     {
                         Toast.Show(api, game.Name + " is set up: " + how + ".");
+                    }
+                    else if (paf)
+                    {
+                        ShowPortableAppsHelp(game, installerFolder); // by hand it always works
                     }
 
                     return ok;
@@ -946,7 +969,7 @@ namespace PlayniteToolkit
             if (CanUpdate(old, source))
             {
                 origin = Origin(old);
-                repo = origin == FromHub ? GitHubRepo(source) : origin == FromPackage ? WingetId(source) : old.Address;
+                repo = origin == FromHub ? GitHubRepo(source) : origin == FromPackage ? WingetId(source) : origin == FromPaf ? PafPage(source) : old.Address;
             }
             else
             {
@@ -1244,19 +1267,20 @@ namespace PlayniteToolkit
                             throw new InvalidOperationException(saveAs == null ? "The download is a single program, not an archive. Use the link of a .zip, or one that ends in .exe." : "The download isn't a plain program.");
                         }
 
-                        unpacked = Unpack(file, dir, progress.CancelToken);
+                        unpacked = UnpackFor(game, file, dir, progress.CancelToken);
                         unpackedName = key;
                     }
 
                     progress.Text = "Comparing with your files...";
                     if (saveAs == null)
                     {
-                        PortableFiles.Match(root, chosenFolder, PortableFiles.List(unpacked), out folder, out strip);
+                        PortableFiles.Match(root, origin == FromPaf ? PortableAppsFolder(game) : chosenFolder, PortableFiles.List(unpacked), out folder, out strip);
                     }
 
                     renameFrom = renameTo = null;
                     map = PortableFiles.Map(unpacked, new PortableSetup { Folder = folder, Strip = strip, SaveAs = saveAs });
                     learned = PortableFiles.Learn(folder, map, exact, Tag(release), out equal);
+                    NotYours(origin, learned);
                 }))
                 {
                     return;
@@ -1459,6 +1483,7 @@ namespace PlayniteToolkit
                         From = origin,
                         Address = origin == FromAddress ? repo : null,
                         ForceClose = old != null && old.ForceClose,
+                        CloseIdle = old != null && old.CloseIdle,
                         Asset = assetName(),
                         Folder = folder,
                         Strip = strip,
@@ -1528,12 +1553,14 @@ namespace PlayniteToolkit
             }
 
             var origin = Origin(setup);
-            var place = origin == FromHub ? GitHubRepo(app.Source) : origin == FromPackage ? WingetId(app.Source) : setup.Address;
+            var place = origin == FromHub ? GitHubRepo(app.Source) : origin == FromPackage ? WingetId(app.Source) : origin == FromPaf ? PafPage(app.Source) : setup.Address;
             JToken rolling = null;
             var latest = origin == FromHub ? LatestHub(place, out rolling) : null;
-            var assets = origin == FromHub ? UsableAssets(found.Rolling && rolling != null ? rolling : latest) : new List<JToken> { OneFile(setup.Asset) };
+            var assets = origin == FromHub ? UsableAssets(found.Rolling && rolling != null ? rolling : latest) : new List<JToken> { origin == FromPaf ? PafAsset(PafOffer(place)) : OneFile(setup.Asset) };
             var part = setup.Pick == null ? null : PartOf(app.Source);
+            var kit = origin == FromHub ? KitOf(app.Source) : null;
             var same = part != null ? assets.Select(a => (string)a["name"]).Where(n => Regex.IsMatch(n, part.File, RegexOptions.IgnoreCase)).ToList()
+                : kit != null ? assets.Select(a => (string)a["name"]).Where(n => Regex.IsMatch(n, kit.File, RegexOptions.IgnoreCase)).ToList()
                 : PortableFiles.SameAsset(setup.Asset, assets.Select(a => (string)a["name"]));
             if (same.Count != 1)
             {
@@ -1549,6 +1576,10 @@ namespace PlayniteToolkit
                 say("Taking " + setup.Pick + " out of it...");
                 file = TakeOut(file, setup.Pick, temp, cancel);
             }
+            else if (kit != null)
+            {
+                file = AsKit(file);
+            }
 
             if (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) != (setup.SaveAs != null))
             {
@@ -1556,12 +1587,18 @@ namespace PlayniteToolkit
             }
 
             say("Unpacking...");
-            var folder = Unpack(file, temp, cancel);
+            var folder = UnpackFor(game, file, temp, cancel);
             say("Comparing with your files...");
             var map = PortableFiles.Map(folder, setup);
             if (ChocoId(app.Source) != null)
             {
                 TrustProgram(found, release, map);
+            }
+            else if (origin == FromPaf)
+            {
+                var made = PafFiles.Made(folder);
+                found.Date = made ?? found.Date;
+                found.DateGuessed &= !made.HasValue;
             }
             else if (PageAddress(app.Source) != null)
             {
@@ -2004,12 +2041,19 @@ namespace PlayniteToolkit
                     var entry = api.Database.Games.Get(game.Id);
                     if (entry != null)
                     {
+                        info.NewDate = entry.ReleaseDate.HasValue ? entry.ReleaseDate.Value.Date : DateTime.Today;
                         entry.Version = info.OldVersion;
                         entry.ReleaseDate = string.IsNullOrEmpty(info.OldDate) ? (ReleaseDate?)null : ReleaseDate.Deserialize(info.OldDate);
                         api.Database.Games.Update(entry);
                     }
                 });
                 File.Delete(info.Zip);
+
+                // the update that was taken back is waiting again, as the next check would find too
+                var state = Load();
+                state.Pending.RemoveAll(p => p.Id == game.Id);
+                state.Pending.Add(new Found { Id = game.Id, Name = game.Name, OldVersion = info.OldVersion, NewVersion = info.NewVersion, Date = info.NewDate, Sure = true });
+                Save(state);
             });
             if (restart)
             {
@@ -2026,8 +2070,11 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ automatic updates, after the daily check
 
-        /// <summary>Runs in the background. Anything unusual is left for the user, with a notice.</summary>
-        private void AutoUpdatePortable()
+        /// <summary>
+        /// Runs in the background. Anything unusual is left for the user, with a notice. Only: this one app, which has nothing
+        /// to do right now and may be closed.
+        /// </summary>
+        private void AutoUpdatePortable(Guid? only = null)
         {
             var setups = LoadPortable();
             var state = Load();
@@ -2039,17 +2086,20 @@ namespace PlayniteToolkit
                 string source, problem;
                 var game = api.Database.Games.Get(found.Id);
                 state.Sources.TryGetValue(found.Id, out source);
-                if (game == null || !IsPortable(game) || !setups.TryGetValue(found.Id, out setup) || !setup.Auto || !setup.Reviewed || !CanUpdate(setup, source))
+                if ((only.HasValue && found.Id != only.Value) || game == null || !IsPortable(game) || !setups.TryGetValue(found.Id, out setup) || !setup.Auto || !setup.Reviewed || !CanUpdate(setup, source))
                 {
                     continue;
                 }
 
                 if (Interlocked.CompareExchange(ref portableBusy, 1, 0) != 0)
                 {
-                    return; // the user is updating something; tomorrow is fine
+                    Util.Log("Portable update (automatic): " + game.Name + " waits: another app is being set up or updated");
+                    return; // tomorrow is fine, and always-running apps are tried again soon
                 }
 
                 string temp = null;
+                string closed = null; // the folder of the app that was closed for this
+                var before = stopped.Count;
                 try
                 {
                     var root = PortableRoot(game, out problem);
@@ -2061,9 +2111,9 @@ namespace PlayniteToolkit
                         continue;
                     }
 
-                    if (RunningFrom(root).Count > 0)
+                    if (!only.HasValue && RunningFrom(root).Count > 0)
                     {
-                        Util.Log("Portable update (automatic): " + game.Name + " is running; trying again tomorrow");
+                        Util.Log("Portable update (automatic): " + game.Name + (ClosesByItself(setup, game.Id) ? " is running; waiting until it isn't busy" : " is running; trying again tomorrow"));
                         continue;
                     }
 
@@ -2074,10 +2124,29 @@ namespace PlayniteToolkit
                         continue;
                     }
 
-                    if (!ready.Found.Sure || Count(ready.Plan, PortableFiles.Act.Look) > 0 || RunningFrom(root).Count > 0)
+                    if (!ready.Found.Sure || Count(ready.Plan, PortableFiles.Act.Look) > 0 || (!only.HasValue && RunningFrom(root).Count > 0))
                     {
                         stopped.Add(game.Name);
                         continue;
+                    }
+
+                    if (RunningFrom(root).Count > 0)
+                    {
+                        var why = WhyBusy(root, 5); // the download took a while
+                        if (why != null)
+                        {
+                            Util.Log("Portable update (automatic): " + game.Name + " waits: " + why);
+                            continue;
+                        }
+
+                        if (!CloseQuietly(root, game, setup, false))
+                        {
+                            stopped.Add(game.Name);
+                            Util.Log("Portable update (automatic): " + game.Name + " didn't close, and forcing it was never allowed. Update it once from the Updates list");
+                            continue;
+                        }
+
+                        closed = root;
                     }
 
                     Install(game, ready);
@@ -2092,6 +2161,16 @@ namespace PlayniteToolkit
                 }
                 finally
                 {
+                    if (closed != null)
+                    {
+                        StartApp(game, closed, setup.Folder);
+                    }
+
+                    if (stopped.Count > before)
+                    {
+                        IdleFailed(game.Id); // not again every half hour
+                    }
+
                     Util.DeleteDir(temp);
                     Interlocked.Exchange(ref portableBusy, 0);
                 }

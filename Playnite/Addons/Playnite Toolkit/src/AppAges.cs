@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Windows;
 using System.Windows.Controls;
 using Playnite.SDK;
 using Playnite.SDK.Models;
@@ -27,6 +28,8 @@ namespace PlayniteToolkit
             public string Line;
             public List<Guid> Platforms; // null = leave as it is
             public int? RegionMonths;    // null = leave as it is
+            public string OldStatus;     // null = still the same status, only older or younger
+            public string NewStatus;
         }
 
         private readonly IPlayniteAPI api;
@@ -78,8 +81,92 @@ namespace PlayniteToolkit
             }
 
             Apply(changes);
-            api.Notifications.Add(new NotificationMessage("toolkit-app-ages",
-                "Playnite Toolkit: updated the age of " + changes.Count + " app(s).", NotificationType.Info));
+            Notice(changes);
+        }
+
+        private const string NoticeId = "toolkit-app-ages";
+        private readonly List<Change> moved = new List<Change>(); // not looked at yet
+
+        /// <summary>Tells about apps that got another status. That an app is a month older isn't news.</summary>
+        private void Notice(List<Change> changes)
+        {
+            List<Change> all;
+            lock (moved)
+            {
+                foreach (var change in changes.Where(c => c.NewStatus != null))
+                {
+                    var before = moved.FirstOrDefault(m => m.Game.Id == change.Game.Id);
+                    if (before == null)
+                    {
+                        moved.Add(change);
+                        continue;
+                    }
+
+                    before.NewStatus = change.NewStatus;
+                    if (before.NewStatus == before.OldStatus)
+                    {
+                        moved.Remove(before); // back where it was
+                    }
+                }
+
+                all = moved.ToList();
+            }
+
+            if (changes.All(c => c.NewStatus == null))
+            {
+                return;
+            }
+
+            api.Notifications.Remove(NoticeId);
+            if (all.Count > 0)
+            {
+                api.Notifications.Add(new NotificationMessage(NoticeId, "Playnite Toolkit: " + (all.Count == 1
+                    ? all[0].Game.Name + " went from " + all[0].OldStatus + " to " + all[0].NewStatus + "."
+                    : all.Count + " apps have another status now. Click to see which."), NotificationType.Info, ShowMoved));
+            }
+        }
+
+        private void ShowMoved()
+        {
+            List<Change> all;
+            lock (moved)
+            {
+                all = moved.OrderBy(m => m.Game.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                moved.Clear();
+            }
+
+            api.Notifications.Remove(NoticeId);
+            if (all.Count == 0)
+            {
+                return;
+            }
+
+            var list = new StackPanel();
+            Action<UIElement, UIElement, UIElement> row = (name, was, now) =>
+            {
+                var line = new Grid { Margin = new Thickness(0, 5, 0, 5) };
+                var cells = new[] { name, was, now };
+                for (var i = 0; i < cells.Length; i++)
+                {
+                    line.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(185) });
+                    Grid.SetColumn(cells[i], i);
+                    line.Children.Add(cells[i]);
+                }
+
+                list.Children.Add(line);
+            };
+            row(Dlg.ColumnTitle("App"), Dlg.ColumnTitle("Was"), Dlg.ColumnTitle("Now"));
+            foreach (var change in all)
+            {
+                row(Ui.Text(change.Game.Name), Ui.Muted(change.OldStatus), Ui.Text(change.NewStatus));
+            }
+
+            var close = new Button { Content = "Close", IsCancel = true, IsDefault = true, Tag = Look.Primary };
+            var window = Dlg.Shell(api, "App Status Changes", "From the release date of the version you have.",
+                Dlg.Tile(PageParts.Scroll(list), new Thickness(16, 8, 16, 10)), null, close);
+            window.Width = 720;
+            window.Height = Math.Min(230 + all.Count * 30, 640);
+            window.ShowDialog();
         }
 
         /// <summary>The button in the Toolkit window: shows what would change, then turns on the automatic run.</summary>
@@ -165,6 +252,8 @@ namespace PlayniteToolkit
                         {
                             id = target.Id;
                             platformChanged = true;
+                            change.OldStatus = change.OldStatus ?? m.Groups[2].Value;
+                            change.NewStatus = status;
                             parts.Add(p.Name + " -> " + wanted);
                         }
                     }

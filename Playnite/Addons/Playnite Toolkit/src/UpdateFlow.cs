@@ -403,9 +403,15 @@ namespace PlayniteToolkit
                         var root = PortableRoot(game, out problem);
                         row.Tick = found.Sure;
                         row.Text = !setup.Reviewed ? "Shows you a preview first"
-                            : root != null && running.Any(r => PortableFiles.Inside(r, root)) ? "Replaces the files, then restarts it" : "Replaces the files";
+                            : root != null && running.Any(r => PortableFiles.Inside(r, root)) ? "Replaces the files, then restarts it"
+                            : Origin(setup) == FromPaf ? "Replaces the files, keeps its Data folder" : "Replaces the files";
+                        if (root != null && ClosesByItself(setup, game.Id) && AutoTasks.IsOn(AutoTasks.AppUpdates) && running.Any(r => PortableFiles.Inside(r, root)))
+                        {
+                            row.Tick = false; // ticking it still updates it now
+                            row.Text = "Updates by itself when it isn't busy";
+                        }
                     }
-                    else if (setup == null && HasSteps(game, app.Source))
+                    else if (HasSteps(game, app.Source))
                     {
                         row.Section = 2; // updated by the user, with the installer
                         row.Text = "Run its installer, then mark it";
@@ -436,6 +442,10 @@ namespace PlayniteToolkit
                     row.Section = 2;
                     row.Button = StepsFor(game, app.Source, found.Download) != null ? "Update Steps..." : null;
                     row.Text = found.Rolling ? "A newer build is out (" + Day(found.Date) + ")" : "Marks it as updated";
+                    if (state.Installers.ContainsKey(game.Id) && !state.NoInstaller.Contains(game.Id) && InstallerFolder(game, app.Source) != null)
+                    {
+                        row.Text += ". Its installer is backed up";
+                    }
                 }
 
                 rows.Add(row);
@@ -807,7 +817,7 @@ namespace PlayniteToolkit
                 if (restart)
                 {
                     say("Closing it...");
-                    if (!CloseQuietly(root, game, setup))
+                    if (!CloseQuietly(root, game, setup, true))
                     {
                         return StepResult.Bad("Skipped: it didn't close");
                     }
@@ -835,8 +845,8 @@ namespace PlayniteToolkit
             }
         }
 
-        /// <summary>Closes an app the user agreed to close. Forcing it is asked once per app, then remembered.</summary>
-        private bool CloseQuietly(string root, Game game, PortableSetup setup)
+        /// <summary>Closes an app the user agreed to close. Forcing it is asked once per app, then remembered. Ask false: never asks.</summary>
+        private bool CloseQuietly(string root, Game game, PortableSetup setup, bool ask)
         {
             Func<int, bool> closed = seconds =>
             {
@@ -879,7 +889,7 @@ namespace PlayniteToolkit
 
             if (!setup.ForceClose)
             {
-                if (FromUi(() => Dlg.Ask(api, game.Name + " Didn't Close", "It is still running and may be asking you something.\n" +
+                if (!ask || FromUi(() => Dlg.Ask(api, game.Name + " Didn't Close", "It is still running and may be asking you something.\n" +
                         "Force Close loses unsaved work. The Toolkit remembers your choice for this app.",
                         "Skip It", "Force Close")) != 1)
                 {

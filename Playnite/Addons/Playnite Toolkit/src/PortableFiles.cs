@@ -25,6 +25,7 @@ namespace PlayniteToolkit
         public Dictionary<string, string> Files = NewMap();   // the app's own files as last installed
         public Dictionary<string, string> Shipped = NewMap(); // what the last download held
         public string Version;
+        public bool CloseIdle;       // may be closed for an automatic update when it has nothing to do
         public DateTime? Built;      // the project numbers nothing: when the build in the folder was put on GitHub
         public bool Reviewed;        // one update was looked at, so automatic ones are allowed
         public bool Auto;
@@ -100,6 +101,8 @@ namespace PlayniteToolkit
 
         public class UndoInfo
         {
+            [JsonIgnore]
+            public DateTime NewDate; // only while undoing: the date of the version that is taken back
             public Guid Id;
             public string Name;
             public string OldVersion;

@@ -393,6 +393,33 @@ def no_action_play(t):
     return t[:j] + trig + t[j:]
 
 
+def run_for_apps(t):
+    """Play says "Run" for apps (Playnite Toolkit 7.8 or newer). Only the word Play is replaced, so Install, Running and
+    the like stay, and it has to come before the No Action trigger, which must still win (call this after no_action_play)."""
+    i = t.index('x:Key="PlayButton"')
+    j = t.index('<Style.Triggers>', i) + len('<Style.Triggers>')
+    trig = ('\r\n            <!-- Custom: Run instead of Play for apps -->'
+            '\r\n            <MultiDataTrigger>'
+            '\r\n                <MultiDataTrigger.Conditions>'
+            '\r\n                    <Condition Binding="{Binding Game, Converter={PluginConverter Plugin=PlayniteToolkit, Converter=IsAppConverter}, FallbackValue=False}" Value="True" />'
+            '\r\n                    <Condition Binding="{Binding Content, RelativeSource={RelativeSource Self}}" Value="Play" />'
+            '\r\n                </MultiDataTrigger.Conditions>'
+            '\r\n                <Setter Property="ContentTemplate">'
+            '\r\n                    <Setter.Value>'
+            '\r\n                        <DataTemplate><TextBlock Text="Run" /></DataTemplate>'
+            '\r\n                    </Setter.Value>'
+            '\r\n                </Setter>'
+            '\r\n            </MultiDataTrigger>')
+    return t[:j] + trig + t[j:]
+
+
+def no_dual_language(t):
+    """The Toolkit renames old "Steam Guides (Dual Language)" links, so nothing needs that name any more."""
+    t, n = re.subn(r'[ \t]*<DataTrigger Binding="\{Binding Name\}" Value="Steam Guides \(Dual Language\)">.*?</DataTrigger>\r?\n', '', t)
+    assert n == 1, 'Dual Language line not found in Constants.xaml'
+    return t
+
+
 def toolkit_buttons(t):
     """Details page: Search and Set Image buttons from the Playnite Toolkit add-on, left of the pencil (Edit) button.
     The Toolkit supplies the buttons as custom elements (PlayniteToolkit_SearchButton, PlayniteToolkit_SetImageButton);
@@ -461,7 +488,7 @@ def build(out, version, border, band=False):
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'Constants.xaml':
-                t = files_by_address(data.decode('utf-8-sig'))
+                t = no_dual_language(files_by_address(data.decode('utf-8-sig')))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DerivedStyles/DetailsViewItemTemplate.xaml':
@@ -469,7 +496,7 @@ def build(out, version, border, band=False):
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DerivedStyles/PlayButton.xaml':
-                t = no_action_play(data.decode('utf-8-sig'))
+                t = run_for_apps(no_action_play(data.decode('utf-8-sig')))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DerivedStyles/PropertyItemButton.xaml':
@@ -493,7 +520,7 @@ def build(out, version, border, band=False):
 MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
 MY_NAME = 'Helium Tweaked'
 
-variants = [('title in play bar', '1.71.5.44', True, True)]
+variants = [('title in play bar', '1.71.5.45', True, True)]
 for label, ver, border, band in variants:
     mine = OUTDIR + f'{MY_NAME}.pthm'
     build(mine, ver, border, band)
