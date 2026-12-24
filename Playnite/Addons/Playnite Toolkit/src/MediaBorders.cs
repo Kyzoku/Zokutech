@@ -80,35 +80,6 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ what games already have
 
-        private const string BatchXaml = @"
-<DockPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-           xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""16"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" DockPanel.Dock=""Top"" Text=""Pick a game to see its picture. Untick anything you don't want changed."" Margin=""0,0,0,10""/>
-    <StackPanel DockPanel.Dock=""Bottom"" Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,12,0,0"">
-        <Button x:Name=""btnOk"" Content=""Apply"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-    </StackPanel>
-    <DockPanel DockPanel.Dock=""Left"" Width=""280"" Margin=""0,0,14,0"">
-        <TextBlock x:Name=""txtCount"" DockPanel.Dock=""Top"" Foreground=""{DynamicResource TextBrush}"" Opacity=""0.8"" Margin=""0,0,0,6""/>
-        <StackPanel DockPanel.Dock=""Top"" Orientation=""Horizontal"" Margin=""0,0,0,8"">
-            <Button x:Name=""btnAll"" Content=""Select All"" Padding=""8,2""/>
-            <Button x:Name=""btnNone"" Content=""Deselect All"" Padding=""8,2"" Margin=""6,0,0,0""/>
-        </StackPanel>
-        <ListBox x:Name=""lstRows"" Background=""#40000000"" BorderThickness=""0"" HorizontalContentAlignment=""Stretch""
-                 ScrollViewer.HorizontalScrollBarVisibility=""Disabled""/>
-    </DockPanel>
-    <DockPanel>
-        <DockPanel DockPanel.Dock=""Top"" Margin=""0,0,0,8"">
-            <ContentControl x:Name=""hostView"" DockPanel.Dock=""Right"" Margin=""12,0,0,0""/>
-            <TextBlock x:Name=""txtTitle"" Foreground=""{DynamicResource TextBrush}"" FontSize=""16"" FontWeight=""Bold""
-                       VerticalAlignment=""Center"" TextTrimming=""CharacterEllipsis""/>
-        </DockPanel>
-        <Border Background=""#40000000"" CornerRadius=""6"" Padding=""8"">
-            <UniformGrid x:Name=""pnlView"" Rows=""1""/>
-        </Border>
-    </DockPanel>
-</DockPanel>";
-
         /// <summary>Gives the other copies of a game (same name, e.g. from another store) its images.</summary>
         // the "Apply to Copies" switch in Set Image stays as you left it until Playnite closes
         private static bool applyToCopies = true;
@@ -358,7 +329,7 @@ namespace PlayniteToolkit
             return small;
         }
 
-        // 0 = Current, 1 = New, 2 = Compare; stays as you left it until Playnite closes
+        // 0 = Before, 1 = After, 2 = Side by Side; stays as you left it until Playnite closes
         private static int borderView = 1;
 
         private static string KindWord(ImageKind kind)
@@ -368,104 +339,65 @@ namespace PlayniteToolkit
 
         private bool ShowBatch(List<Change> changes)
         {
-            var content = (FrameworkElement)XamlReader.Parse(BatchXaml);
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            Look.Apply(window);
-            window.Title = Title;
-            window.Content = content;
-            window.Width = 1100;
-            window.Height = 720;
-            window.ResizeMode = ResizeMode.CanResize;
-            WindowSize.Keep(window, "border-review-2");
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            // one entry per game, with a line for each of its pictures: the box ticks it, the word shows it
+            var list = Dlg.Rows(new ListBox());
+            list.ItemContainerStyle = EditorParts.GameRowStyle();
+            list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+            var words = new Dictionary<Change, TextBlock>();
+            var title = Ui.Bold(string.Empty);
+            title.VerticalAlignment = VerticalAlignment.Center;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            title.TextWrapping = TextWrapping.NoWrap;
+            var view = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(0, 12, 0, 0) };
 
-            var list = (ListBox)content.FindName("lstRows");
-            var title = (TextBlock)content.FindName("txtTitle");
-            var view = (System.Windows.Controls.Primitives.UniformGrid)content.FindName("pnlView");
-            var host = (ContentControl)content.FindName("hostView");
-
-            // one heading per game, then a clickable row for each of its pictures
-            var map = new List<Change>(); // same order as the list; null for a heading
-            Guid lastGame = Guid.Empty;
-            foreach (var change in changes)
-            {
-                if (map.Count == 0 || lastGame != change.Game.Id)
-                {
-                    lastGame = change.Game.Id;
-                    var heading = new TextBlock { Text = change.Game.Name, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 8, 2, 2) };
-                    heading.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-                    list.Items.Add(new ListBoxItem { Content = heading, IsHitTestVisible = false, Focusable = false });
-                    map.Add(null);
-                }
-
-                change.Box = new CheckBox { IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 8, 0) };
-                var word = new TextBlock { Text = KindWord(change.Kind), VerticalAlignment = VerticalAlignment.Center };
-                word.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2), Background = Brushes.Transparent };
-                row.Children.Add(change.Box);
-                row.Children.Add(word);
-                list.Items.Add(row);
-                map.Add(change);
-            }
-
-            Func<string, Image, UIElement> pane = (text, image) =>
+            Func<string, BitmapSource, UIElement> pane = (text, source) =>
             {
                 var box = new DockPanel { Margin = new Thickness(4) };
-                var caption = new TextBlock { Text = text, Opacity = 0.7, Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Center };
-                caption.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+                var caption = Ui.Muted(text);
+                caption.Margin = new Thickness(0, 0, 0, 6);
+                caption.HorizontalAlignment = HorizontalAlignment.Center;
                 DockPanel.SetDock(caption, Dock.Top);
                 box.Children.Add(caption);
+                var image = new Image { Source = source, Stretch = Stretch.Uniform };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
                 box.Children.Add(image);
                 return box;
             };
 
+            Change shown = null;
             BitmapSource before = null;
             BitmapSource after = null;
-            var wide = true; // headers and backgrounds are wide, so side by side stacks them
             Action draw = () =>
             {
                 view.Children.Clear();
-                Func<BitmapSource, Image> picture = source =>
+                if (before == null)
                 {
-                    var image = new Image { Source = source, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both };
-                    RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-                    return image;
-                };
-                if (borderView == 2)
-                {
-                    view.Rows = wide ? 2 : 1;
-                    view.Columns = wide ? 1 : 2;
-                    view.Children.Add(pane("Current", picture(before)));
-                    view.Children.Add(pane("New", picture(after)));
+                    return;
                 }
-                else
+
+                var both = borderView == 2;
+                var wide = shown.Kind != ImageKind.Cover; // headers and backgrounds are wide, so side by side stacks them
+                view.Rows = both && wide ? 2 : 1;
+                view.Columns = both && !wide ? 2 : 1;
+                if (borderView != 1)
                 {
-                    view.Rows = 1;
-                    view.Columns = 1;
-                    view.Children.Add(picture(borderView == 0 ? before : after));
+                    view.Children.Add(pane("Before", before));
+                }
+
+                if (borderView != 0)
+                {
+                    view.Children.Add(pane("After", after));
                 }
             };
-
-            var lastIndex = -1;
-            list.SelectionChanged += delegate
+            Action<Change> show = change =>
             {
-                var index = list.SelectedIndex;
-                if (index < 0)
+                shown = change;
+                foreach (var pair in words)
                 {
-                    return;
+                    pair.Value.FontWeight = pair.Key == change ? FontWeights.Bold : FontWeights.Normal;
                 }
 
-                if (map[index] == null)
-                {
-                    list.SelectedIndex = lastIndex >= 0 ? lastIndex : index + 1;
-                    return;
-                }
-
-                lastIndex = index;
-                var change = map[index];
-                title.Text = change.Game.Name + " - " + KindWord(change.Kind);
-                wide = change.Kind != ImageKind.Cover;
+                title.Text = change.Game.Name + " \u00B7 " + KindWord(change.Kind);
                 before = null;
                 after = null;
                 try
@@ -479,35 +411,106 @@ namespace PlayniteToolkit
                         after = result == null ? before : ToBitmap(result);
                     }
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    // leave the preview empty; the tick still works
+                    Util.Log("Border review: couldn't show a picture of " + change.Game.Name + ": " + ex.Message); // the tick still works
                 }
 
                 draw();
             };
 
-            host.Content = Ui.Segmented(new[] { "Current", "New", "Compare" }, borderView, i =>
+            Change wanted = null; // the picture whose line was clicked, shown together with its game
+            foreach (var one in changes.GroupBy(c => c.Game.Id))
+            {
+                var group = one.ToList();
+                var entry = new StackPanel();
+                var name = Ui.Text(group[0].Game.Name);
+                name.FontWeight = FontWeights.SemiBold;
+                entry.Children.Add(name);
+                var row = new ListBoxItem { Content = entry, Tag = group };
+                foreach (var each in group)
+                {
+                    var change = each;
+                    Action open = () =>
+                    {
+                        if (row.IsSelected)
+                        {
+                            show(change);
+                            return;
+                        }
+
+                        wanted = change;
+                        row.IsSelected = true;
+                        wanted = null;
+                    };
+                    change.Box = new CheckBox { IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
+                    change.Box.Click += delegate { open(); };
+                    var word = Ui.Text(KindWord(change.Kind));
+                    word.VerticalAlignment = VerticalAlignment.Center;
+                    words[change] = word;
+                    var line = new DockPanel { Margin = new Thickness(0, 6, 0, 0), Background = Brushes.Transparent, Cursor = System.Windows.Input.Cursors.Hand };
+                    line.Children.Add(change.Box);
+                    line.Children.Add(word);
+                    line.MouseLeftButtonUp += delegate { open(); };
+                    entry.Children.Add(line);
+                }
+
+                list.Items.Add(row);
+            }
+
+            list.SelectionChanged += delegate
+            {
+                var picked = list.SelectedItem as ListBoxItem;
+                if (picked != null)
+                {
+                    show(wanted ?? ((List<Change>)picked.Tag)[0]);
+                }
+            };
+
+            var ok = new Button { Tag = Look.Primary };
+            var all = changes.Select(c => c.Box).ToList();
+            var tally = Ui.Muted(string.Empty);
+            tally.VerticalAlignment = VerticalAlignment.Center;
+            ListTools.Track(all, tally, ok, "Apply");
+            var left = new DockPanel();
+            var bar = EditorParts.TickBar(tally, all);
+            DockPanel.SetDock(bar, Dock.Top);
+            left.Children.Add(bar);
+            left.Children.Add(list);
+
+            var choice = Ui.Segmented(new[] { "Before", "After", "Side by Side" }, borderView, i =>
             {
                 borderView = i;
-                if (before != null)
-                {
-                    draw();
-                }
+                draw();
             });
+            DockPanel.SetDock(choice, Dock.Right);
+            var head = new DockPanel();
+            head.Children.Add(choice);
+            head.Children.Add(title);
+            DockPanel.SetDock(head, Dock.Top);
+            var right = new DockPanel();
+            right.Children.Add(head);
+            right.Children.Add(view);
 
-            var all = changes.Select(c => c.Box).ToList();
-            ListTools.Track(all, (TextBlock)content.FindName("txtCount"), (Button)content.FindName("btnOk"), "Apply");
-            ((Button)content.FindName("btnAll")).Click += delegate { all.ForEach(b => b.IsChecked = true); };
-            ((Button)content.FindName("btnNone")).Click += delegate { all.ForEach(b => b.IsChecked = false); };
-            ((Button)content.FindName("btnOk")).Click += delegate { window.DialogResult = true; };
-            list.SelectedIndex = 1;
+            var body = new Grid();
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(282) });
+            body.ColumnDefinitions.Add(new ColumnDefinition());
+            var listTile = Dlg.Tile(left, new Thickness(8, 10, 8, 8));
+            listTile.Margin = new Thickness(0, 0, 14, 0);
+            var viewTile = Dlg.Tile(right, new Thickness(14, 12, 14, 12));
+            Grid.SetColumn(viewTile, 1);
+            body.Children.Add(listTile);
+            body.Children.Add(viewTile);
+
+            var window = Dlg.Shell(api, "Add or Fix Image Borders", "Click a picture's name to see it. Untick anything you don't want changed.", body, null,
+                ok, new Button { Content = "Cancel", IsCancel = true });
+            ok.Click += delegate { window.DialogResult = true; };
+            window.Width = 1100;
+            window.Height = 720;
+            window.ResizeMode = ResizeMode.CanResize;
+            WindowSize.Keep(window, "border-review-2");
+            list.SelectedIndex = 0;
             return window.ShowDialog() == true;
-        }
-
-        private static Image Thumb(BitmapSource source)
-        {
-            return new Image { Source = source, Width = 320, Height = 160, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 16, 0) };
         }
 
         // ------------------------------------------------------------ helpers

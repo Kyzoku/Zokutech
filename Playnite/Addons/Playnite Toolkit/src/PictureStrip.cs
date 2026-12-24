@@ -15,6 +15,17 @@ using Playnite.SDK.Models;
 
 namespace PlayniteToolkit
 {
+    internal enum PartState
+    {
+        Searching,
+        Shown,
+        Nothing, // no game or no pictures
+        OtherGames, // only games with another name
+        Hidden, // by the user
+        NeedsKey,
+        Failed
+    }
+
     /// <summary>One search in the strip: a site, the kind of picture, and what it found.</summary>
     internal class StripPart
     {
@@ -31,6 +42,8 @@ namespace PlayniteToolkit
         public int Version;
         public int Page;
         public bool Started;
+        public PartState State;
+        public string Problem;
     }
 
     /// <summary>What the strip shows on one tab (Backgrounds, Logos), and what happens with a chosen picture.</summary>
@@ -59,7 +72,8 @@ namespace PlayniteToolkit
         private readonly ImageSources sources;
         private readonly Game game;
         private readonly string folder;
-        private readonly bool tall;
+        private readonly bool tall; // the narrow one beside a cover
+        private readonly bool wrap; // pictures in rows below each other instead of one long row
         private readonly List<StripTab> tabs;
         private readonly StackPanel host;
         private readonly ScrollViewer scroll;
@@ -69,7 +83,19 @@ namespace PlayniteToolkit
         private readonly SemaphoreSlim gate = new SemaphoreSlim(6);
         private readonly SemaphoreSlim probeGate = new SemaphoreSlim(4);
         private readonly Dictionary<string, byte[]> full = new Dictionary<string, byte[]>(); // full pictures already downloaded for a thumbnail
-        private readonly Dictionary<ImageSite, string> matches = new Dictionary<ImageSite, string>(); // another match chosen for a site
+        private readonly WrapPanel notes = new WrapPanel(); // behind the pictures: the sources that have none
+        private List<StripPart> open = new List<StripPart>(); // the searches of the group that is shown
+
+        /// <summary>What the user said about a source's match: another game, or none of them.</summary>
+        private class Choices
+        {
+            public readonly Dictionary<ImageSite, string> Matches = new Dictionary<ImageSite, string>();
+            public readonly HashSet<ImageSite> Hidden = new HashSet<ImageSite>();
+        }
+
+        // kept until Playnite closes, so the header, cover and background of a game share them
+        private static readonly Dictionary<Guid, Choices> remembered = new Dictionary<Guid, Choices>();
+        private Choices choices;
         private readonly Style thumbStyle = EditorParts.ThumbStyle();
         private readonly Popup search;
         private readonly StackPanel searchBody = new StackPanel { Width = 330 };
@@ -84,26 +110,28 @@ namespace PlayniteToolkit
 
         public readonly Border Root;
 
-        public PictureStrip(IPlayniteAPI api, ImageSources sources, Game game, string folder, bool tall, List<StripTab> tabs)
+        public PictureStrip(IPlayniteAPI api, ImageSources sources, Game game, string folder, bool tall, List<StripTab> tabs, bool rows = false)
         {
             this.api = api;
             this.sources = sources;
             this.game = game;
             this.folder = folder;
             this.tall = tall;
+            wrap = tall || rows;
             this.tabs = tabs;
             name = game.Name;
+            choices = Remembered();
 
-            host = new StackPanel { Orientation = tall ? Orientation.Vertical : Orientation.Horizontal };
+            host = new StackPanel { Orientation = wrap ? Orientation.Vertical : Orientation.Horizontal, Background = Brushes.Transparent };
             scroll = new ScrollViewer
             {
                 Content = host,
                 Focusable = false,
-                HorizontalScrollBarVisibility = tall ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = tall ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled,
+                HorizontalScrollBarVisibility = wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = wrap ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled,
                 Margin = new Thickness(0, 8, 0, 0)
             };
-            if (!tall)
+            if (!wrap)
             {
                 scroll.Height = 126; // one row, so the big picture doesn't jump while pictures load
                 scroll.PreviewMouseWheel += (s, e) =>
@@ -112,6 +140,8 @@ namespace PlayniteToolkit
                     e.Handled = true;
                 };
             }
+
+            EditorParts.DragScroll(scroll, !wrap);
 
             styles.ToolTip = "Only SteamGridDB pictures in this style.";
             styles.SelectionChanged += async delegate
@@ -193,6 +223,18 @@ namespace PlayniteToolkit
             Root = Dlg.Tile(all, new Thickness(12, 10, 12, 8));
         }
 
+        private Choices Remembered()
+        {
+            Choices got;
+            if (!remembered.TryGetValue(game.Id, out got))
+            {
+                got = new Choices();
+                remembered[game.Id] = got;
+            }
+
+            return got;
+        }
+
         /// <summary>Stops everything that is still loading. Call when the window closes.</summary>
         public void Close()
         {
@@ -236,9 +278,9 @@ namespace PlayniteToolkit
             file.Click += delegate { FromFile(); };
             if (tall)
             {
-                tail.Children.Add(file);
                 Button more = null;
                 var entries = new List<Tuple<string, Action>> { Tuple.Create("Search...", (Action)(() => OpenSearch(more))) };
+                tail.Children.Add(file);
                 entries.AddRange(now.Extras);
                 more = EditorParts.MenuButton("More", entries);
                 more.Margin = new Thickness(6, 0, 0, 0);
@@ -312,23 +354,15 @@ namespace PlayniteToolkit
                 parts.AddRange(now.Others);
             }
 
-            foreach (var old in host.Children.OfType<Panel>().ToList())
-            {
-                host.Children.Remove(old);
-            }
-
+            open = parts;
             host.Children.Clear();
             foreach (var part in parts)
             {
                 host.Children.Add(part.Panel);
             }
 
-            if (which == 3 && now.Skipped.Count > 0)
-            {
-                host.Children.Add(Note("Not searched (no key or database): " +
-                    string.Join(", ", now.Skipped.Select(s => ImageSources.SiteName(s)).ToArray()) + ". Keys are in the Toolkit's Settings."));
-            }
-
+            host.Children.Add(notes);
+            ShowNotes();
             scroll.ScrollToHome();
             scroll.ScrollToLeftEnd();
             foreach (var part in parts.Where(p => !p.Started).ToList())
@@ -352,10 +386,152 @@ namespace PlayniteToolkit
             return note;
         }
 
-        private static void Say(StripPart part, string text)
+        /// <summary>A search changed: anything but pictures is told behind the pictures, so it takes no room in front of them.</summary>
+        private void Set(StripPart part, PartState state, string problem = null)
         {
-            part.Panel.Children.Clear();
-            part.Panel.Children.Add(Note(part.Title + ": " + text));
+            part.State = state;
+            part.Problem = problem;
+            if (state != PartState.Shown)
+            {
+                part.Panel.Children.Clear();
+            }
+
+            ShowNotes();
+        }
+
+        private void AddNote(string text, string button, Action<Button> click)
+        {
+            var box = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+            var note = Note(text);
+            box.Children.Add(note);
+            if (button != null)
+            {
+                note.Margin = new Thickness(6, 8, 12, 4);
+                var press = new Button { Content = button, Padding = new Thickness(10, 3, 10, 3), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(6, 0, 12, 8) };
+                press.Click += delegate { click(press); };
+                box.Children.Add(press);
+            }
+
+            notes.Children.Add(box);
+        }
+
+        private static string Titles(IEnumerable<StripPart> parts)
+        {
+            return string.Join(", ", parts.Select(p => p.Title).Distinct().ToArray());
+        }
+
+        private void ShowNotes()
+        {
+            notes.Children.Clear();
+            var now = tabs[tab];
+            var waiting = open.Where(p => p.State == PartState.Searching).ToList();
+            if (waiting.Count > 0)
+            {
+                AddNote("Searching " + Titles(waiting) + "...", null, null);
+            }
+
+            // one entry for a site, also when it has two searches (Steam and its screenshots)
+            foreach (var one in open.Where(p => p.State == PartState.OtherGames).GroupBy(p => p.Site))
+            {
+                var part = one.First();
+                AddNote(ImageSources.SiteName(part.Site) + " only has games with other names.", "Show Them...", at => MatchMenu(part, at));
+            }
+
+            foreach (var one in open.Where(p => p.State == PartState.Hidden).GroupBy(p => p.Site))
+            {
+                var site = one.Key;
+                AddNote(ImageSources.SiteName(site) + " is hidden for this game.", "Show", delegate { Show(site); });
+            }
+
+            foreach (var one in open.Where(p => p.State == PartState.NeedsKey).GroupBy(p => p.Site))
+            {
+                var site = one.Key;
+                AddNote(ImageSources.SiteName(site) + " needs a key first.", "Set Up...", delegate
+                {
+                    sources.Setup(site);
+                    if (sources.IsReady(site))
+                    {
+                        Again(p => p.Site == site, false);
+                    }
+                });
+            }
+
+            foreach (var one in open.Where(p => p.State == PartState.Failed))
+            {
+                var part = one;
+                AddNote(part.Title + ": " + part.Problem, "Try Again", delegate { Again(p => p == part, true); });
+            }
+
+            var empty = open.Where(p => p.State == PartState.Nothing).ToList();
+            if (empty.Count > 0)
+            {
+                var all = empty.Count == open.Count;
+                AddNote((all ? "Nothing found" : "Nothing from " + Titles(empty)) + (empty.All(p => p.Style != null && p.Style != "no_logo") ? " in this style." : ".") +
+                    (all ? " Search... tries another name." : string.Empty), null, null);
+            }
+
+            if (group == 3 && now.Skipped.Count > 0)
+            {
+                AddNote("Not searched (no key or database): " + string.Join(", ", now.Skipped.Select(p => ImageSources.SiteName(p)).ToArray()) +
+                    ". Keys are in the Toolkit's Settings.", null, null);
+            }
+        }
+
+        // ------------------------------------------------------------ the wrong game
+
+        private void Hide(ImageSite site)
+        {
+            choices.Hidden.Add(site);
+            Util.Log("Picture strip: " + ImageSources.SiteName(site) + " hidden for " + game.Name);
+            Again(p => p.Site == site, false);
+        }
+
+        private void Show(ImageSite site)
+        {
+            choices.Hidden.Remove(site);
+            Again(p => p.Site == site, false);
+        }
+
+        private void Use(ImageSite site, RemoteGame match)
+        {
+            choices.Hidden.Remove(site);
+            choices.Matches[site] = match.Id;
+            Util.Log("Picture strip: " + ImageSources.SiteName(site) + " match for " + game.Name + " set to " + match.Name);
+            Again(p => p.Site == site, false);
+        }
+
+        /// <summary>The games a source found, to choose the right one, and a way to hide the source.</summary>
+        private void MatchMenu(StripPart part, UIElement at)
+        {
+            var site = part.Site;
+            var menu = new ContextMenu();
+            Action<string, bool, Action> add = (text, ticked, run) =>
+            {
+                var line = new MenuItem { Header = new TextBlock { Text = (ticked ? "\u2713  " : string.Empty) + text } }; // a text block, so "_" stays as it is
+                line.Click += delegate { run(); };
+                menu.Items.Add(line);
+            };
+            if (part.State != PartState.Hidden)
+            {
+                add("Hide " + ImageSources.SiteName(site) + " for This Game", false, () => Hide(site));
+            }
+
+            var found = (part.Found ?? new List<RemoteGame>()).Take(15).ToList();
+            if (found.Count > 0)
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(new MenuItem { Header = "Show Pictures Of", IsEnabled = false });
+                foreach (var one in found)
+                {
+                    var match = one;
+                    add(match.Name, part.State == PartState.Shown && match == part.Match, () => Use(site, match));
+                }
+            }
+
+            Look.Dress(menu);
+            menu.PlacementTarget = at;
+            menu.Placement = PlacementMode.Bottom;
+            menu.IsOpen = true;
         }
 
         /// <summary>Searches a source and shows its pictures. Problems are shown in the strip.</summary>
@@ -366,23 +542,19 @@ namespace PlayniteToolkit
             Func<bool> current = () => !closed && part.Version == mine;
             try
             {
-                if (!sources.IsReady(part.Site))
+                if (choices.Hidden.Contains(part.Site))
                 {
-                    Say(part, "needs a key first.");
-                    var setup = new Button { Content = "Set Up...", Padding = new Thickness(10, 4, 10, 4), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 12, 0) };
-                    setup.Click += delegate
-                    {
-                        sources.Setup(part.Site);
-                        if (sources.IsReady(part.Site))
-                        {
-                            Begin(owner, part);
-                        }
-                    };
-                    part.Panel.Children.Add(setup);
+                    Set(part, PartState.Hidden);
                     return;
                 }
 
-                Say(part, "searching...");
+                if (!sources.IsReady(part.Site))
+                {
+                    Set(part, PartState.NeedsKey);
+                    return;
+                }
+
+                Set(part, PartState.Searching);
                 if (part.Found == null)
                 {
                     var found = await sources.Search(part.Site, game, name, part.Kind);
@@ -396,13 +568,19 @@ namespace PlayniteToolkit
 
                 if (part.Found.Count == 0)
                 {
-                    Say(part, "nothing found. Search... tries another name.");
+                    Set(part, PartState.Nothing);
                     return;
                 }
 
                 string wanted;
-                matches.TryGetValue(part.Site, out wanted);
-                part.Match = part.Found.FirstOrDefault(g => g.Id == wanted) ?? part.Found[0];
+                choices.Matches.TryGetValue(part.Site, out wanted);
+                part.Match = part.Found.FirstOrDefault(g => g.Id == wanted) ?? ImageParsing.Matching(part.Found, name);
+                if (part.Match == null)
+                {
+                    Set(part, PartState.OtherGames);
+                    return;
+                }
+
                 part.Page = 0;
                 var images = part.Site == ImageSite.SteamGridDb
                     ? await sources.SgdbPage(part.Match, part.Kind, part.Style, 0)
@@ -414,22 +592,24 @@ namespace PlayniteToolkit
 
                 if (images == null || images.Count == 0)
                 {
-                    Say(part, "no pictures for " + part.Match.Name + (part.Style == null ? "." : " in this style."));
+                    Set(part, PartState.Nothing);
                     return;
                 }
 
                 part.Panel.Children.Clear();
+                Set(part, PartState.Shown);
                 var any = await Add(owner, part, images, current);
                 if (current() && !any)
                 {
-                    Say(part, "no pictures could be loaded.");
+                    Set(part, PartState.Nothing);
                 }
             }
             catch (Exception ex)
             {
                 if (current())
                 {
-                    Say(part, ex.Message);
+                    Util.Log("Picture strip: " + part.Title + " failed for " + game.Name + ": " + ex.Message);
+                    Set(part, PartState.Failed, ex.Message);
                 }
             }
         }
@@ -472,8 +652,9 @@ namespace PlayniteToolkit
         /// <summary>One small picture: an empty frame at first, filled when its thumbnail arrives, removed if it has none.</summary>
         private async Task<bool> AddOne(StripTab owner, StripPart part, RemoteImage image, Func<bool> current)
         {
-            var tallest = tall ? 129.0 : 68.0;
-            var widest = tall ? 168.0 : 225.0;
+            var big = tall || (wrap && part.Kind == ImageKind.Cover);
+            var tallest = big ? 129.0 : 68.0;
+            var widest = big ? 168.0 : 225.0;
             var picture = new Image { Stretch = Stretch.Fill };
             RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
             var button = new Button { Style = thumbStyle, Content = picture, Width = part.Kind == ImageKind.Cover ? tallest * 2 / 3 : 142, Height = tallest };
@@ -491,6 +672,13 @@ namespace PlayniteToolkit
             item.Children.Add(button);
             item.Children.Add(caption);
             part.Panel.Children.Add(item);
+            var about = "\nGame: " + part.Match.Name + "\nRight-click if it's the wrong game.";
+            item.ToolTip = part.Title + about;
+            item.MouseRightButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                MatchMenu(part, item);
+            };
 
             Action<int, int> showSize = (w, h) =>
             {
@@ -506,7 +694,7 @@ namespace PlayniteToolkit
                 item.ToolTip = part.Title + ", " + ImageSize.Text(w, h) +
                     (string.IsNullOrEmpty(image.Label) ? string.Empty : "\n" + image.Label) +
                     (small ? "\nSmaller than where it's used, so it would look blurry." : string.Empty) +
-                    (part.Site == ImageSite.Rawg ? "\nPictures from RAWG (rawg.io)." : string.Empty);
+                    (part.Site == ImageSite.Rawg ? "\nPictures from RAWG (rawg.io)." : string.Empty) + about;
             };
 
             button.Click += async delegate { await Choose(owner, part, image, button, caption); };
@@ -557,7 +745,7 @@ namespace PlayniteToolkit
             var fit = Math.Min(widest / thumb.PixelWidth, tallest / thumb.PixelHeight);
             button.Width = Math.Max(40, Math.Round(thumb.PixelWidth * fit) + 4);
             button.Height = Math.Max(24, Math.Round(thumb.PixelHeight * fit) + 4);
-            item.Width = Math.Max(button.Width, tall ? 86 : 110);
+            item.Width = Math.Max(button.Width, big ? 86 : 110);
             button.HorizontalAlignment = HorizontalAlignment.Left;
             picture.Stretch = Stretch.Uniform;
             picture.Source = thumb;
@@ -700,12 +888,12 @@ namespace PlayniteToolkit
                 }
             };
 
-            // sources that found more than one game
+            // the games each source found: another one can be chosen, or none
             var seen = new HashSet<ImageSite>();
             var now = tabs[tab];
-            foreach (var part in now.Steam.Concat(now.Sgdb).Concat(now.Others ?? new List<StripPart>()))
+            foreach (var part in open)
             {
-                if (part.Found == null || part.Found.Count < 2 || !seen.Add(part.Site))
+                if (part.Found == null || part.Found.Count == 0 || !seen.Add(part.Site))
                 {
                     continue;
                 }
@@ -718,19 +906,25 @@ namespace PlayniteToolkit
                 }
 
                 var site = part.Site;
+                var found = part.Found;
                 var line = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
                 var label = Ui.Muted(ImageSources.SiteName(site));
                 label.Width = 96;
                 label.VerticalAlignment = VerticalAlignment.Center;
                 line.Children.Add(label);
-                var list = new ComboBox { ItemsSource = part.Found, SelectedItem = part.Match };
+                var rows = new List<string> { "None (Hidden)" };
+                rows.AddRange(found.Select(g => g.Name));
+                var shown = part.State == PartState.Hidden || part.State == PartState.OtherGames ? 0 : found.IndexOf(part.Match) + 1;
+                var list = new ComboBox { ItemsSource = rows, SelectedIndex = shown };
                 list.SelectionChanged += delegate
                 {
-                    var match = list.SelectedItem as RemoteGame;
-                    if (match != null)
+                    if (list.SelectedIndex == 0)
                     {
-                        matches[site] = match.Id;
-                        Again(p => p.Site == site, false);
+                        Hide(site);
+                    }
+                    else if (list.SelectedIndex > 0)
+                    {
+                        Use(site, found[list.SelectedIndex - 1]);
                     }
                 };
                 line.Children.Add(list);
@@ -755,7 +949,7 @@ namespace PlayniteToolkit
         private void NewName(string text)
         {
             name = text.Length == 0 ? game.Name : text;
-            matches.Clear();
+            choices = name == game.Name ? Remembered() : new Choices(); // a game's own choices don't fit another name
             Again(p => true, true);
         }
 
@@ -768,6 +962,7 @@ namespace PlayniteToolkit
                 {
                     part.Version++;
                     part.Started = false;
+                    part.State = PartState.Searching;
                     if (newSearch)
                     {
                         part.Found = null;

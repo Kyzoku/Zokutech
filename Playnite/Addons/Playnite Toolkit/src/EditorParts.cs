@@ -61,6 +61,208 @@ namespace PlayniteToolkit
     </Style.Triggers>
 </Style>";
 
+        private const string TileXaml = @"
+<Style xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+       xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" TargetType=""RadioButton"">
+    <Setter Property=""Margin"" Value=""0,0,14,0""/>
+    <Setter Property=""Cursor"" Value=""Hand""/>
+    <Setter Property=""Template"">
+        <Setter.Value>
+            <ControlTemplate TargetType=""RadioButton"">
+                <Border x:Name=""frame"" BorderThickness=""2"" CornerRadius=""10"" Padding=""8,6"" BorderBrush=""@TILEBORDER@"" Background=""@TILE@"">
+                    <ContentPresenter/>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property=""IsChecked"" Value=""True"">
+                        <Setter TargetName=""frame"" Property=""BorderBrush"" Value=""@ACCENT@""/>
+                        <Setter TargetName=""frame"" Property=""Background"" Value=""@TINT@""/>
+                    </Trigger>
+                    <Trigger Property=""IsMouseOver"" Value=""True"">
+                        <Setter TargetName=""frame"" Property=""Background"" Value=""@TILEHOVER@""/>
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>";
+
+        private const string GameRowXaml = @"
+<Style xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
+       xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" TargetType=""ListBoxItem"">
+    <Setter Property=""Foreground"" Value=""{DynamicResource TextBrush}""/>
+    <Setter Property=""Margin"" Value=""0,0,4,4""/>
+    <Setter Property=""Template"">
+        <Setter.Value>
+            <ControlTemplate TargetType=""ListBoxItem"">
+                <Border x:Name=""bd"" CornerRadius=""8"" Background=""Transparent"" SnapsToDevicePixels=""True"">
+                    <DockPanel>
+                        <Border x:Name=""bar"" DockPanel.Dock=""Left"" Width=""3"" CornerRadius=""1.5"" Margin=""2,6,0,6"" Background=""Transparent""/>
+                        <ContentPresenter Margin=""8,8,8,9""/>
+                    </DockPanel>
+                </Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property=""IsMouseOver"" Value=""True"">
+                        <Setter TargetName=""bd"" Property=""Background"" Value=""@TILEHOVER@""/>
+                    </Trigger>
+                    <Trigger Property=""IsSelected"" Value=""True"">
+                        <Setter TargetName=""bd"" Property=""Background"" Value=""@TILEHOVER@""/>
+                        <Setter TargetName=""bar"" Property=""Background"" Value=""@ACCENT@""/>
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>";
+
+        /// <summary>
+        /// Lets a list be dragged with the left button, also when the drag starts on a picture. A press that hardly
+        /// moves is still a click; once the list moves, the picture under the pointer isn't clicked any more.
+        /// </summary>
+        public static void DragScroll(ScrollViewer scroll, bool sideways)
+        {
+            var pressed = false;
+            var dragging = false;
+            var from = new Point();
+            var start = 0.0;
+            Action end = () =>
+            {
+                pressed = false;
+                dragging = false;
+                scroll.ForceCursor = false;
+                scroll.Cursor = null;
+            };
+            scroll.PreviewMouseLeftButtonDown += (s, e) =>
+            {
+                end();
+                for (var at = e.OriginalSource as DependencyObject; at != null && at != scroll; at = at is Visual ? VisualTreeHelper.GetParent(at) : null)
+                {
+                    if (at is System.Windows.Controls.Primitives.ScrollBar)
+                    {
+                        return; // the scroll bar works as always
+                    }
+                }
+
+                pressed = (sideways ? scroll.ScrollableWidth : scroll.ScrollableHeight) > 0;
+                from = e.GetPosition(scroll);
+                start = sideways ? scroll.HorizontalOffset : scroll.VerticalOffset;
+            };
+            scroll.PreviewMouseMove += (s, e) =>
+            {
+                if (!pressed)
+                {
+                    return;
+                }
+
+                if (e.LeftButton != MouseButtonState.Pressed)
+                {
+                    end();
+                    return;
+                }
+
+                var moved = e.GetPosition(scroll) - from;
+                var way = sideways ? moved.X : moved.Y;
+                if (!dragging)
+                {
+                    if (Math.Abs(way) < 6)
+                    {
+                        return;
+                    }
+
+                    if (!scroll.CaptureMouse()) // takes the mouse from the picture, so letting go doesn't click it
+                    {
+                        pressed = false;
+                        return;
+                    }
+
+                    dragging = true;
+                    scroll.Cursor = sideways ? Cursors.SizeWE : Cursors.SizeNS;
+                    scroll.ForceCursor = true;
+                }
+
+                if (sideways)
+                {
+                    scroll.ScrollToHorizontalOffset(start - way);
+                }
+                else
+                {
+                    scroll.ScrollToVerticalOffset(start - way);
+                }
+
+                e.Handled = true;
+            };
+            scroll.PreviewMouseLeftButtonUp += (s, e) =>
+            {
+                if (dragging)
+                {
+                    e.Handled = true;
+                    scroll.ReleaseMouseCapture();
+                }
+
+                end();
+            };
+            scroll.LostMouseCapture += (s, e) =>
+            {
+                if (e.OriginalSource == scroll) // also raised when a picture gives the mouse up
+                {
+                    end();
+                }
+            };
+        }
+
+        /// <summary>A clickable tile for a header, cover or background, as in the Set Image window.</summary>
+        public static Style TileStyle()
+        {
+            return (Style)XamlReader.Parse(Tk.Fill(TileXaml));
+        }
+
+        /// <summary>A game with its tick boxes in a list; the open one gets an accent bar.</summary>
+        public static Style GameRowStyle()
+        {
+            return (Style)XamlReader.Parse(Tk.Fill(GameRowXaml));
+        }
+
+        /// <summary>A small rounded status word: 1 good, 2 needs a look, 0 neutral.</summary>
+        public static Border Pill(string text, int tone)
+        {
+            var color = tone == 1 ? Color.FromRgb(46, 125, 79) : tone == 2 ? Color.FromRgb(201, 106, 18) : Color.FromArgb(64, 255, 255, 255);
+            return new Border
+            {
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(8, 1, 8, 1),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Background = new SolidColorBrush(color),
+                Child = new TextBlock { Text = text, FontSize = 11, Foreground = Brushes.White }
+            };
+        }
+
+        /// <summary>The line above a ticked list: the count on the left, All and None on the right.</summary>
+        public static FrameworkElement TickBar(TextBlock count, IList<CheckBox> boxes)
+        {
+            var all = new Button { Content = "All", ToolTip = "Select All", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(6, 0, 0, 0) };
+            var none = new Button { Content = "None", ToolTip = "Deselect All", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(6, 0, 0, 0) };
+            all.Click += delegate
+            {
+                foreach (var box in boxes.Where(b => b.IsEnabled))
+                {
+                    box.IsChecked = true;
+                }
+            };
+            none.Click += delegate
+            {
+                foreach (var box in boxes)
+                {
+                    box.IsChecked = false;
+                }
+            };
+            var row = new DockPanel { Margin = new Thickness(6, 0, 6, 8) };
+            DockPanel.SetDock(none, Dock.Right);
+            DockPanel.SetDock(all, Dock.Right);
+            row.Children.Add(none);
+            row.Children.Add(all);
+            row.Children.Add(count);
+            return row;
+        }
+
         /// <summary>A square of the placement grid: filled and outlined like the Toolkit's check boxes.</summary>
         public static Style PlaceStyle()
         {

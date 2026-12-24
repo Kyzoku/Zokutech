@@ -31,6 +31,7 @@ namespace PlayniteToolkit
     {
         public string Id;
         public string Name;
+        public bool Sure; // found by its ID or another known name, so the name needn't match
         public List<RemoteImage> Images; // only filled by sites that answer with them
 
         public override string ToString()
@@ -378,6 +379,34 @@ namespace PlayniteToolkit
         {
             var wanted = Plain(name);
             return games.OrderBy(g => Plain(Regex.Replace(g.Name ?? string.Empty, @" \(\d{4}\)$", string.Empty)) == wanted ? 0 : 1).ToList();
+        }
+
+        /// <summary>
+        /// The game that has the searched name, give or take an edition or a small spelling difference; null if none does.
+        /// Some stores answer with unrelated games when they don't have the one searched for.
+        /// </summary>
+        public static RemoteGame Matching(IEnumerable<RemoteGame> games, string name)
+        {
+            var wanted = WithoutNote(CleanName(name));
+            RemoteGame best = null;
+            var top = 0.0;
+            foreach (var game in games)
+            {
+                var score = game.Sure ? 3 : TitleMatch.Score(wanted, WithoutNote(game.Name));
+                if (score > top)
+                {
+                    top = score;
+                    best = game;
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>A name without the year or platform behind it: "Portal (2007)" gives "Portal".</summary>
+        private static string WithoutNote(string name)
+        {
+            return Regex.Replace(name ?? string.Empty, @"\s*\([^)]*\)\s*$", string.Empty);
         }
 
         private static string Plain(string s)

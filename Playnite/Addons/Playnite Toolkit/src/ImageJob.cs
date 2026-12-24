@@ -317,15 +317,13 @@ namespace PlayniteToolkit
                     return;
                 }
 
-                var panel = new StackPanel { Margin = new Thickness(16), Width = 340 };
-                var head = Line("Batch " + status.Batch + " of " + status.Batches + " Done");
-                head.FontWeight = FontWeights.Bold;
-                head.FontSize = 15;
-                panel.Children.Add(head);
-                var rest = Line(after.Pending.Count.ToString("N0") + " Games Left \u00B7 " + after.Percent + "% Complete");
-                rest.Margin = new Thickness(0, 4, 0, 0);
-                panel.Children.Add(rest);
-                if (!Confirm("Get Images", "Start Next Batch", panel))
+                var rest = new StackPanel();
+                rest.Children.Add(Ui.Bold(after.Pending.Count.ToString("N0") + " Games Left"));
+                var bar = Ui.Bar(after.Percent / 100.0);
+                bar.Margin = new Thickness(0, 10, 0, 6);
+                rest.Children.Add(bar);
+                rest.Children.Add(Ui.Muted(after.Percent + "% Complete"));
+                if (!Confirm("Batch " + status.Batch + " of " + status.Batches + " Done", null, Dlg.Tile(rest, new Thickness(14, 12, 14, 12)), "Start Next Batch"))
                 {
                     return;
                 }

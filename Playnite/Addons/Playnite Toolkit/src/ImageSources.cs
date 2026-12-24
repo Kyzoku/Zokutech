@@ -408,7 +408,7 @@ namespace PlayniteToolkit
                 if (steamId != null)
                 {
                     found.RemoveAll(g => g.Id == steamId);
-                    found.Insert(0, new RemoteGame { Id = steamId, Name = clean });
+                    found.Insert(0, new RemoteGame { Id = steamId, Name = clean, Sure = true });
                 }
             }
             else if (site == ImageSite.SteamGridDb)
@@ -418,6 +418,7 @@ namespace PlayniteToolkit
                     ? new List<RemoteGame>()
                     : ImageParsing.SgdbGames(await Get("https://www.steamgriddb.com/api/v2/games/steam/" + steamId, key));
                 var others = ImageParsing.SgdbGames(await Get("https://www.steamgriddb.com/api/v2/search/autocomplete/" + term, key));
+                exact.ForEach(g => g.Sure = true);
                 found = exact.Concat(ImageParsing.BestFirst(others, clean).Where(o => exact.All(e => e.Id != o.Id))).ToList();
             }
             else if (site == ImageSite.Gog)
@@ -429,6 +430,7 @@ namespace PlayniteToolkit
                     var own = found.FirstOrDefault(g => g.Id == game.GameId); // the game's own GOG ID is the surest match
                     if (own != null)
                     {
+                        own.Sure = true;
                         found.Remove(own);
                         found.Insert(0, own);
                     }
@@ -472,6 +474,7 @@ namespace PlayniteToolkit
                     again.Headers.TryAddWithoutValidation("Client-ID", pair[0]);
                     again.Headers.TryAddWithoutValidation("Authorization", "Bearer " + igdbToken);
                     found = ImageParsing.IgdbGames(await Send(again), kind);
+                    found.ForEach(g => g.Sure = true);
                 }
             }
 

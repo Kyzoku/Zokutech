@@ -267,20 +267,6 @@ namespace PlayniteToolkit
             }
         }
 
-        private const string Xaml = @"
-<StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""480"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtInfo"" TextWrapping=""Wrap""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" TextWrapping=""Wrap"" Margin=""0,10,0,0""
-               Text=""LaunchBox's public games database (gamesdb.launchbox-app.com). The download is about 190 MB and the update takes a few minutes.""/>
-    <CheckBox x:Name=""chkAuto"" Margin=""0,12,0,0"" Content=""Update it by itself once a month""/>
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,14,0,0"">
-        <Button x:Name=""btnNow"" Content=""Update Now"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button x:Name=""btnOk"" Content=""Save"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-    </StackPanel>
-</StackPanel>";
-
         private string Describe(State state)
         {
             var mine = File.Exists(DbPath);
@@ -298,25 +284,42 @@ namespace PlayniteToolkit
 
         public void Setup()
         {
+            var state = Load();
+            var auto = state.Auto;
             var now = false;
-            var content = Util.ShowXamlDialog(api, Title, Xaml, root =>
+            var info = new StackPanel();
+            info.Children.Add(Ui.Bold("Database"));
+            var text = Ui.Muted(Describe(state));
+            text.Margin = new Thickness(0, 8, 0, 0);
+            info.Children.Add(text);
+            var row = Ui.SettingRow("Update Monthly", "The download is about 190 MB and takes a few minutes.",
+                new UIElement[] { Ui.Switch(auto, on => auto = on) });
+            var body = new StackPanel();
+            body.Children.Add(Dlg.Tile(info, new Thickness(14, 12, 14, 12)));
+            var second = Dlg.Tile(row, new Thickness(14, 12, 14, 12));
+            second.Margin = new Thickness(0, 14, 0, 0);
+            body.Children.Add(second);
+
+            var update = new Button { Content = "Update Now", Padding = new Thickness(16, 6, 16, 6) };
+            var ok = new Button { Content = "Save", IsDefault = true, Tag = Look.Primary };
+            var window = Dlg.Shell(api, Title, "Extra pictures from LaunchBox's public games database (gamesdb.launchbox-app.com).", body, update,
+                ok, new Button { Content = "Cancel", IsCancel = true });
+            window.Width = 480;
+            window.SizeToContent = SizeToContent.Height;
+            window.ResizeMode = ResizeMode.NoResize;
+            ok.Click += delegate { window.DialogResult = true; };
+            update.Click += delegate
             {
-                var state = Load();
-                ((TextBlock)root.FindName("txtInfo")).Text = Describe(state);
-                ((CheckBox)root.FindName("chkAuto")).IsChecked = state.Auto;
-                ((Button)root.FindName("btnNow")).Click += delegate
-                {
-                    now = true;
-                    Window.GetWindow(root).DialogResult = true;
-                };
-            });
-            if (content == null)
+                now = true;
+                window.DialogResult = true;
+            };
+            if (window.ShowDialog() != true)
             {
                 return;
             }
 
             var saved = Load();
-            saved.Auto = Util.IsChecked(content, "chkAuto");
+            saved.Auto = auto;
             Save(saved);
             if (now)
             {
