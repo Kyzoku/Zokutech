@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Playnite.SDK;
 using Playnite.SDK.Models;
 
@@ -97,14 +98,14 @@ namespace PlayniteToolkit
             var state = Load();
             var apps = Apps(state).ToDictionary(a => a.Id);
             var downloads = new List<Download>();
-            var skipped = new List<string>();
+            var skipped = new List<string[]>();
             foreach (var game in games.OrderBy(g => g.Name))
             {
                 App app;
                 if (!apps.TryGetValue(game.Id, out app) || app.Category != "Winget" || app.Source == null ||
                     !app.Source.StartsWith("winget:", StringComparison.OrdinalIgnoreCase))
                 {
-                    skipped.Add(game.Name + ": not a Winget app with a winget: source");
+                    skipped.Add(new[] { game.Name, "Not a Winget app with a winget: source" });
                     continue;
                 }
 
@@ -112,7 +113,7 @@ namespace PlayniteToolkit
                     : game.Links.FirstOrDefault(l => string.Equals(l.Name, "Directory", StringComparison.OrdinalIgnoreCase));
                 if (link == null || string.IsNullOrEmpty(link.Url) || !Directory.Exists(link.Url))
                 {
-                    skipped.Add(game.Name + ": " + (link == null ? "no Directory link" : "folder not found: " + link.Url));
+                    skipped.Add(new[] { game.Name, link == null ? "No Directory link" : "Folder not found: " + link.Url });
                     continue;
                 }
 
@@ -125,7 +126,7 @@ namespace PlayniteToolkit
 
                 if (download.Packages.Count > 1 && download.Packages.Any(p => p[1] == null))
                 {
-                    skipped.Add(game.Name + ": several packages, so each needs a file name in its source (winget:Id>File.exe; ...)");
+                    skipped.Add(new[] { game.Name, "Several packages, so each needs a file name in its source (winget:Id>File.exe; ...)" });
                     continue;
                 }
 
@@ -133,31 +134,44 @@ namespace PlayniteToolkit
             }
 
             var ticks = new List<CheckBox>();
-            var list = new StackPanel();
+            if (downloads.Count == 0)
+            {
+                Results("Nothing to Download", "These can't be downloaded.", panel => Dlg.AddGroup(panel, "Can't Download", null, skipped));
+                return;
+            }
+
+            var list = new Dlg.Table(new double[] { 34, 200, 0 }, string.Empty, "App", "Saved In");
             foreach (var download in downloads)
             {
-                var tick = new CheckBox { IsChecked = true, Content = download.Name + "  ->  " + download.Folder, Margin = new Thickness(0, 3, 0, 3) };
-                tick.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+                var tick = new CheckBox { IsChecked = true };
                 ticks.Add(tick);
-                list.Children.Add(tick);
+                list.Add(tick, Dlg.OneLine(download.Name), Dlg.OneLine(download.Folder, true));
             }
 
+            var body = new DockPanel();
             if (skipped.Count > 0)
             {
-                list.Children.Add(Note("\nCan't download:\n" + string.Join("\n", skipped.ToArray())));
+                var cant = new StackPanel();
+                Dlg.AddGroup(cant, "Can't Download", null, skipped);
+                var scroll = PageParts.Scroll(cant);
+                scroll.MaxHeight = 150;
+                var tile = Dlg.Tile(scroll, new Thickness(14, 12, 14, 12));
+                tile.Margin = new Thickness(0, 12, 0, 0);
+                DockPanel.SetDock(tile, Dock.Bottom);
+                body.Children.Add(tile);
             }
 
-            if (!Window("Download Installers - " + downloads.Count,
-                "The installer being replaced moves to Extras\\Old Version, over the previous old one. Files that haven't changed are left alone.",
-                list, "Download Ticked", null, null, false, ticks))
+            body.Children.Add(list.Element);
+            if (!Window("Download Installers", "The old installer moves to Extras\\Old Version. Files that haven't changed are left alone.",
+                body, 820, "Download Ticked", null, null, ticks))
             {
                 return;
             }
 
             var chosen = downloads.Where((d, i) => ticks[i].IsChecked == true).ToList();
-            var replaced = new List<string>();
-            var same = new List<string>();
-            var problems = new List<string>();
+            var replaced = new List<string[]>();
+            var same = new List<string[]>();
+            var problems = new List<string[]>();
             var done = new List<Guid>();
             api.Dialogs.ActivateGlobalProgress(progress =>
             {
@@ -178,11 +192,11 @@ namespace PlayniteToolkit
                             var file = Fetch(download.Folder, package[0], package[1], progress.CancelToken);
                             if (file == null)
                             {
-                                same.Add(download.Name + " (" + package[0] + ")");
+                                same.Add(new[] { download.Name, package[0] });
                             }
                             else
                             {
-                                replaced.Add(download.Name + ": " + file);
+                                replaced.Add(new[] { download.Name, file });
                             }
                         }
                         catch (OperationCanceledException)
@@ -193,7 +207,7 @@ namespace PlayniteToolkit
                         {
                             ok = false;
                             logger.Warn(ex, "Playnite Toolkit: couldn't download " + package[0]);
-                            problems.Add(download.Name + " (" + package[0] + "): " + ex.Message);
+                            problems.Add(new[] { download.Name, package[0] + ": " + ex.Message + " It stays waiting." });
                         }
 
                         progress.CurrentProgressValue++;
@@ -215,17 +229,31 @@ namespace PlayniteToolkit
 
             Save(state);
 
-            var report = new List<string>();
-            AddSection(report, "New installers", replaced);
-            AddSection(report, "Already the same file", same);
-            AddSection(report, "Problems (still waiting)", problems);
-            var text = new TextBox
+            Results("Installer Downloads", replaced.Count + problems.Count + same.Count == 0 ? "Nothing was downloaded."
+                : replaced.Count + " new, " + same.Count + " unchanged, " + problems.Count + (problems.Count == 1 ? " problem." : " problems."), panel =>
             {
-                Text = report.Count == 0 ? "Nothing was downloaded." : string.Join(Environment.NewLine, report.ToArray()),
-                IsReadOnly = true,
-                TextWrapping = TextWrapping.Wrap
-            };
-            Window("Installer downloads", string.Empty, text, "OK", null, null);
+                Dlg.AddGroup(panel, "New", new SolidColorBrush(Ui.Good), replaced);
+                Dlg.AddGroup(panel, "Already the Same", null, same);
+                Dlg.AddGroup(panel, "Problems", new SolidColorBrush(Ui.Warn), problems);
+            });
+        }
+
+        /// <summary>A window that only tells something, in groups.</summary>
+        private void Results(string heading, string subtitle, Action<Panel> fill)
+        {
+            var panel = new StackPanel();
+            fill(panel);
+            UIElement body = null;
+            if (panel.Children.Count > 0)
+            {
+                body = Dlg.Tile(PageParts.Scroll(panel), new Thickness(14, 12, 14, 12));
+            }
+
+            var window = Dlg.Shell(api, heading, subtitle, body ?? new StackPanel(), null, new Button { Content = "Close", IsCancel = true, IsDefault = true, Tag = Look.Primary });
+            window.Width = 620;
+            window.MaxHeight = SystemParameters.WorkArea.Height * 0.85;
+            window.SizeToContent = SizeToContent.Height;
+            window.ShowDialog();
         }
 
         private static void AddSection(List<string> report, string title, List<string> lines)

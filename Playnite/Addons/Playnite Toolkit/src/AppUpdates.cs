@@ -101,6 +101,27 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ sources
 
+        /// <summary>Apps with a box for each one's source, and the forms a source can have under them.</summary>
+        private static UIElement SourceTable(IEnumerable<App> apps, Dictionary<Guid, TextBox> boxes)
+        {
+            var table = new Dlg.Table(new double[] { 280, 130, 0 }, "App", "Type", "Source");
+            foreach (var app in apps)
+            {
+                var box = Dlg.Field(new TextBox { Text = app.Source ?? string.Empty });
+                boxes[app.Id] = box;
+                table.Add(Dlg.OneLine(app.Name), Dlg.OneLine(app.Category, true), Dlg.Hint(box, "No source yet"));
+            }
+
+            var forms = Ui.Muted("winget:id  \u00B7  github:owner/name  \u00B7  paf:category/name  \u00B7  page:address  \u00B7  file:address  \u00B7  choco:name  \u00B7  steam:number  \u00B7  self  \u00B7  manual");
+            forms.MaxWidth = double.PositiveInfinity;
+            forms.Margin = new Thickness(2, 10, 0, 0);
+            DockPanel.SetDock(forms, Dock.Bottom);
+            var body = new DockPanel();
+            body.Children.Add(forms);
+            body.Children.Add(table.Element);
+            return body;
+        }
+
         /// <summary>The list where each app is told where to look.</summary>
         public void EditSources()
         {
@@ -113,18 +134,11 @@ namespace PlayniteToolkit
             }
 
             var boxes = new Dictionary<Guid, TextBox>();
-            var list = new StackPanel();
-            foreach (var app in apps.OrderBy(a => a.Source == null ? 0 : 1).ThenBy(a => a.Name))
-            {
-                var box = new TextBox { Text = app.Source ?? string.Empty, Width = 360 };
-                boxes[app.Id] = box;
-                list.Children.Add(Row(app.Name + "  (" + app.Category + ")", box));
-            }
+            var list = SourceTable(apps.OrderBy(a => a.Source == null ? 0 : 1).ThenBy(a => a.Name), boxes);
 
             var suggest = false;
-            var save = Window("Sources - " + apps.Count + " apps",
-                "Each app's source as text, for changing many at once: winget:id, github:owner/name, paf:category/name (PortableApps.com), page:address, file:address, choco:name, steam:number, self or manual. For one app, click its name on the Apps page instead.",
-                list, "Save", "Find Missing Sources", () => suggest = true);
+            var save = Window("App Sources", "Where each app's new versions are looked up. To change just one, click its name on the Apps page.",
+                list, 1180, "Save", "Find Missing Sources", () => suggest = true);
 
             if (!save && !suggest)
             {
@@ -197,8 +211,8 @@ namespace PlayniteToolkit
             }
 
             Save(state);
-            api.Dialogs.ShowMessage("Filled in " + found.Count + " of " + blank.Count + ". Please check them; the rest are blank." +
-                (error == null ? string.Empty : "\n\nLast problem: " + error), ToolkitPlugin.Title);
+            Dlg.Say(api, "Sources Filled In", found.Count + " of " + blank.Count + " found. Please check them; the rest are blank." +
+                (error == null ? string.Empty : "\n\nLast problem: " + error));
         }
 
         private static string SuggestOne(App app)
@@ -292,7 +306,7 @@ namespace PlayniteToolkit
 
             if (Interlocked.CompareExchange(ref busy, 1, 0) != 0)
             {
-                api.Dialogs.ShowMessage("A check is already running. Try again in a while.", ToolkitPlugin.Title);
+                Dlg.Say(api, "Already Checking", "A check is already running. Try again in a while.");
                 return;
             }
 
@@ -348,7 +362,7 @@ namespace PlayniteToolkit
 
             if (Interlocked.CompareExchange(ref busy, 1, 0) != 0)
             {
-                api.Dialogs.ShowMessage("A check is already running. Try again in a while.", ToolkitPlugin.Title);
+                Dlg.Say(api, "Already Checking", "A check is already running. Try again in a while.");
                 return;
             }
 
@@ -932,34 +946,25 @@ namespace PlayniteToolkit
         {
             var state = Load();
             var rows = new List<Tuple<App, CheckBox, TextBox, TextBox>>();
-            var list = new StackPanel();
+            var list = new Dlg.Table(new double[] { 34, 250, 190, 0, 206, 96 }, string.Empty, "App", "Type", "Version", "Released", string.Empty);
             foreach (var app in due)
             {
-                var tick = new CheckBox { Content = app.Name + "  (" + app.Category + (app.Source == null ? ", no source yet" : string.Empty) + ")" };
-                tick.SetResourceReference(Control.ForegroundProperty, "TextBrush");
-                var version = new TextBox { Text = app.Version ?? string.Empty, Width = 220 };
-                var date = new TextBox { Text = Day(app.Date), Width = 90, Margin = new Thickness(6, 0, 0, 0) };
-
-                var right = new StackPanel { Orientation = Orientation.Horizontal };
-                right.Children.Add(version);
-                right.Children.Add(date);
-                AddCalendar(right, date);
+                var tick = new CheckBox();
+                var version = Dlg.Field(new TextBox { Text = app.Version ?? string.Empty });
+                var date = Dlg.Field(new TextBox { Text = Day(app.Date), Width = 140 });
+                var day = new StackPanel { Orientation = Orientation.Horizontal };
+                day.Children.Add(date);
+                AddCalendar(day, date);
                 var page = LinksButton(api.Database.Games.Get(app.Id), null);
-                page.Padding = new Thickness(10, 2, 10, 2);
-                page.Margin = new Thickness(6, 0, 0, 0);
-                right.Children.Add(page);
-
-                var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-                DockPanel.SetDock(right, Dock.Right);
-                row.Children.Add(right);
-                row.Children.Add(tick);
-                list.Children.Add(row);
+                page.Padding = new Thickness(10, 4, 10, 4);
+                page.Margin = new Thickness(0);
+                list.Add(tick, Dlg.OneLine(app.Name), Dlg.OneLine(app.Category + (app.Source == null ? ", no source yet" : string.Empty), true), version, day, page);
+                page.VerticalAlignment = VerticalAlignment.Stretch; // as tall as the boxes beside it
                 rows.Add(Tuple.Create(app, tick, version, date));
             }
 
-            if (!Window("Manual Checks - " + due.Count,
-                "Open each page. No newer version? Tick the app. Otherwise type the new version and pick its date. The rest stay on this list.",
-                list, "Save", null, null, false, rows.Select(r => r.Item2).ToList(),
+            if (!Window("Manual Checks", "Nothing newer? Tick the app. Otherwise type the new version and its date. The rest stay on this list.",
+                list.Element, 1180, "Save", null, null, rows.Select(r => r.Item2).ToList(),
                 () => BadDates(rows.Where(r => r.Item4.Text.Trim() != Day(r.Item1.Date))
                     .Select(r => Tuple.Create(r.Item1.Name, r.Item4)))))
             {
@@ -1102,7 +1107,7 @@ namespace PlayniteToolkit
             for (var i = 0; i < 7; i++)
             {
                 var name = CalendarText(CultureInfo.InvariantCulture.DateTimeFormat.AbbreviatedDayNames[(firstDay + i) % 7].Substring(0, 2), 13);
-                name.Opacity = 0.7;
+                name.Foreground = Tk.MutedBrush;
                 name.Margin = new Thickness(0, 0, 0, 4);
                 grid.Children.Add(name);
             }
@@ -1255,106 +1260,77 @@ namespace PlayniteToolkit
             return block;
         }
 
-        private static FrameworkElement Row(string label, FrameworkElement right)
-        {
-            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
-            DockPanel.SetDock(right, Dock.Right);
-            row.Children.Add(right);
-            var text = Note(label);
-            text.VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(text);
-            return row;
-        }
-
         private static Button DialogButton(string text)
         {
-            return new Button { Content = text, Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 8, 0) };
+            return new Button { Content = text, Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 0) };
         }
 
-        /// <summary>A scrolling list with OK, Cancel and an optional extra button. True if OK was clicked.</summary>
-        private bool Window(string title, string help, UIElement list, string okText, string extraText, Action extra, bool large = false,
+        /// <summary>
+        /// The Toolkit's window for a list: Select All, Deselect All and the count on the left when there are tick boxes,
+        /// an optional extra button beside them, the main button and Cancel on the right. True if the main button was clicked.
+        /// "check" can hold the window open: it returns what is wrong, or an empty text when it already told so itself.
+        /// </summary>
+        private bool Window(string heading, string subtitle, UIElement body, double width, string okText, string extraText = null, Action extra = null,
             List<CheckBox> ticks = null, Func<string> check = null)
         {
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false });
-            Look.Apply(window);
-            var ok = false;
-
-            var buttons = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 10, 0, 0)
-            };
-            if (extraText != null)
-            {
-                var more = DialogButton(extraText);
-                more.Click += delegate { extra(); window.Close(); };
-                buttons.Children.Add(more);
-            }
-
-            var yes = DialogButton(okText);
-            yes.Click += delegate
-            {
-                var problem = check == null ? null : check();
-                if (problem != null)
-                {
-                    api.Dialogs.ShowMessage(problem, ToolkitPlugin.Title);
-                    return;
-                }
-
-                ok = true;
-                window.Close();
-            };
-            buttons.Children.Add(yes);
-            var cancel = DialogButton("Cancel");
-            cancel.IsCancel = true;
-            cancel.Margin = new Thickness(0);
-            buttons.Children.Add(cancel);
-
-            var bottom = new DockPanel();
-            DockPanel.SetDock(buttons, Dock.Right);
-            bottom.Children.Add(buttons);
-            var select = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 10, 0, 0)
-            };
+            var yes = new Button { Content = okText, Tag = Look.Primary };
+            var left = new StackPanel { Orientation = Orientation.Horizontal };
+            var window = Dlg.Shell(api, heading, subtitle, body, left, yes, new Button { Content = "Cancel", IsCancel = true });
             if (ticks != null && ticks.Count > 0)
             {
                 var all = DialogButton("Select All");
                 all.Click += delegate { ticks.ForEach(t => t.IsChecked = true); };
                 var none = DialogButton("Deselect All");
                 none.Click += delegate { ticks.ForEach(t => t.IsChecked = false); };
-                select.Children.Add(all);
-                select.Children.Add(none);
+                left.Children.Add(all);
+                left.Children.Add(none);
                 var count = ListTools.CountText();
-                count.Margin = new Thickness(6, 0, 0, 0);
-                select.Children.Add(count);
+                count.Margin = new Thickness(4, 0, 14, 0);
+                left.Children.Add(count);
                 // "Apply Ticked (3)": only buttons that act on the ticked ones change; "Save" stays as it is
-                var acts = okText.EndsWith(" Ticked");
-                ListTools.Track(ticks, count, acts ? yes : null, okText);
+                ListTools.Track(ticks, count, okText.EndsWith(" Ticked") ? yes : null, okText);
             }
 
-            bottom.Children.Add(select);
+            if (extraText != null)
+            {
+                var more = DialogButton(extraText);
+                more.Click += delegate
+                {
+                    extra();
+                    window.Close();
+                };
+                left.Children.Add(more);
+            }
 
-            var top = Note(help);
-            top.Margin = new Thickness(0, 0, 0, 8);
-            var panel = new DockPanel { Margin = new Thickness(12) };
-            DockPanel.SetDock(top, Dock.Top);
-            DockPanel.SetDock(bottom, Dock.Bottom);
-            panel.Children.Add(top);
-            panel.Children.Add(bottom);
-            panel.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-
-            window.Title = title;
-            window.Content = panel;
-            window.Width = large ? Math.Min(1100, SystemParameters.WorkArea.Width * 0.95) : 820;
-            window.Height = large ? SystemParameters.WorkArea.Height * 0.9 : 600;
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            window.ShowDialog();
-            return ok;
+            yes.Click += delegate
+            {
+                var problem = check == null ? null : check();
+                if (problem == null)
+                {
+                    window.DialogResult = true;
+                }
+                else if (problem.Length > 0)
+                {
+                    Dlg.Say(api, "Not Saved Yet", problem);
+                }
+            };
+            var screen = WindowSize.WorkArea(window.Owner); // the screen it opens on
+            window.Width = Math.Min(width, screen.Width);
+            window.MinWidth = Math.Min(560, screen.Width);
+            window.MinHeight = 260;
+            window.MaxHeight = screen.Height * 0.85; // a long list scrolls
+            window.SizeToContent = SizeToContent.Height;
+            window.Loaded += delegate
+            {
+                // the first time it opens at the size it needs, in the middle of the screen; after that where and how it was closed
+                var height = window.ActualHeight;
+                window.SizeToContent = SizeToContent.Manual;
+                window.Height = height;
+                window.MaxHeight = double.PositiveInfinity;
+                WindowSize.Center(window);
+            };
+            WindowSize.Keep(window, "list-" + heading.Split(':')[0].ToLowerInvariant().Replace(' ', '-')); // "Update Steps: ShareX" shares one
+            return window.ShowDialog() == true;
         }
 
         private State Load()

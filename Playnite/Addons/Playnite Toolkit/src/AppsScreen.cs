@@ -814,7 +814,7 @@ namespace PlayniteToolkit
             var apps = Apps(state).Where(a => games.Any(g => g.Id == a.Id)).OrderBy(a => a.Name).ToList();
             if (apps.Count == 0)
             {
-                api.Dialogs.ShowMessage("None of these is in a category containing \"Apps (\".", ToolkitPlugin.Title);
+                Dlg.Say(api, "Not Apps", "None of these is in a category containing \"Apps (\".");
                 return;
             }
 
@@ -825,17 +825,8 @@ namespace PlayniteToolkit
             }
 
             var boxes = new Dictionary<Guid, TextBox>();
-            var list = new StackPanel();
-            foreach (var app in apps)
-            {
-                var box = new TextBox { Text = app.Source ?? string.Empty, Width = 360 };
-                boxes[app.Id] = box;
-                list.Children.Add(Row(app.Name + "  (" + app.Category + ")", box));
-            }
-
-            if (!Window("Sources - " + apps.Count + " apps",
-                "winget:id, github:owner/name, page:address, file:address, choco:name, steam:number, self or manual.",
-                list, "Save", null, null))
+            var list = SourceTable(apps, boxes);
+            if (!Window("App Sources", "Where each app's new versions are looked up. An empty box removes the source.", list, 1180, "Save"))
             {
                 return;
             }

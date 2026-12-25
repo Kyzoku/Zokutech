@@ -159,31 +159,28 @@ namespace PlayniteToolkit
         {
             return @"
 <StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""440"">
-    <TextBlock " + Fg + @" Text=""Text (Enter starts a new line)""/>
-    <TextBox x:Name=""txtText"" AcceptsReturn=""True"" Height=""60"" TextWrapping=""Wrap"" VerticalScrollBarVisibility=""Auto"" Margin=""0,4,0,8""/>
+            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+    " + Dlg.TileOpen + @"><StackPanel>
+    " + Head("Text", 0) + @"
+    <TextBox x:Name=""txtText"" AcceptsReturn=""True"" Height=""62"" TextWrapping=""Wrap"" VerticalScrollBarVisibility=""Auto"" VerticalContentAlignment=""Stretch"" Margin=""0,0,0,6"" ToolTip=""Enter starts a new line""/>
     <DockPanel Margin=""0,3,0,3""><TextBlock " + Fg + @" Text=""Font"" Width=""100"" VerticalAlignment=""Center""/><ComboBox x:Name=""cmbFont"" IsEditable=""True"" IsTextSearchEnabled=""True"" MaxDropDownHeight=""420"">
         <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel>
         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text=""{Binding}"" FontFamily=""{Binding}"" FontSize=""16""/></DataTemplate></ComboBox.ItemTemplate>
     </ComboBox></DockPanel>
     <DockPanel Margin=""0,3,0,3""><TextBlock " + Fg + @" Text=""Style"" Width=""100"" VerticalAlignment=""Center""/><ComboBox x:Name=""cmbStyle""/></DockPanel>
-    " + SliderRow("Spacing", "Line Spacing", 0.6, 1.6, 1) + @"<StackPanel x:Name=""pnlLineSizes""/>" + @"<DockPanel Margin=""0,3,0,3"" LastChildFill=""False""><TextBlock " + Fg + @" Text=""Text Fill"" Width=""100"" VerticalAlignment=""Center""/>" +
+    <DockPanel Margin=""0,3,0,3""><TextBlock " + Fg + @" Text=""Alignment"" Width=""100"" VerticalAlignment=""Center""/><ContentControl x:Name=""hostAlign"" Focusable=""False""/></DockPanel>
+    " + SliderRow("Spacing", "Line Spacing", 0.6, 1.6, 1) + @"<StackPanel x:Name=""pnlLineSizes""/>
+    </StackPanel></Border>
+    " + Dlg.TileOpen + @" Margin=""0,12,0,0""><StackPanel>
+    " + Head("Color", 0) + @"
+    <DockPanel Margin=""0,3,0,3"" LastChildFill=""False""><TextBlock " + Fg + @" Text=""Text Fill"" Width=""100"" VerticalAlignment=""Center""/>" +
            @"<Border x:Name=""swTextFill"" Width=""30"" Height=""18"" BorderBrush=""#90FFFFFF"" BorderThickness=""1"" CornerRadius=""3"" VerticalAlignment=""Center""/>" +
-           @"<Button x:Name=""btnTextFill"" Content=""Fill..."" Padding=""10,3"" Margin=""8,0,0,0""/><TextBlock " + Fg + @" x:Name=""txtTextFill"" Margin=""8,0,0,0"" VerticalAlignment=""Center"" Opacity=""0.8""/></DockPanel>" + ColorRow("OutlineColor", "Outline Color", false) +
+           @"<Button x:Name=""btnTextFill"" Content=""Fill..."" Padding=""10,3"" Margin=""8,0,0,0""/><TextBlock Foreground=""@MUTED@"" x:Name=""txtTextFill"" Margin=""8,0,0,0"" VerticalAlignment=""Center""/></DockPanel>" + ColorRow("OutlineColor", "Outline", false) +
            SliderRow("Outline", "Outline Width", 0, 30, 8) + @"
-    <UniformGrid Columns=""3"" Margin=""0,6,0,0"">
-        <Button x:Name=""btnAlign0"" Content=""Left"" Padding=""4,3"" Margin=""0,0,2,0""/>
-        <Button x:Name=""btnAlign1"" Content=""Center"" Padding=""4,3"" Margin=""2,0,2,0""/>
-        <Button x:Name=""btnAlign2"" Content=""Right"" Padding=""4,3"" Margin=""2,0,0,0""/>
-    </UniformGrid>
-    <Border Height=""170"" Background=""#4A5F75"" CornerRadius=""6"" Margin=""0,10,0,0"" Padding=""10"">
+    </StackPanel></Border>
+    <Border Height=""170"" Background=""#4A5F75"" CornerRadius=""8"" Margin=""0,12,0,0"" Padding=""10"">
         <Image x:Name=""imgText"" Stretch=""Uniform""/>
     </Border>
-    <TextBlock " + Fg + @" Text=""Lists the fonts installed in Windows. Nothing is copied into the Toolkit."" Opacity=""0.7"" FontSize=""12"" Margin=""0,6,0,0""/>
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,14,0,0"">
-        <Button x:Name=""btnOk"" Content=""Use This Logo"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-    </StackPanel>
 </StackPanel>";
         }
 
@@ -716,16 +713,18 @@ namespace PlayniteToolkit
             BitmapSource made = null;
             string chosenFont = null;
             string chosenStyle = null;
-            var content = Util.ShowXamlDialog(api, "Text Logo", TextXaml(), root =>
+            var content = Dlg.FromXaml(api, "Text Logo", "Makes a logo from text with any font in Windows.", TextXaml(), "Use This Logo", 580, false, null, root =>
             {
                 var box = (TextBox)root.FindName("txtText");
+                Dlg.Field(box);
                 var fonts = (ComboBox)root.FindName("cmbFont");
+                // you can type in this one, which only Playnite's own drop-down look supports
+                fonts.Style = Application.Current.TryFindResource(typeof(ComboBox)) as Style;
                 var styles = (ComboBox)root.FindName("cmbStyle");
                 var spacing = (Slider)root.FindName("sldSpacing");
                 var width = (Slider)root.FindName("sldOutline");
                 var image = (Image)root.FindName("imgText");
                 var faces = new List<Typeface>();
-                var aligns = new[] { (Button)root.FindName("btnAlign0"), (Button)root.FindName("btnAlign1"), (Button)root.FindName("btnAlign2") };
                 var alignValues = new[] { TextAlignment.Left, TextAlignment.Center, TextAlignment.Right };
                 box.Text = game.Name;
                 spacing.Value = Num(saved, "spacing", 1);
@@ -793,11 +792,6 @@ namespace PlayniteToolkit
                     ((Border)root.FindName("swTextFill")).Background = new SolidColorBrush(textFill.Colors.Count > 0 ? textFill.Colors[0] : Colors.White);
                     ((TextBlock)root.FindName("txtTextFill")).Text = textFill.Describe();
                     ((Border)root.FindName("swOutlineColor")).Background = new SolidColorBrush(lineColor);
-                    for (var i = 0; i < 3; i++)
-                    {
-                        aligns[i].Tag = alignValues[i] == align ? Look.Selected : null;
-                    }
-
                     var face = styles.SelectedIndex >= 0 && styles.SelectedIndex < faces.Count ? faces[styles.SelectedIndex] : null;
                     try
                     {
@@ -868,15 +862,11 @@ namespace PlayniteToolkit
                 box.TextChanged += delegate { render(); };
                 spacing.ValueChanged += delegate { render(); };
                 width.ValueChanged += delegate { render(); };
-                for (var i = 0; i < 3; i++)
+                ((ContentControl)root.FindName("hostAlign")).Content = Ui.Segmented(new[] { "Left", "Center", "Right" }, Array.IndexOf(alignValues, align), index =>
                 {
-                    var value = alignValues[i];
-                    aligns[i].Click += delegate
-                    {
-                        align = value;
-                        render();
-                    };
-                }
+                    align = alignValues[index];
+                    render();
+                });
 
                 ((Button)root.FindName("btnTextFill")).Click += delegate
                 {
@@ -934,18 +924,18 @@ namespace PlayniteToolkit
         {
             return @"
 <Grid xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-      xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"">
-    <Grid.ColumnDefinitions><ColumnDefinition Width=""380""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
+      xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+    <Grid.ColumnDefinitions><ColumnDefinition Width=""400""/><ColumnDefinition Width=""*""/></Grid.ColumnDefinitions>
     <ScrollViewer VerticalScrollBarVisibility=""Auto"">
     <StackPanel Margin=""0,0,10,0"">
+        " + Dlg.TileOpen + @"><StackPanel>
         " + ComboRow("Kind", "Fill", LogoFill.Kinds) + @"
         <StackPanel x:Name=""pnlColors"">
-            <DockPanel Margin=""0,3,0,3""><TextBlock " + Fg + @" Text=""Colors"" Width=""100"" VerticalAlignment=""Center""/><WrapPanel x:Name=""wrpColors""/></DockPanel>
-            <StackPanel x:Name=""pnlAddRemove"" Orientation=""Horizontal"" Margin=""100,0,0,0"">
-                <Button x:Name=""btnAddColor"" Content=""+ Add Color"" Padding=""8,3"" Margin=""0,0,6,0""/>
-                <Button x:Name=""btnRemoveColor"" Content=""Remove Last"" Padding=""8,3""/>
+            <DockPanel Margin=""0,3,0,3""><TextBlock " + Fg + @" Text=""Colors"" Width=""100"" VerticalAlignment=""Center"" ToolTip=""Click a color to change it""/><WrapPanel x:Name=""wrpColors""/></DockPanel>
+            <StackPanel x:Name=""pnlAddRemove"" Orientation=""Horizontal"" Margin=""100,2,0,4"">
+                <Button x:Name=""btnAddColor"" Content=""+ Add Color"" Padding=""10,3"" Margin=""0,0,6,0""/>
+                <Button x:Name=""btnRemoveColor"" Content=""Remove Last"" Padding=""10,3""/>
             </StackPanel>
-            <TextBlock " + Fg + @" Text=""Click a color to change it."" Opacity=""0.7"" FontSize=""12"" Margin=""100,4,0,0""/>
         </StackPanel>
         <StackPanel x:Name=""pnlDirection"">" + SliderRow("Direction", "Direction", 0, 360, 90) + @"</StackPanel>
         <StackPanel x:Name=""pnlPattern"">" + ComboRow("Pattern", "Pattern", LogoFill.Patterns) + @"</StackPanel>
@@ -956,39 +946,35 @@ namespace PlayniteToolkit
                 <Button x:Name=""btnSavePattern"" Content=""Save Pattern..."" Padding=""4,3"" Margin=""3,0,3,0""/>
                 <Button x:Name=""btnDeletePattern"" Content=""Delete"" Padding=""4,3"" Margin=""3,0,0,0""/>
             </UniformGrid>
-            <TextBlock " + Fg + @" x:Name=""txtPicture"" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,4,0,0""/>
+            <TextBlock Foreground=""@MUTED@"" x:Name=""txtPicture"" TextWrapping=""Wrap"" FontSize=""12"" Margin=""0,4,0,0""/>
             <CheckBox x:Name=""chkTint"" Content=""Recolor Picture"" Margin=""0,8,0,0""/>
-            <TextBlock " + Fg + @" x:Name=""txtTint"" Text=""Keeps the picture's design in your colors: the first color for its light parts, the second for its dark parts."" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,4,0,0""/>
+            <TextBlock Foreground=""@MUTED@"" x:Name=""txtTint"" Text=""The first color for its light parts, the second for its dark parts."" TextWrapping=""Wrap"" FontSize=""12"" Margin=""0,4,0,4""/>
         </StackPanel>
         <StackPanel x:Name=""pnlLayout"">
             " + SliderRow("Size", "Size", 2, 50, 10) + SliderRow("Angle", "Angle", 0, 360, 0) + SliderRow("OffsetX", "Offset Across", 0, 100, 0) + SliderRow("OffsetY", "Offset Down", 0, 100, 0) + @"
         </StackPanel>
-        " + Line + Head("Bevel", 0) + SliderRow("Bevel", "Bevel", 0, 1, 0) + SliderRow("Soft", "Bevel Softness", 1, 20, 4) + @"
-        <TextBlock " + Fg + @" Text=""Light from the top left; works with any fill."" Opacity=""0.7"" FontSize=""12""/>
+        </StackPanel></Border>
+        " + Dlg.TileOpen + @" Margin=""0,14,0,0""><StackPanel>
+        <WrapPanel Margin=""0,0,0,4""><TextBlock " + Fg + @" Text=""Bevel"" FontWeight=""Bold"" Margin=""0,0,8,0""/><TextBlock Foreground=""@MUTED@"" Text=""Light from the top left"" FontSize=""12"" VerticalAlignment=""Bottom""/></WrapPanel>
+        " + SliderRow("Bevel", "Amount", 0, 1, 0) + SliderRow("Soft", "Softness", 1, 20, 4) + @"
+        </StackPanel></Border>
     </StackPanel>
     </ScrollViewer>
-    <DockPanel Grid.Column=""1"" Margin=""18,0,0,0"">
-        <StackPanel DockPanel.Dock=""Bottom"" Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,14,0,0"">
-            <Button x:Name=""btnOk"" Content=""Use This Fill"" Padding=""15,5"" Margin=""0,0,10,0""/>
-            <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-        </StackPanel>
-        <TextBlock DockPanel.Dock=""Bottom"" " + Fg + @" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,6,0,0""
-                   Text=""Pattern and picture sizes follow the logo's height, so the look stays the same at any logo size. Seamless pictures tile without visible joins. Stretch the window for a bigger preview.""/>
-        <Border Background=""#4A5F75"" CornerRadius=""6"" Padding=""12"">
+    " + Dlg.TileOpen + @" Grid.Column=""1"" Margin=""4,0,0,0"">
+        <Border Background=""#4A5F75"" CornerRadius=""8"" Padding=""12"">
             <Image x:Name=""imgFill"" Stretch=""Uniform""/>
         </Border>
-    </DockPanel>
+    </Border>
 </Grid>";
         }
 
-        /// <summary>Like Util.ShowXamlDialog, but the window can be stretched and keeps its size (under "key").</summary>
-        private static FrameworkElement SizedDialog(IPlayniteAPI api, string title, string xaml, Store store, string key, double width, double height, Action<FrameworkElement> setup)
+        /// <summary>Like Dlg.FromXaml, but the window can be stretched and keeps its size (under "key").</summary>
+        private static FrameworkElement SizedDialog(IPlayniteAPI api, string title, string subtitle, string xaml, string okText, Store store, string key, double width, double height, Action<FrameworkElement> setup)
         {
-            var content = (FrameworkElement)XamlReader.Parse(xaml);
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            Look.Apply(window);
-            window.Title = title;
-            window.Content = content;
+            var content = (FrameworkElement)XamlReader.Parse(Tk.Fill(xaml));
+            var ok = new Button { Content = okText, Tag = Look.Primary };
+            ok.Click += delegate { Window.GetWindow(ok).DialogResult = true; };
+            var window = Dlg.Shell(api, title, subtitle, content, null, ok, new Button { Content = "Cancel", IsCancel = true });
             window.SizeToContent = SizeToContent.Manual;
             window.ResizeMode = ResizeMode.CanResize;
             WindowSize.Keep(window, "dialog-" + key);
@@ -998,8 +984,6 @@ namespace PlayniteToolkit
             window.MinHeight = Math.Min(520, screen.Height);
             window.Width = Math.Max(window.MinWidth, Math.Min(screen.Width, Num(sizes, key + "W", width)));
             window.Height = Math.Max(window.MinHeight, Math.Min(screen.Height, Num(sizes, key + "H", height)));
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             window.Closing += delegate
             {
                 if (window.WindowState != WindowState.Normal)
@@ -1012,12 +996,6 @@ namespace PlayniteToolkit
                 keep[key + "H"] = Math.Round(double.IsNaN(window.Height) ? window.ActualHeight : window.Height, 1).ToString(Inv);
                 store.Set("window", keep);
             };
-            var ok = content.FindName("btnOk") as Button;
-            if (ok != null)
-            {
-                ok.Click += delegate { window.DialogResult = true; };
-            }
-
             if (setup != null)
             {
                 setup(content);
@@ -1036,7 +1014,7 @@ namespace PlayniteToolkit
             }
 
             var patternFolder = System.IO.Path.Combine(store.Folder, "Patterns");
-            var content = SizedDialog(api, "Logo Fill", FillXaml(), store, "fill", 900, 640, root =>
+            var content = SizedDialog(api, "Logo Fill", "Sizes follow the logo's height, so it looks the same at any size. Click a color to change it.", FillXaml(), "Use This Fill", store, "fill", 1000, 660, root =>
             {
                 Func<string, object> get = root.FindName;
                 var kind = (ComboBox)get("cmbKind");
@@ -1221,14 +1199,14 @@ namespace PlayniteToolkit
                 };
                 ((Button)get("btnSavePattern")).Click += delegate
                 {
-                    var answer = api.Dialogs.SelectString("Name for this pattern. The picture is copied into the Toolkit's data folder with its size, angle and offset.",
-                        "Save Pattern", saved.SelectedItem as string ?? System.IO.Path.GetFileNameWithoutExtension(fill.Picture));
-                    if (answer == null || !answer.Result || string.IsNullOrWhiteSpace(answer.SelectedString))
+                    var answer = Dlg.Input(api, "Name This Pattern", "Keeps a copy of the picture with its size, angle and offset.",
+                        saved.SelectedItem as string ?? System.IO.Path.GetFileNameWithoutExtension(fill.Picture));
+                    if (string.IsNullOrWhiteSpace(answer))
                     {
                         return;
                     }
 
-                    var name = answer.SelectedString.Trim();
+                    var name = answer.Trim();
                     var safe = string.Concat(name.Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
                     try
                     {
@@ -1251,7 +1229,7 @@ namespace PlayniteToolkit
                     }
                     catch (Exception ex)
                     {
-                        api.Dialogs.ShowErrorMessage("Couldn't save the pattern.\n\n" + ex.Message, "Playnite Toolkit");
+                        Dlg.Say(api, "Couldn't Save the Pattern", ex.Message);
                         return;
                     }
 
@@ -1263,7 +1241,7 @@ namespace PlayniteToolkit
                 ((Button)get("btnDeletePattern")).Click += delegate
                 {
                     var name = saved.SelectedItem as string;
-                    if (name == null || api.Dialogs.ShowMessage("Delete the saved pattern \"" + name + "\"?", "Playnite Toolkit", MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+                    if (name == null || Dlg.Ask(api, "Delete This Pattern?", "\"" + name + "\" is removed from the list. Pictures you already made stay as they are.", "Delete", "Cancel") != 0)
                     {
                         return;
                     }
@@ -1399,7 +1377,7 @@ namespace PlayniteToolkit
             window.Loaded += delegate { view.Activate(); };
             window.Closed += delegate { view.Close(); };
             view.Changed = () => ok.IsEnabled = view.HasAny();
-            ImageInput.AllowPaste(content, System.IO.Path.Combine(folder, "Pasted"), view.Take, text => api.Dialogs.ShowMessage(text, "Playnite Toolkit"));
+            ImageInput.AllowPaste(content, System.IO.Path.Combine(folder, "Pasted"), view.Take, text => Dlg.Say(api, "Couldn't Use That", text));
 
             string made = null;
             ok.Click += delegate
@@ -2609,14 +2587,14 @@ namespace PlayniteToolkit
             };
             Action savePreset = () =>
             {
-                var answer = api.Dialogs.SelectString("Name for this preset. It keeps placement, size, colors, sticker, edge, fades and darkening, not the pictures.",
-                    "Save Preset", presetBox.SelectedItem as string ?? string.Empty);
-                if (answer == null || !answer.Result || string.IsNullOrWhiteSpace(answer.SelectedString))
+                var answer = Dlg.Input(api, "Name This Preset", "Keeps placement, size, colors, sticker, edge, fades and darkening, not the pictures.",
+                    presetBox.SelectedItem as string);
+                if (string.IsNullOrWhiteSpace(answer))
                 {
                     return;
                 }
 
-                var name = answer.SelectedString.Trim();
+                var name = answer.Trim();
                 store.Set(presetPrefix + name, collect());
                 fillPresets(name);
             };
@@ -2625,11 +2603,11 @@ namespace PlayniteToolkit
                 var name = presetBox.SelectedItem as string;
                 if (name == null)
                 {
-                    api.Dialogs.ShowMessage("Choose the preset to delete in the list first.", "Playnite Toolkit");
+                    Dlg.Say(api, "No Preset Chosen", "Choose the preset to delete in the list first.");
                     return;
                 }
 
-                if (name != null && api.Dialogs.ShowMessage("Delete the preset \"" + name + "\"?", "Playnite Toolkit", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                if (Dlg.Ask(api, "Delete This Preset?", "\"" + name + "\" is removed from the list. Pictures you already made stay as they are.", "Delete", "Cancel") == 0)
                 {
                     store.Set(presetPrefix + name, null);
                     fillPresets(null);
@@ -2672,7 +2650,7 @@ namespace PlayniteToolkit
                 }
                 catch (Exception ex)
                 {
-                    api.Dialogs.ShowErrorMessage("Couldn't use that picture.\n\n" + ex.Message, "Playnite Toolkit");
+                    Dlg.Say(api, "Couldn't Use That Picture", ex.Message);
                 }
             };
 
@@ -2719,7 +2697,7 @@ namespace PlayniteToolkit
 
             // pasted or dropped pictures: on the strip, they go where its tab says; elsewhere a picture with see-through parts is taken as the logo
             var dropped = System.IO.Path.Combine(folder, "Pasted");
-            Action<string> problem = text => api.Dialogs.ShowMessage(text, "Playnite Toolkit");
+            Action<string> problem = text => Dlg.Say(api, "Couldn't Use That", text);
             Action<string> guess = path =>
             {
                 bool seeThrough;

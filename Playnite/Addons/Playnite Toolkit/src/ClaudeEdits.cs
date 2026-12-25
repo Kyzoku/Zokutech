@@ -1615,7 +1615,7 @@ namespace PlayniteToolkit
             var opts = new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true };
             var window = api.Dialogs.CreateWindow(opts);
             Look.Apply(window);
-            window.Title = Title + " - Apply edits";
+            window.Title = "Apply Edits from Claude";
             window.Content = content;
             window.Width = 1180;
             window.Height = 760;

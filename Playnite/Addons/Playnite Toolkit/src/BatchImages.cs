@@ -226,7 +226,7 @@ namespace PlayniteToolkit
 
             if (lastError != null)
             {
-                api.Dialogs.ShowMessage("Some games couldn't be looked up and are left for next time.\n\n" + lastError, Title);
+                Dlg.Say(api, "Some Games Were Skipped", "They couldn't be looked up and are left for next time.\n\n" + lastError);
             }
 
             return found;

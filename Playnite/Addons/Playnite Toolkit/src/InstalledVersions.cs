@@ -476,13 +476,13 @@ namespace PlayniteToolkit
             {
                 if (found.Rolling)
                 {
-                    var answer = api.Dialogs.SelectString("The Toolkit can't read the version from " + game.Name + "'s program. Which version does it show now?", ToolkitPlugin.Title, found.OldVersion);
-                    if (!answer.Result || answer.SelectedString.Trim().Length == 0)
+                    var answer = Dlg.Input(api, "Which Version Is It Now?", "The Toolkit can't read it from " + game.Name + "'s program. Type the version it shows.", found.OldVersion);
+                    if (string.IsNullOrWhiteSpace(answer))
                     {
                         return null;
                     }
 
-                    found.NewVersion = answer.SelectedString.Trim();
+                    found.NewVersion = answer.Trim();
                 }
 
                 WriteVersion(found);

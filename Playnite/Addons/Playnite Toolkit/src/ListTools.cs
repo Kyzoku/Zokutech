@@ -11,8 +11,7 @@ namespace PlayniteToolkit
     {
         public static TextBlock CountText()
         {
-            var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Opacity = 0.8 };
-            text.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Foreground = Tk.MutedBrush };
             return text;
         }
 

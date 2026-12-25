@@ -50,7 +50,7 @@ namespace PlayniteToolkit
             var logPath = Util.LogFile;
             if (string.IsNullOrEmpty(logPath) || !System.IO.File.Exists(logPath))
             {
-                PlayniteApi.Dialogs.ShowMessage("There's no log yet. It starts filling as you use Toolkit tools.", "Playnite Toolkit");
+                Dlg.Say(PlayniteApi, "No Log Yet", "It starts filling as you use Toolkit tools.");
                 return;
             }
 
@@ -545,7 +545,7 @@ namespace PlayniteToolkit
             {
                 logger.Error(ex, "Playnite Toolkit failed");
                 Util.Log("ERROR: " + ex.GetType().Name + ": " + ex.Message + " | " + (ex.StackTrace ?? string.Empty).Split('\n').FirstOrDefault());
-                PlayniteApi.Dialogs.ShowErrorMessage("Something went wrong:\n" + ex.Message, Title);
+                Dlg.Say(PlayniteApi, "Something Went Wrong", ex.Message);
             }
         }
     }

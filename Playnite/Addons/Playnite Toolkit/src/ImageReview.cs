@@ -121,7 +121,7 @@ namespace PlayniteToolkit
                 catch (Exception ex)
                 {
                     Util.Log("Get Images review: " + ex.Message);
-                    api.Dialogs.ShowErrorMessage("Couldn't use that picture.\n\n" + ex.Message, Title);
+                    Dlg.Say(api, "Couldn't Use That Picture", ex.Message);
                 }
             };
 
@@ -155,7 +155,7 @@ namespace PlayniteToolkit
                 catch (Exception ex)
                 {
                     Util.Log("Get Images review: the builder failed: " + ex.Message);
-                    api.Dialogs.ShowErrorMessage("Couldn't build that picture.\n\n" + ex.Message, Title);
+                    Dlg.Say(api, "Couldn't Build That Picture", ex.Message);
                     return;
                 }
 
@@ -418,7 +418,7 @@ namespace PlayniteToolkit
                     take(shown, path, path.StartsWith(pasted, StringComparison.OrdinalIgnoreCase) ? "Pasted picture" : System.IO.Path.GetFileName(path), false);
                 }
             };
-            Action<string> problem = text => api.Dialogs.ShowMessage(text, Title);
+            Action<string> problem = text => Dlg.Say(api, "Couldn't Use That", text);
             ImageInput.AllowDrop(root, pasted, use, problem);
             ImageInput.AllowPaste(root, pasted, use, problem);
 

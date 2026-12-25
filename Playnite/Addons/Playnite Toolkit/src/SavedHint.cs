@@ -21,11 +21,10 @@ namespace PlayniteToolkit
             {
                 Text = text,
                 IsHitTestVisible = false,
-                Opacity = 0.6,
-                Margin = new Thickness(8, 0, 8, 0),
+                Foreground = Tk.MutedBrush,
+                Margin = new Thickness(11, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
 
             // The box and its hint share one cell, in the box's old place.
             var index = parent.Children.IndexOf(box);

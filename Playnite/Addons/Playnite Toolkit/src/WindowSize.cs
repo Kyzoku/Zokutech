@@ -137,6 +137,26 @@ namespace PlayniteToolkit
             MoveTo(window, new Point(Math.Max(work.Left, x), Math.Max(work.Top, y)));
         }
 
+        /// <summary>Moves a window that sticks out of its screen's usable area (behind the taskbar, for example) back inside it.</summary>
+        public static void IntoView(Window window)
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            var details = new MonitorDetails { Size = Marshal.SizeOf(typeof(MonitorDetails)) };
+            Rect32 now;
+            if (handle == IntPtr.Zero || !GetWindowRect(handle, out now) || !GetMonitorInfo(MonitorFromWindow(handle, 2), ref details))
+            {
+                return;
+            }
+
+            var work = details.Work;
+            var x = Math.Max(work.Left, Math.Min(now.Left, work.Right - (now.Right - now.Left)));
+            var y = Math.Max(work.Top, Math.Min(now.Top, work.Bottom - (now.Bottom - now.Top)));
+            if (x != now.Left || y != now.Top)
+            {
+                MoveTo(window, new Point(x, y));
+            }
+        }
+
         /// <summary>
         /// Call before the window is shown. Its current Width/Height are used until a size has been saved.
         /// It also opens where it was closed (or centered, when that was on another screen). A window closed while

@@ -811,9 +811,8 @@ namespace PlayniteToolkit
                             + (names.Count > 5 ? " and more" : string.Empty) + ". Click for details.",
                             NotificationType.Info, () =>
                             {
-                                api.Dialogs.ShowMessage("No longer installed:\n\n"
-                                    + string.Join("\n", missing.ToArray())
-                                    + "\n\nIf one is wrong, right-click it, then Playnite Toolkit, then Set Installed File...", ToolkitPlugin.Title);
+                                Dlg.Say(api, "No Longer Installed", string.Join("\n", missing.ToArray())
+                                    + "\n\nIf one is wrong, right-click it, then Playnite Toolkit, then Set Installed File...");
                                 try
                                 {
                                     api.MainView.SelectGames(ids);
@@ -883,26 +882,18 @@ namespace PlayniteToolkit
             }
 
             var ticks = new List<CheckBox>();
-            var list = new StackPanel();
+            var list = new Dlg.Table(new double[] { 34, 200, 0 }, string.Empty, "Name", "Where");
             foreach (var app in still)
             {
-                app.Tick = new CheckBox { IsChecked = true, Margin = new Thickness(0, 6, 0, 0) };
+                app.Tick = new CheckBox { IsChecked = true };
                 var text = new StackPanel();
-                var name = Note(app.Name);
-                name.FontWeight = FontWeights.Bold;
-                text.Children.Add(name);
-                var oldLine = Note("Old:  " + app.OldFile);
-                oldLine.Opacity = 0.7;
-                text.Children.Add(oldLine);
-                text.Children.Add(Note("New:  " + app.NewFile));
-                app.Tick.Content = text;
+                text.Children.Add(Dlg.OneLine(app.OldFile, true));
+                text.Children.Add(Dlg.OneLine("\u2192  " + app.NewFile));
                 ticks.Add(app.Tick);
-                list.Children.Add(app.Tick);
+                list.Add(app.Tick, Dlg.OneLine(app.Name), text);
             }
 
-            if (!Window("Apps and Games That Moved",
-                "These installed files are gone, but the same file is in a new place. Ticked entries get their play actions, install folder and installed file pointed at the new place.",
-                list, "Fix Ticked", null, null, false, ticks))
+            if (!Window("Apps and Games That Moved", "The same file is in a new place. Ticked ones are pointed at it.", list.Element, 820, "Fix Ticked", null, null, ticks))
             {
                 return;
             }
@@ -980,36 +971,7 @@ namespace PlayniteToolkit
             var entries = InstallEntries();
             var ticks = new List<CheckBox>();
             var boxes = new Dictionary<Guid, TextBox>();
-            var list = new StackPanel();
-
-            var widths = new[] { 30.0, 220, 470, 190, 90 };
-            Func<Grid> grid = () =>
-            {
-                var g = new Grid { Margin = new Thickness(0, 3, 0, 3) };
-                foreach (var w in widths)
-                {
-                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
-                }
-
-                return g;
-            };
-            Action<Grid, int, UIElement> put = (g, column, element) =>
-            {
-                Grid.SetColumn(element, column);
-                g.Children.Add(element);
-            };
-            var head = grid();
-            var titles = new[] { "App", "File That Shows It's Installed", "Found From" };
-            for (var i = 0; i < titles.Length; i++)
-            {
-                var title = Note(titles[i]);
-                title.FontWeight = FontWeights.Bold;
-                title.Opacity = 0.7;
-                put(head, i + 1, title);
-            }
-
-            list.Children.Add(head);
-
+            var list = new Dlg.Table(new double[] { 34, 230, 0, 170, 96 }, string.Empty, "App", "Installed File", "Found From", string.Empty);
             foreach (var game in games.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase))
             {
                 string current;
@@ -1027,25 +989,13 @@ namespace PlayniteToolkit
                     }
                 }
 
-                var row = grid();
-                var tick = new CheckBox { IsChecked = current.Length > 0, VerticalAlignment = VerticalAlignment.Center };
+                var tick = new CheckBox { IsChecked = current.Length > 0 };
                 ticks.Add(tick);
-                put(row, 0, tick);
-                var name = Note(game.Name);
-                name.VerticalAlignment = VerticalAlignment.Center;
-                name.TextTrimming = TextTrimming.CharacterEllipsis;
-                name.TextWrapping = TextWrapping.NoWrap;
-                name.ToolTip = game.Name;
-                put(row, 1, name);
-                var box = new TextBox { Text = current, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
+                var box = Dlg.Field(new TextBox { Text = current });
                 box.TextChanged += delegate { tick.IsChecked = true; };
                 boxes[game.Id] = box;
-                put(row, 2, box);
-                var source = Note(from);
-                source.Opacity = 0.7;
-                source.VerticalAlignment = VerticalAlignment.Center;
-                put(row, 3, source);
-                var browse = new Button { Content = "Browse...", Padding = new Thickness(8, 2, 8, 2) };
+                var source = Dlg.OneLine(from, true);
+                var browse = new Button { Content = "Browse...", Padding = new Thickness(10, 4, 10, 4) };
                 browse.Click += delegate
                 {
                     var picked = api.Dialogs.SelectFile("All files|*.*");
@@ -1055,8 +1005,8 @@ namespace PlayniteToolkit
                         source.Text = "You chose";
                     }
                 };
-                put(row, 4, browse);
-                list.Children.Add(row);
+                list.Add(tick, Dlg.OneLine(game.Name), box, source, browse);
+                browse.VerticalAlignment = VerticalAlignment.Stretch; // as tall as the box beside it
             }
 
             var ids = games.OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.Id).ToList();
@@ -1078,14 +1028,13 @@ namespace PlayniteToolkit
                     return null;
                 }
 
-                var answer = api.Dialogs.ShowMessage("These files aren't there right now, so these apps will be marked not installed:\n\n"
-                    + string.Join("\n", missing.ToArray()) + "\n\nSave anyway?", ToolkitPlugin.Title, MessageBoxButton.YesNo);
-                return answer == MessageBoxResult.Yes ? null : "Nothing was saved yet. Fix the paths, or untick those apps.";
+                var answer = Dlg.Ask(api, "Files Not There", "These apps will be marked not installed, because their files aren't there right now:\n\n"
+                    + string.Join("\n", missing.ToArray()), "Save Anyway", "Cancel");
+                return answer == 0 ? null : string.Empty; // empty: stay open, nothing more to say
             };
 
-            if (!Window("Set Installed File - " + games.Count + (games.Count == 1 ? " app" : " apps"),
-                "Pick a file (or folder) that exists only while the app is installed. The Toolkit looks for it at every Playnite start. Only ticked apps are saved; an empty box removes the app's file.",
-                list, "Save Ticked", null, null, true, ticks, check))
+            if (!Window("Set Installed File", "Pick a file or folder that is only there while the app is installed. An empty box removes it. Only ticked apps are saved.",
+                list.Element, 1180, "Save Ticked", null, null, ticks, check))
             {
                 return;
             }

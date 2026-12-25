@@ -100,42 +100,67 @@ namespace PlayniteToolkit
                 return;
             }
 
-            var panel = new StackPanel { Margin = new Thickness(16), MinWidth = 360 };
-            Func<string, bool, CheckBox> tick = (text, enabled) =>
-            {
-                var label = new TextBlock { Text = text };
-                label.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-                var box = new CheckBox { Content = label, IsChecked = enabled, IsEnabled = enabled, Margin = new Thickness(0, 3, 0, 3) };
-                panel.Children.Add(box);
-                return box;
-            };
-            Action<string> heading = text =>
-            {
-                var label = new TextBlock { Text = text, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 8, 0, 4) };
-                label.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-                panel.Children.Add(label);
-            };
-
-            heading("Copy from " + source.Name + " (" + SourceName(source) + "):");
             var kinds = new[] { ImageKind.Icon, ImageKind.Cover, ImageKind.Background };
-            var kindBoxes = kinds.Select(k => tick(k.ToString(), FilePath(Current(source, k)) != null)).ToList();
-            heading("To:");
-            var gameBoxes = copies.Select(g => tick(g.Name + " (" + SourceName(g) + ")", true)).ToList();
+            var names = new[] { "Header", "Cover", "Background" };
+            var kindBoxes = new List<CheckBox>();
+            var pictures = new StackPanel();
+            pictures.Children.Add(Ui.Bold("Images"));
+            for (var i = 0; i < kinds.Length; i++)
+            {
+                var file = FilePath(Current(source, kinds[i]));
+                var line = new StackPanel { Orientation = Orientation.Horizontal };
+                var small = new Image { Width = 84, Height = 40, Stretch = Stretch.Uniform, Margin = new Thickness(4, 0, 12, 0) };
+                RenderOptions.SetBitmapScalingMode(small, BitmapScalingMode.HighQuality);
+                try
+                {
+                    small.Source = file == null ? null : Load(file);
+                }
+                catch (Exception ex)
+                {
+                    Util.Log("Copy Images: couldn't show " + file + ": " + ex.Message);
+                }
 
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
-            var ok = new Button { Content = "Copy", Padding = new Thickness(15, 5, 15, 5), Margin = new Thickness(0, 0, 10, 0) };
-            buttons.Children.Add(ok);
-            buttons.Children.Add(new Button { Content = "Cancel", IsCancel = true, Padding = new Thickness(15, 5, 15, 5) });
-            panel.Children.Add(buttons);
+                line.Children.Add(small);
+                var label = Ui.Text(file == null ? names[i] + " (none)" : names[i]);
+                label.VerticalAlignment = VerticalAlignment.Center;
+                line.Children.Add(label);
+                var box = new CheckBox { Content = line, IsChecked = file != null, IsEnabled = file != null, Margin = new Thickness(0, 10, 0, 0), VerticalContentAlignment = VerticalAlignment.Center };
+                pictures.Children.Add(box);
+                kindBoxes.Add(box);
+            }
 
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
-            Look.Apply(window);
-            window.Title = "Copy Images to Other Copies";
-            window.Content = panel;
-            window.SizeToContent = SizeToContent.WidthAndHeight;
-            window.ResizeMode = ResizeMode.NoResize;
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            var gameBoxes = new List<CheckBox>();
+            var targets = new StackPanel();
+            targets.Children.Add(Ui.Bold("Copy To"));
+            foreach (var copy in copies)
+            {
+                var box = new CheckBox { Content = Ui.Text(copy.Name + " (" + SourceName(copy) + ")"), IsChecked = true, Margin = new Thickness(0, 10, 0, 0) };
+                targets.Children.Add(box);
+                gameBoxes.Add(box);
+            }
+
+            var body = new Grid();
+            body.ColumnDefinitions.Add(new ColumnDefinition());
+            body.ColumnDefinitions.Add(new ColumnDefinition());
+            body.Children.Add(Dlg.Tile(pictures, new Thickness(14, 12, 14, 14)));
+            var right = Dlg.Tile(PageParts.Scroll(targets), new Thickness(14, 12, 14, 14));
+            right.Margin = new Thickness(12, 0, 0, 0);
+            Grid.SetColumn(right, 1);
+            body.Children.Add(right);
+
+            var ok = new Button { Content = "Copy", Tag = Look.Primary };
+            Action usable = () => ok.IsEnabled = kindBoxes.Any(b => b.IsChecked == true) && gameBoxes.Any(b => b.IsChecked == true);
+            foreach (var box in kindBoxes.Concat(gameBoxes))
+            {
+                box.Checked += delegate { usable(); };
+                box.Unchecked += delegate { usable(); };
+            }
+
+            usable();
+            var window = Dlg.Shell(api, "Copy Images to Other Copies", "From " + source.Name + " (" + SourceName(source) + ")", body, null, ok, new Button { Content = "Cancel", IsCancel = true });
+            window.Width = 640;
+            window.MaxHeight = SystemParameters.WorkArea.Height * 0.85;
+            window.SizeToContent = SizeToContent.Height;
             ok.Click += delegate { window.DialogResult = true; };
             if (window.ShowDialog() != true)
             {
@@ -240,7 +265,7 @@ namespace PlayniteToolkit
             {
                 if (summary.Contains("\n"))
                 {
-                    api.Dialogs.ShowMessage("Nothing to change. " + summary, Title);
+                    Dlg.Say(api, "Nothing to Change", summary);
                 }
                 else
                 {
@@ -273,7 +298,7 @@ namespace PlayniteToolkit
 
             if (summary.Contains("\n"))
             {
-                api.Dialogs.ShowMessage(count + " image(s) changed, " + summary + "\n\nThe old pictures are in:\n" + backupDir, Title);
+                Dlg.Say(api, "Images Changed", count + " image(s) changed, " + summary + "\n\nThe old pictures are in:\n" + backupDir);
             }
             else
             {

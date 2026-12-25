@@ -139,7 +139,7 @@ namespace PlayniteToolkit
                 }
                 catch (Exception ex)
                 {
-                    api.Dialogs.ShowErrorMessage("That file couldn't be read as an icon:\n" + ex.Message, DialogTitle);
+                    Dlg.Say(api, "Couldn't Read That Icon", ex.Message);
                     return;
                 }
 
@@ -161,10 +161,10 @@ namespace PlayniteToolkit
                 current = "Playnite";
             }
 
-            var res = api.Dialogs.SelectString("Name to show on the taskbar and title bar:", DialogTitle, current);
-            if (res != null && res.Result && !string.IsNullOrWhiteSpace(res.SelectedString))
+            var res = Dlg.Input(api, "Window Name", "Shown on the taskbar and title bar.", current);
+            if (!string.IsNullOrWhiteSpace(res))
             {
-                File.WriteAllText(Path.Combine(dir, "name.txt"), res.SelectedString.Trim());
+                File.WriteAllText(Path.Combine(dir, "name.txt"), res.Trim());
             }
 
             Apply();
@@ -181,7 +181,7 @@ namespace PlayniteToolkit
                 }
             }
 
-            api.Dialogs.ShowMessage("Cleared. Restart Playnite to get the default icon and name back.", DialogTitle);
+            Dlg.Say(api, "Cleared", "Restart Playnite to get the default icon and name back.");
         }
     }
 }

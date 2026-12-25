@@ -30,6 +30,8 @@ namespace PlayniteToolkit
             public int? RegionMonths;    // null = leave as it is
             public string OldStatus;     // null = still the same status, only older or younger
             public string NewStatus;
+            public string Was;           // for the preview: the status, or else the age
+            public string Becomes;
         }
 
         private readonly IPlayniteAPI api;
@@ -174,31 +176,38 @@ namespace PlayniteToolkit
         {
             var problems = new List<string>();
             var changes = Find(problems);
-            var lines = changes.Select(c => c.Line).ToList();
+            var body = new DockPanel();
             if (problems.Count > 0)
             {
-                lines.Add(string.Empty);
-                lines.Add("Not changed:");
-                lines.AddRange(problems);
+                var left = new StackPanel();
+                Dlg.AddGroup(left, "Not Changed", null, problems.Select(p => new[] { p }).ToList());
+                var scroll = PageParts.Scroll(left);
+                scroll.MaxHeight = 150;
+                var tile = Dlg.Tile(scroll, new Thickness(14, 12, 14, 12));
+                tile.Margin = new Thickness(0, changes.Count > 0 ? 12 : 0, 0, 0);
+                DockPanel.SetDock(tile, Dock.Bottom);
+                body.Children.Add(tile);
             }
 
-            if (lines.Count == 0)
+            if (changes.Count > 0)
             {
-                lines.Add("Every app is already up to date.");
+                var table = new Dlg.Table(new double[] { 0, 190, 200 }, "App", "Now", "Becomes");
+                foreach (var change in changes)
+                {
+                    table.Add(Dlg.OneLine(change.Game.Name), Dlg.OneLine(change.Was, true), Dlg.OneLine(change.Becomes));
+                }
+
+                body.Children.Add(table.Element);
             }
 
-            const string xaml =
-                "<DockPanel xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
-                "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Width='720' Height='480' Margin='12'>" +
-                "<StackPanel DockPanel.Dock='Bottom' Orientation='Horizontal' HorizontalAlignment='Right' Margin='0,10,0,0'>" +
-                "<Button x:Name='btnOk' Content='Apply and keep up to date' Padding='14,5' Margin='0,0,8,0'/>" +
-                "<Button Content='Cancel' IsCancel='True' Padding='14,5'/></StackPanel>" +
-                "<TextBox x:Name='txt' IsReadOnly='True' VerticalScrollBarVisibility='Auto' TextWrapping='Wrap'/>" +
-                "</DockPanel>";
-
-            var result = Util.ShowXamlDialog(api, "App ages - " + changes.Count + " to update", xaml,
-                c => ((TextBox)c.FindName("txt")).Text = string.Join(Environment.NewLine, lines.ToArray()));
-            if (result == null)
+            var ok = new Button { Content = changes.Count == 0 ? "Keep Up to Date" : "Apply and Keep Up to Date", Tag = Look.Primary };
+            var window = Dlg.Shell(api, "App Ages", changes.Count == 0 ? "Every app is already up to date."
+                : changes.Count + (changes.Count == 1 ? " app would change." : " apps would change."), body, null, ok, new Button { Content = "Cancel", IsCancel = true });
+            window.Width = 720;
+            window.MaxHeight = SystemParameters.WorkArea.Height * 0.85;
+            window.SizeToContent = SizeToContent.Height;
+            ok.Click += delegate { window.DialogResult = true; };
+            if (window.ShowDialog() != true)
             {
                 return;
             }
@@ -274,11 +283,20 @@ namespace PlayniteToolkit
                     change.RegionMonths = step;
                     var old = current.Count == 0 ? "(no age)" : string.Join(", ", current.Select(r => r.Name).ToArray());
                     var existing = FindRegion(step);
-                    parts.Add(old + " -> " + (existing != null ? existing.Name : RegionName(step)));
+                    var wanted = existing != null ? existing.Name : RegionName(step);
+                    parts.Add(old + " -> " + wanted);
+                    change.Was = current.Count == 0 ? "Not set" : old;
+                    change.Becomes = wanted;
                 }
 
                 if (parts.Count > 0)
                 {
+                    if (change.NewStatus != null)
+                    {
+                        change.Was = change.OldStatus;
+                        change.Becomes = change.NewStatus;
+                    }
+
                     change.Line = game.Name + ":  " + string.Join(";  ", parts.ToArray());
                     changes.Add(change);
                 }

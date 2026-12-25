@@ -575,13 +575,13 @@ namespace PlayniteToolkit
 
             if (problems.Count > 0)
             {
-                api.Dialogs.ShowErrorMessage(string.Join("\n", problems.ToArray()), "Search Sites");
+                Dlg.Say(api, "Not Saved Yet", string.Join("\n", problems.ToArray()));
                 return null;
             }
 
             if (result.Count == 0)
             {
-                api.Dialogs.ShowErrorMessage("Add at least one site.", "Search Sites");
+                Dlg.Say(api, "Not Saved Yet", "Add at least one site.");
                 return null;
             }
 
@@ -732,7 +732,7 @@ namespace PlayniteToolkit
                         if (image == null)
                         {
                             File.Delete(target);
-                            api.Dialogs.ShowErrorMessage("That picture couldn't be read. Try a PNG, JPG, GIF, BMP or ICO file.", "Search Sites");
+                            Dlg.Say(api, "Couldn't Read That Picture", "Try a PNG, JPG, GIF, BMP or ICO file.");
                             return;
                         }
 
@@ -742,7 +742,7 @@ namespace PlayniteToolkit
                     catch (Exception ex)
                     {
                         Util.Log("Couldn't copy icon: " + ex.Message);
-                        api.Dialogs.ShowErrorMessage("Couldn't copy that picture:\n" + ex.Message, "Search Sites");
+                        Dlg.Say(api, "Couldn't Copy That Picture", ex.Message);
                     }
                 };
                 clear.Click += delegate
@@ -783,7 +783,7 @@ namespace PlayniteToolkit
                 x.Click += delegate
                 {
                     var label = row.Name.Text.Trim().Length > 0 ? row.Name.Text.Trim() : "this empty line";
-                    if (api.Dialogs.ShowMessage("Delete " + label + " from your search sites?", "Search Sites", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                    if (Dlg.Ask(api, "Delete This Site?", label + " is removed when you save.", "Delete", "Cancel") == 0)
                     {
                         panel.Children.Remove(row.Line);
                         rows.Remove(row);
@@ -839,7 +839,7 @@ namespace PlayniteToolkit
             cancel.Click += delegate { window.DialogResult = false; };
             reset.Click += delegate
             {
-                if (api.Dialogs.ShowMessage("Replace your list with the default sites? Their icons are cleared.", "Search Sites", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                if (Dlg.Ask(api, "Use the Default Sites?", "Your list is replaced and its icons are cleared.", "Replace", "Cancel") == 0)
                 {
                     fill(Defaults());
                 }

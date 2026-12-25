@@ -207,7 +207,7 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 Util.Log("ERROR: " + ex.GetType().Name + ": " + ex.Message + " | " + (ex.StackTrace ?? string.Empty).Split('\n').FirstOrDefault());
-                api.Dialogs.ShowErrorMessage("Something went wrong:\n" + ex.Message, ToolkitPlugin.Title);
+                Dlg.Say(api, "Something Went Wrong", ex.Message);
             }
         }
 

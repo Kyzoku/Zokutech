@@ -825,20 +825,20 @@ namespace PlayniteToolkit
         {
             while (true)
             {
-                var answer = api.Dialogs.SelectString("GitHub page or owner/name for " + game.Name + ":", ToolkitPlugin.Title, repo ?? string.Empty);
-                if (!answer.Result)
+                var answer = Dlg.Input(api, "GitHub Project of " + game.Name, "Its GitHub page or owner/name, like ShareX/ShareX.", repo, "OK");
+                if (answer == null)
                 {
                     return null;
                 }
 
-                var text = Regex.Replace(answer.SelectedString.Trim(), @"^(https?://)?(www\.)?github\.com/|^github:", string.Empty, RegexOptions.IgnoreCase);
+                var text = Regex.Replace(answer.Trim(), @"^(https?://)?(www\.)?github\.com/|^github:", string.Empty, RegexOptions.IgnoreCase);
                 var match = Regex.Match(text, @"^([\w.\-]+/[\w.\-]+)");
                 if (match.Success)
                 {
                     return Regex.Replace(match.Groups[1].Value, @"\.git$", string.Empty);
                 }
 
-                repo = answer.SelectedString;
+                repo = answer;
                 Dlg.Say(api, "That Isn't a GitHub Project", "It should look like ShareX/ShareX or https://github.com/ShareX/ShareX.");
             }
         }
@@ -1396,8 +1396,8 @@ namespace PlayniteToolkit
             var changeVersion = new Button { Content = "Change...", Padding = new Thickness(14, 5, 14, 5) };
             changeVersion.Click += delegate
             {
-                var answer = api.Dialogs.SelectString("The version of " + game.Name + " that is really in its folder:", ToolkitPlugin.Title, game.Version ?? string.Empty);
-                var version = answer.Result ? answer.SelectedString.Trim() : string.Empty;
+                var answer = Dlg.Input(api, "Version of " + game.Name, "The one that is really in its folder.", game.Version);
+                var version = (answer ?? string.Empty).Trim();
                 if (version.Length > 0 && version != game.Version)
                 {
                     SetVersion(game, version, null);

@@ -217,7 +217,7 @@ namespace PlayniteToolkit
         {
             if (Interlocked.CompareExchange(ref busy, 1, 0) != 0)
             {
-                api.Dialogs.ShowMessage("The LaunchBox database is already being updated.", Title);
+                Dlg.Say(api, "Already Updating", "The LaunchBox database is already being updated.");
                 return;
             }
 
@@ -259,7 +259,7 @@ namespace PlayniteToolkit
             }
             else if (problem != null)
             {
-                api.Dialogs.ShowErrorMessage("The database couldn't be updated. The one you had is unchanged.\n\n" + problem, Title);
+                Dlg.Say(api, "Couldn't Update the Database", "The one you had is unchanged.\n\n" + problem);
             }
             else if (counts != null)
             {

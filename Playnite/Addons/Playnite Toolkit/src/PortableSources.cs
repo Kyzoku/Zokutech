@@ -536,14 +536,13 @@ namespace PlayniteToolkit
             var text = current == null ? FileAddress(source) ?? PortableFiles.FillAddress(KnownAddress(source) ?? string.Empty, newest) : PortableFiles.FillAddress(current, newest);
             while (true)
             {
-                var answer = api.Dialogs.SelectString("Link of the portable download for " + game.Name + " (right-click the download button on its site and copy the link). Newest version: " + newest,
-                    ToolkitPlugin.Title, text);
-                if (!answer.Result)
+                var answer = Dlg.Input(api, "Download Link of " + game.Name, "On its site, right-click the portable download and copy the link. Newest version: " + newest, text, "OK");
+                if (answer == null)
                 {
                     return null;
                 }
 
-                text = answer.SelectedString.Trim();
+                text = answer.Trim();
                 Uri uri;
                 if (!Uri.TryCreate(text, UriKind.Absolute, out uri) || uri.Scheme != "https")
                 {

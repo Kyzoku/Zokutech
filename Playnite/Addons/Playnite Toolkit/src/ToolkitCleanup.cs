@@ -467,7 +467,7 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 Util.Log("Clean up: " + ex.Message);
-                api.Dialogs.ShowErrorMessage("The clean-up didn't finish:\n" + ex.Message, ToolkitPlugin.Title);
+                Dlg.Say(api, "The Clean-Up Didn't Finish", ex.Message);
             }
         }
 

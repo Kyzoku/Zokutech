@@ -327,7 +327,7 @@ namespace PlayniteToolkit
                 }
                 catch (Exception ex)
                 {
-                    api.Dialogs.ShowErrorMessage("Windows couldn't read that picture. Save it as PNG or JPG and try again.\n\n" + ex.Message, Title);
+                    Dlg.Say(api, "Couldn't Read That Picture", "Save it as PNG or JPG and try again.\n\n" + ex.Message);
                 }
             }
 
@@ -810,7 +810,7 @@ namespace PlayniteToolkit
                     pickFor(kind).Take(api, path, path.StartsWith(pasted, StringComparison.OrdinalIgnoreCase) ? "Pasted picture" : System.IO.Path.GetFileName(path));
                 }
             };
-            Action<string> problem = text => api.Dialogs.ShowMessage(text, Title);
+            Action<string> problem = text => Dlg.Say(api, "Couldn't Use That", text);
             ImageInput.AllowDrop(root, pasted, take, problem);
             ImageInput.AllowPaste(root, pasted, take, problem);
 
@@ -901,7 +901,7 @@ namespace PlayniteToolkit
                 catch (Exception ex)
                 {
                     Util.Log("Set Image: saving failed: " + ex.Message);
-                    api.Dialogs.ShowErrorMessage("Couldn't make that picture, so nothing was saved.\n\n" + ex.Message, Title);
+                    Dlg.Say(api, "Nothing Was Saved", "The picture couldn't be made.\n\n" + ex.Message);
                     return;
                 }
 

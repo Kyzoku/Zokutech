@@ -8,7 +8,7 @@ namespace PlayniteToolkit
     /// The shared look for the Toolkit's pages and pop-up windows: the same see-through tile with the neutral border,
     /// and the same text box and list styles as the Dashboard and Games page. Colors come from <see cref="Tk"/>.
     /// </summary>
-    internal static class Dlg
+    internal static partial class Dlg
     {
         private const string StyleXaml = @"
 <ResourceDictionary xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
@@ -242,10 +242,16 @@ namespace PlayniteToolkit
         /// </summary>
         public static int Ask(Playnite.SDK.IPlayniteAPI api, string heading, string text, params string[] buttons)
         {
+            if (Application.Current != null && !Application.Current.Dispatcher.CheckAccess())
+            {
+                // asked from a background job
+                return (int)Application.Current.Dispatcher.Invoke(new System.Func<int>(() => Ask(api, heading, text, buttons)));
+            }
+
             var result = -1;
             var window = api.Dialogs.CreateWindow(new Playnite.SDK.WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = false });
             Look.Apply(window);
-            window.Title = ToolkitPlugin.Title;
+            window.Title = heading; // its own title: tools like WindowManager size the main window by "Playnite Toolkit"
             window.SizeToContent = SizeToContent.WidthAndHeight;
             window.ResizeMode = ResizeMode.NoResize;
             // sit on top of whichever Toolkit window is open now, not behind it
@@ -261,6 +267,7 @@ namespace PlayniteToolkit
 
             window.Owner = owner ?? Host ?? api.Dialogs.GetCurrentAppWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            window.Loaded += delegate { WindowSize.IntoView(window); };
 
             var root = new StackPanel { Margin = new Thickness(18), MinWidth = 420, MaxWidth = 560 };
             var head = Ui.Text(heading);
@@ -332,7 +339,14 @@ namespace PlayniteToolkit
         /// <summary>A message with one OK button.</summary>
         public static void Say(Playnite.SDK.IPlayniteAPI api, string heading, string text)
         {
-            Ask(api, heading, text, "OK");
+            try
+            {
+                Ask(api, heading, text, "OK");
+            }
+            catch (System.Exception)
+            {
+                api.Dialogs.ShowMessage(text, ToolkitPlugin.Title); // Playnite's own box always works
+            }
         }
 
         /// <summary>
@@ -344,9 +358,10 @@ namespace PlayniteToolkit
         {
             var window = api.Dialogs.CreateWindow(new Playnite.SDK.WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
             Look.Apply(window);
-            window.Title = ToolkitPlugin.Title;
+            window.Title = heading; // its own title: tools like WindowManager size the main window by "Playnite Toolkit"
             window.Owner = Front(api);
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            window.Loaded += delegate { WindowSize.IntoView(window); };
 
             var root = new DockPanel { Margin = new Thickness(16) };
             var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };

@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Newtonsoft.Json.Linq;
 using Playnite.SDK;
 using Playnite.SDK.Models;
@@ -285,8 +286,8 @@ namespace PlayniteToolkit
                 return;
             }
 
-            var good = new List<string>();
-            var left = new List<string>();
+            var good = new List<string[]>();
+            var left = new List<string[]>();
             try
             {
                 api.Dialogs.ActivateGlobalProgress(progress =>
@@ -305,7 +306,7 @@ namespace PlayniteToolkit
                         var temp = Util.NewTempDir();
                         try
                         {
-                            good.Add(game.Name + ": " + SetUpAlone(game, temp, log, progress.CancelToken, Percent(progress, title + "\nDownloading")));
+                            good.Add(new[] { game.Name, SetUpAlone(game, temp, log, progress.CancelToken, Percent(progress, title + "\nDownloading")) });
                         }
                         catch (OperationCanceledException)
                         {
@@ -313,7 +314,7 @@ namespace PlayniteToolkit
                         }
                         catch (Exception ex)
                         {
-                            left.Add(game.Name + ": " + Explain(ex));
+                            left.Add(new[] { game.Name, Explain(ex) });
                         }
                         finally
                         {
@@ -329,16 +330,13 @@ namespace PlayniteToolkit
                 Interlocked.Exchange(ref portableBusy, 0);
             }
 
-            var report = new List<string>();
-            AddSection(report, "Set up (" + good.Count + ")", good);
-            AddSection(report, "Left for you (" + left.Count + "): click the app's name, then Set Up Updates", left);
-            Util.Log("Set Up All: " + string.Join(" | ", report.ToArray()));
-            Window("Set Up Updates - " + good.Count + " of " + games.Count, string.Empty, new TextBox
+            Util.Log("Set Up All: " + string.Join(" | ", good.Select(g => "set up " + g[0] + ": " + g[1]).Concat(left.Select(l => "left " + l[0] + ": " + l[1])).ToArray()));
+            Results("Set Up Updates", good.Count + left.Count == 0 ? "Stopped; nothing was set up."
+                : good.Count + " of " + games.Count + " set up." + (left.Count > 0 ? " For the rest, click the app's name, then Set Up Updates." : string.Empty), panel =>
             {
-                Text = report.Count == 0 ? "Stopped; nothing was set up." : string.Join(Environment.NewLine, report.ToArray()),
-                IsReadOnly = true,
-                TextWrapping = TextWrapping.Wrap
-            }, "OK", null, null);
+                Dlg.AddGroup(panel, "Set Up", new SolidColorBrush(Ui.Good), good);
+                Dlg.AddGroup(panel, "Left for You", new SolidColorBrush(Ui.Warn), left);
+            });
         }
 
         /// <summary>Portable Setup without the window. Throws with the reason when anything needs a decision.</summary>
@@ -791,21 +789,17 @@ namespace PlayniteToolkit
 
             var again = false;
             var ticks = new List<CheckBox>();
-            var list = new StackPanel();
+            var list = new Dlg.Table(new double[] { 34, 190, 0, 120, 120 }, string.Empty, "App", "Source", "Yours", "Newest");
             foreach (var hit in hits)
             {
-                var tick = new CheckBox { IsChecked = true, Margin = new Thickness(0, 4, 0, 4), Content = new TextBlock
-                {
-                    Text = hit.Item1.Name + "   (yours " + (string.IsNullOrEmpty(hit.Item1.Version) ? "none" : hit.Item1.Version) + ", newest " + (hit.Item3.Version ?? "a newer build") + ")\n" + hit.Item2,
-                    TextWrapping = TextWrapping.Wrap
-                } };
-                tick.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+                var tick = new CheckBox { IsChecked = true };
                 ticks.Add(tick);
-                list.Children.Add(tick);
+                list.Add(tick, Dlg.OneLine(hit.Item1.Name), Dlg.OneLine(hit.Item2), Dlg.OneLine(string.IsNullOrEmpty(hit.Item1.Version) ? "None" : hit.Item1.Version, true),
+                    Dlg.OneLine(hit.Item3.Version ?? "A newer build"));
             }
 
-            if (!Window("Sources Found - " + hits.Count + " of " + apps.Count, "Ticked ones are used from now on. Unticked ones are remembered as wrong and aren't offered again; those apps stay on Manual.", list, "Save",
-                turnedDown > 0 ? "Offer " + turnedDown + " Turned Down Again" : null, () => again = true, false, ticks))
+            if (!Window("Sources Found", hits.Count + " of " + apps.Count + " apps. Ticked ones are used from now on. Unticked ones aren't offered again.", list.Element, 940, "Save",
+                turnedDown > 0 ? "Offer " + turnedDown + " Turned Down Again" : null, () => again = true, ticks))
             {
                 if (again)
                 {

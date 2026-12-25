@@ -178,16 +178,13 @@ namespace PlayniteToolkit
 
         private void PreviewArt(ArtPainter painter, ArtState art, List<ArtRow> rows, List<string> missing)
         {
-            var window = api.Dialogs.CreateWindow(new WindowCreationOptions { ShowMinimizeButton = false, ShowMaximizeButton = true });
-            Look.Apply(window);
-            var apply = false;
-            var side = new ListBox();
+            var side = Dlg.Rows(new ListBox());
             var details = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
-            var ok = DialogButton("Apply Ticked");
+            var ok = new Button { Content = "Apply Ticked", Tag = Look.Primary };
             Action count = () =>
             {
                 var ticked = rows.Count(r => !r.Skip);
@@ -206,10 +203,9 @@ namespace PlayniteToolkit
                 tick.Unchecked += delegate { current.Skip = true; count(); };
                 ticks.Add(tick);
 
-                var name = Note(row.Game.Name);
-                var note = Note(row.Note == null ? string.Empty : "small logo");
-                note.FontSize = 11;
-                note.Opacity = 0.7;
+                var name = Dlg.OneLine(row.Game.Name);
+                name.VerticalAlignment = VerticalAlignment.Center;
+                var note = Ui.Muted(row.Note == null ? string.Empty : "Small logo");
                 note.Margin = new Thickness(8, 0, 0, 0);
                 note.VerticalAlignment = VerticalAlignment.Center;
                 notes[row] = note;
@@ -224,7 +220,7 @@ namespace PlayniteToolkit
                 {
                     Content = line,
                     Tag = row,
-                    Padding = new Thickness(6),
+                    Padding = new Thickness(8, 6, 8, 6),
                     HorizontalContentAlignment = HorizontalAlignment.Stretch
                 });
             }
@@ -236,24 +232,17 @@ namespace PlayniteToolkit
                 if (item != null)
                 {
                     var row = (ArtRow)item.Tag;
-                    details.Content = ArtDetails(painter, row, timers, () => notes[row].Text = row.Note == null ? string.Empty : "small logo");
+                    details.Content = ArtDetails(painter, row, timers, () => notes[row].Text = row.Note == null ? string.Empty : "Small logo");
                     details.ScrollToTop();
                 }
             };
 
             // left: search, select all, the apps, the logos folder
-            var search = new TextBox { Padding = new Thickness(6, 4, 6, 4) };
-            var hint = Note("Search apps...");
-            hint.Opacity = 0.5;
-            hint.IsHitTestVisible = false;
-            hint.Margin = new Thickness(10, 0, 0, 0);
-            hint.VerticalAlignment = VerticalAlignment.Center;
-            var searchBox = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            searchBox.Children.Add(search);
-            searchBox.Children.Add(hint);
+            var search = Dlg.Field(new TextBox());
+            var searchBox = Dlg.Hint(search, "Search apps...");
+            searchBox.Margin = new Thickness(0, 0, 0, 9);
             search.TextChanged += delegate
             {
-                hint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
                 foreach (ListBoxItem item in side.Items)
                 {
                     item.Visibility = ((ArtRow)item.Tag).Game.Name.IndexOf(search.Text.Trim(), StringComparison.OrdinalIgnoreCase) >= 0
@@ -281,25 +270,32 @@ namespace PlayniteToolkit
             select.Children.Add(none);
 
             var bottom = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-            var needed = missing.Count == 0 ? string.Empty : "Need a logo:\n" + string.Join("\n", missing.ToArray());
+            Func<UIElement> needed = () =>
+            {
+                var panel = new StackPanel();
+                Dlg.AddGroup(panel, "Need a Logo", null, missing.Select(m => new[] { m }).ToList());
+                return Dlg.Tile(panel, new Thickness(14, 12, 14, 12));
+            };
             if (missing.Count > 0)
             {
                 var show = DialogButton("Need a Logo (" + missing.Count + ")");
                 show.Margin = new Thickness(0, 0, 0, 8);
+                show.HorizontalAlignment = HorizontalAlignment.Left;
                 show.Click += delegate
                 {
                     side.SelectedItem = null;
-                    details.Content = Note(needed);
+                    details.Content = needed();
                 };
                 bottom.Children.Add(show);
             }
 
             var logos = DialogButton("Open Logos Folder");
             logos.Margin = new Thickness(0);
+            logos.HorizontalAlignment = HorizontalAlignment.Left;
             logos.Click += delegate { OpenLogos(); };
             bottom.Children.Add(logos);
 
-            var left = new DockPanel { Width = 280, Margin = new Thickness(0, 0, 14, 0) };
+            var left = new DockPanel();
             DockPanel.SetDock(searchBox, Dock.Top);
             DockPanel.SetDock(select, Dock.Top);
             DockPanel.SetDock(bottom, Dock.Bottom);
@@ -308,34 +304,13 @@ namespace PlayniteToolkit
             left.Children.Add(bottom);
             left.Children.Add(side);
 
-            var buttons = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 10, 0, 0)
-            };
-            ok.Click += delegate
-            {
-                apply = true;
-                window.Close();
-            };
-            var cancel = DialogButton("Cancel");
-            cancel.IsCancel = true;
-            cancel.Margin = new Thickness(0);
-            buttons.Children.Add(ok);
-            buttons.Children.Add(cancel);
-
-            var help = Note("Ticked apps get these images; your current ones are backed up first. Changes redraw by themselves. " +
-                "Click a picture to enlarge it.");
-            help.Margin = new Thickness(0, 0, 0, 10);
-            var panel = new DockPanel { Margin = new Thickness(12) };
-            DockPanel.SetDock(help, Dock.Top);
-            DockPanel.SetDock(buttons, Dock.Bottom);
-            DockPanel.SetDock(left, Dock.Left);
-            panel.Children.Add(help);
-            panel.Children.Add(buttons);
-            panel.Children.Add(left);
-            panel.Children.Add(details);
+            var tile = Dlg.Tile(left, new Thickness(12));
+            tile.Width = 280;
+            tile.Margin = new Thickness(0, 0, 14, 0);
+            var body = new DockPanel();
+            DockPanel.SetDock(tile, Dock.Left);
+            body.Children.Add(tile);
+            body.Children.Add(details);
 
             count();
             if (rows.Count > 0)
@@ -344,18 +319,18 @@ namespace PlayniteToolkit
             }
             else
             {
-                details.Content = Note(needed.Length > 0 ? needed : "Nothing to draw.");
+                details.Content = missing.Count > 0 ? needed() : Note("Nothing to draw.");
             }
 
-            window.Title = "App Images - " + rows.Count + " ready";
-            window.Content = panel;
+            var window = Dlg.Shell(api, "App Images", "Ticked apps get these images. The current ones are backed up first.", body, null,
+                ok, new Button { Content = "Cancel", IsCancel = true });
             window.Width = Math.Min(1100, SystemParameters.WorkArea.Width * 0.95);
-            window.Height = Math.Min(760, SystemParameters.WorkArea.Height * 0.9);
-            window.MinWidth = 800;
+            window.Height = Math.Min(790, SystemParameters.WorkArea.Height * 0.9);
+            window.MinWidth = 960;
             window.MinHeight = 500;
-            window.Owner = api.Dialogs.GetCurrentAppWindow();
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            window.ShowDialog();
+            WindowSize.Keep(window, "app-images");
+            ok.Click += delegate { window.DialogResult = true; };
+            var apply = window.ShowDialog() == true;
             timers.ForEach(t => t.Stop()); // nothing may draw while DrawRest does
 
             if (apply)
@@ -399,10 +374,14 @@ namespace PlayniteToolkit
                 }
             };
 
-            var name = Note(row.Game.Name);
-            name.FontSize = 18;
-            name.FontWeight = FontWeights.Bold;
-            name.Margin = new Thickness(0, 0, 0, 8);
+            var name = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var title = Ui.Bold(row.Game.Name);
+            title.FontSize = 15;
+            title.Margin = new Thickness(0, 0, 10, 0);
+            name.Children.Add(title);
+            var tip = Ui.Muted("Click a picture to enlarge it.");
+            tip.VerticalAlignment = VerticalAlignment.Bottom;
+            name.Children.Add(tip);
 
             var look = new ComboBox { Width = 110, Margin = new Thickness(6, 0, 16, 0) };
             look.Items.Add("Gradient");
@@ -429,10 +408,18 @@ namespace PlayniteToolkit
             };
 
             // blank = the color taken from the logo; applied on Enter or when you leave the box
-            var color = new TextBox { Text = row.Color ?? string.Empty, Width = 90, Margin = new Thickness(6, 0, 8, 0) };
+            var color = Dlg.Field(new TextBox { Text = row.Color ?? string.Empty });
+            var colorBox = Dlg.Hint(color, "From logo");
+            colorBox.Width = 104;
+            colorBox.Margin = new Thickness(8, 0, 8, 0);
             var swatch = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(5) };
-            Action showColor = () => swatch.Background = row.Color == null
-                ? null : new SolidColorBrush((Color)ColorConverter.ConvertFromString(row.Color));
+            swatch.BorderBrush = Tk.TileBorderBrush;
+            swatch.BorderThickness = new Thickness(1);
+            Action showColor = () =>
+            {
+                swatch.Visibility = row.Color == null ? Visibility.Collapsed : Visibility.Visible;
+                swatch.Background = row.Color == null ? null : new SolidColorBrush((Color)ColorConverter.ConvertFromString(row.Color));
+            };
             Action useColor = () =>
             {
                 var wanted = color.Text.Trim();
@@ -463,7 +450,7 @@ namespace PlayniteToolkit
             };
             showColor();
 
-            var choices = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var choices = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
             if (painter.HasCircuit)
             {
                 var lookLabel = Note("Look");
@@ -479,17 +466,26 @@ namespace PlayniteToolkit
             choices.Children.Add(styleLabel);
             choices.Children.Add(style);
             choices.Children.Add(colorLabel);
-            choices.Children.Add(color);
+            choices.Children.Add(colorBox);
             choices.Children.Add(swatch);
 
+            Action<Panel, Image, string> show = (into, picture, label) =>
+            {
+                picture.Margin = new Thickness(0);
+                picture.HorizontalAlignment = HorizontalAlignment.Left;
+                into.Children.Add(picture);
+                var below = Ui.Muted(label);
+                below.FontSize = 11;
+                below.Margin = new Thickness(0, 3, 0, 8);
+                into.Children.Add(below);
+            };
             var stacked = new StackPanel();
-            header.Margin = new Thickness(0, 0, 0, 8);
-            header.HorizontalAlignment = HorizontalAlignment.Left;
-            stacked.Children.Add(header);
-            stacked.Children.Add(background);
-            var pictures = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-            cover.VerticalAlignment = VerticalAlignment.Top;
-            pictures.Children.Add(cover);
+            show(stacked, header, "Header");
+            show(stacked, background, "Background");
+            var tall = new StackPanel { Margin = new Thickness(0, 0, 14, 0) };
+            show(tall, cover, "Cover");
+            var pictures = new StackPanel { Orientation = Orientation.Horizontal };
+            pictures.Children.Add(tall);
             pictures.Children.Add(stacked);
 
             // redraw once a slider has rested for a moment
@@ -507,24 +503,30 @@ namespace PlayniteToolkit
                 timer.Start();
             };
 
+            var top = new StackPanel();
+            top.Children.Add(name);
+            top.Children.Add(pictures);
             var panel = new StackPanel();
-            panel.Children.Add(name);
             panel.Children.Add(choices);
-            panel.Children.Add(pictures);
-            panel.Children.Add(SizeSlider("Header logo", row.HeaderLogo, value =>
+            panel.Children.Add(SizeSlider("Header Logo", row.HeaderLogo, value =>
             {
                 row.HeaderLogo = value;
                 later();
             }));
-            panel.Children.Add(SizeSlider("Cover logo", row.CoverLogo, value =>
+            panel.Children.Add(SizeSlider("Cover Logo", row.CoverLogo, value =>
             {
                 row.CoverLogo = value;
                 later();
             }));
             problem.Margin = new Thickness(0, 8, 0, 0);
-            panel.Children.Add(problem);
+            var page = new StackPanel();
+            page.Children.Add(Dlg.Tile(top, new Thickness(14, 12, 14, 6)));
+            var options = Dlg.Tile(panel, new Thickness(14, 12, 14, 12));
+            options.Margin = new Thickness(0, 14, 0, 0);
+            page.Children.Add(options);
+            page.Children.Add(problem);
             redraw();
-            return panel;
+            return page;
         }
 
         /// <summary>Draws the ticked apps you never looked at. False if cancelled.</summary>
@@ -564,7 +566,7 @@ namespace PlayniteToolkit
 
             if (failed.Count > 0)
             {
-                api.Dialogs.ShowMessage("Couldn't draw:\n" + string.Join("\n", failed.ToArray()), ToolkitPlugin.Title);
+                Dlg.Say(api, "Couldn't Draw These", string.Join("\n", failed.ToArray()));
             }
 
             return !cancelled;
@@ -600,9 +602,9 @@ namespace PlayniteToolkit
 
         private static UIElement SizeSlider(string label, double value, Action<double> changed)
         {
-            var panel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 24, 0) };
-            var name = new TextBlock { Text = label, Width = 90, VerticalAlignment = VerticalAlignment.Center };
-            var percent = new TextBlock { Width = 45, VerticalAlignment = VerticalAlignment.Center };
+            var panel = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+            var name = new TextBlock { Text = label, Width = 100, VerticalAlignment = VerticalAlignment.Center };
+            var percent = new TextBlock { Width = 48, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
             name.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
             percent.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
             var slider = new Slider
@@ -610,7 +612,6 @@ namespace PlayniteToolkit
                 Minimum = 0.4,
                 Maximum = 1.3,
                 Value = value,
-                Width = 180,
                 TickFrequency = 0.05,
                 IsSnapToTickEnabled = true,
                 IsMoveToPointEnabled = true,
@@ -623,9 +624,11 @@ namespace PlayniteToolkit
                 percent.Text = Math.Round(slider.Value * 100) + "%";
                 changed(slider.Value);
             };
+            DockPanel.SetDock(name, Dock.Left);
+            DockPanel.SetDock(percent, Dock.Right);
             panel.Children.Add(name);
-            panel.Children.Add(slider);
             panel.Children.Add(percent);
+            panel.Children.Add(slider);
             return panel;
         }
 
@@ -734,7 +737,7 @@ namespace PlayniteToolkit
             }
             else
             {
-                api.Dialogs.ShowMessage("New images on " + done + " app(s).\n\nProblems:\n" + string.Join("\n", failed.ToArray()), ToolkitPlugin.Title);
+                Dlg.Say(api, "Some Apps Had Problems", "New images on " + done + " app(s).\n\nProblems:\n" + string.Join("\n", failed.ToArray()));
             }
         }
 
@@ -980,7 +983,7 @@ namespace PlayniteToolkit
                 return found;
             }
 
-            api.Dialogs.ShowMessage(title + ". The Toolkit keeps a copy.", ToolkitPlugin.Title);
+            Dlg.Say(api, "Choose a File", title + ". The Toolkit keeps a copy.");
             var chosen = api.Dialogs.SelectFile(filter);
             if (string.IsNullOrEmpty(chosen))
             {

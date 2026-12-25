@@ -26,53 +26,55 @@ namespace PlayniteToolkit
 
         private const string Fg = @"Foreground=""{DynamicResource TextBrush}""";
 
-        private static string Head(string text, string name)
+        private static string Head(string text, string name, int top)
         {
-            return "<TextBlock " + Fg + (name == null ? string.Empty : " x:Name=\"" + name + "\"") + " Text=\"" + text + "\" FontSize=\"11\" FontWeight=\"Bold\" Margin=\"0,12,0,6\"/>";
+            return "<TextBlock " + Fg + (name == null ? string.Empty : " x:Name=\"" + name + "\"") + " Text=\"" + text + "\" FontWeight=\"Bold\" Margin=\"0," + top + ",0,7\"/>";
         }
 
-        private static readonly string Xaml = @"
+        internal static readonly string Xaml = @"
 <StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Orientation=""Horizontal"">
-  <StackPanel Width=""540"">
+            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Orientation=""Horizontal"">
+  <StackPanel Width=""560"">
+    " + Dlg.TileOpen + @">
     <StackPanel Orientation=""Horizontal"">
         <Grid Width=""256"" Height=""200"" ClipToBounds=""True"" Cursor=""Cross"" x:Name=""grdSV"" Background=""Transparent"">
             <Image x:Name=""imgSV"" Stretch=""Fill""/>
             <Canvas IsHitTestVisible=""False""><Ellipse x:Name=""dotSV"" Width=""12"" Height=""12"" Stroke=""White"" StrokeThickness=""2""/></Canvas>
         </Grid>
-        <Grid Width=""24"" Height=""200"" Margin=""10,0,0,0"" Cursor=""Hand"" x:Name=""grdHue"" Background=""Transparent"">
+        <Grid Width=""24"" Height=""200"" Margin=""12,0,0,0"" Cursor=""Hand"" x:Name=""grdHue"" Background=""Transparent"">
             <Image x:Name=""imgHue"" Stretch=""Fill""/>
             <Canvas IsHitTestVisible=""False""><Rectangle x:Name=""barHue"" Width=""24"" Height=""5"" Stroke=""White"" StrokeThickness=""1.5""/></Canvas>
         </Grid>
-        <StackPanel Margin=""14,0,0,0"" Width=""220"">
+        <StackPanel Margin=""14,0,0,0"" Width=""222"">
             <Grid Height=""50"">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <Border x:Name=""brdNew"" CornerRadius=""5,0,0,5"" BorderBrush=""#90FFFFFF"" BorderThickness=""1,1,0,1""/>
-                <Border x:Name=""brdOld"" Grid.Column=""1"" CornerRadius=""0,5,5,0"" BorderBrush=""#90FFFFFF"" BorderThickness=""0,1,1,1"" Cursor=""Hand"" ToolTip=""Click to go back to this color""/>
+                <Border x:Name=""brdNew"" CornerRadius=""8,0,0,8"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1,1,0,1""/>
+                <Border x:Name=""brdOld"" Grid.Column=""1"" CornerRadius=""0,8,8,0"" BorderBrush=""@TILEBORDER@"" BorderThickness=""0,1,1,1"" Cursor=""Hand"" ToolTip=""Click to go back to this color""/>
             </Grid>
-            <TextBlock " + Fg + @" Text=""New | Old"" Opacity=""0.7"" FontSize=""12"" HorizontalAlignment=""Center"" Margin=""0,3,0,8""/>
+            <UniformGrid Columns=""2"" Margin=""0,4,0,10"">
+                <TextBlock Foreground=""@MUTED@"" Text=""New"" FontSize=""12"" HorizontalAlignment=""Center""/>
+                <TextBlock Foreground=""@MUTED@"" Text=""Old"" FontSize=""12"" HorizontalAlignment=""Center""/>
+            </UniformGrid>
             <DockPanel>
                 <TextBlock " + Fg + @" Text=""Hex"" Width=""40"" VerticalAlignment=""Center""/>
                 <TextBox x:Name=""txtHex""/>
             </DockPanel>
-            <Button x:Name=""btnPick"" Content=""Pick from Picture"" Padding=""10,3"" Margin=""0,10,0,0""/>
-            <TextBlock " + Fg + @" x:Name=""txtPick"" TextWrapping=""Wrap"" Opacity=""0.7"" FontSize=""12"" Margin=""0,4,0,0""
-                       Text=""Shows the picture you're building; click it to take a color.""/>
         </StackPanel>
     </StackPanel>
-    " + Head("FROM THIS PICTURE", "hdrFromPic") + @"
-    <WrapPanel x:Name=""pnlFromPic""/>
-    " + Head("RECENT", "hdrRecent") + @"
-    <WrapPanel x:Name=""pnlRecent""/>
-    " + Head("BASICS", null) + @"
-    <WrapPanel x:Name=""pnlBasics""/>
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,14,0,0"">
-        <Button x:Name=""btnOk"" Content=""Use This Color"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
+    </Border>
+    " + Dlg.TileOpen + @" Margin=""0,14,0,0"">
+    <StackPanel>
+        " + Head("From This Picture", "hdrFromPic", 0) + @"
+        <WrapPanel x:Name=""pnlFromPic"" Margin=""0,0,0,8""/>
+        " + Head("Recent", "hdrRecent", 0) + @"
+        <WrapPanel x:Name=""pnlRecent"" Margin=""0,0,0,8""/>
+        " + Head("Basics", null, 0) + @"
+        <WrapPanel x:Name=""pnlBasics""/>
     </StackPanel>
+    </Border>
   </StackPanel>
-  <Border x:Name=""brdShot"" Visibility=""Collapsed"" Margin=""20,0,0,0"" VerticalAlignment=""Top"">
-      <Image x:Name=""imgShot"" Stretch=""Uniform"" HorizontalAlignment=""Left"" VerticalAlignment=""Top"" Cursor=""Cross""/>
+  " + Dlg.TileOpen.Replace("<Border ", "<Border x:Name=\"brdShot\" ") + @" Visibility=""Collapsed"" Margin=""14,0,0,0"">
+      <Image x:Name=""imgShot"" Stretch=""Uniform"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"" Cursor=""Cross""/>
   </Border>
 </StackPanel>";
 
@@ -233,8 +235,19 @@ namespace PlayniteToolkit
         public static Color? Show(IPlayniteAPI api, Color start)
         {
             Color chosen = start;
-            var content = Util.ShowXamlDialog(api, "Pick a Color", Xaml, root =>
+            BitmapSource shot = null;
+            try
             {
+                shot = Shot == null ? null : Shot();
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Couldn't copy the preview for the color picker: " + ex.Message);
+            }
+
+            var content = Dlg.FromXaml(api, "Pick a Color", shot == null ? null : "Click the picture on the right to take a color from it.", Xaml, "Use This Color", double.NaN, true, null, root =>
+            {
+                Dlg.Field((TextBox)root.FindName("txtHex"));
                 double hue, sat, val;
                 ToHsv(start, out hue, out sat, out val);
                 var sv = (Image)root.FindName("imgSV");
@@ -358,7 +371,7 @@ namespace PlayniteToolkit
                     foreach (var c in colors)
                     {
                         var color = c;
-                        var chip = new Button { Width = 30, Height = 22, Margin = new Thickness(0, 0, 6, 6), Background = new SolidColorBrush(color), ToolTip = Hex(color), Padding = new Thickness(0) };
+                        var chip = new Button { Width = 28, Height = 26, Margin = new Thickness(0, 0, 6, 6), Background = new SolidColorBrush(color), ToolTip = Hex(color), Padding = new Thickness(0) };
                         chip.Click += delegate { set(color); };
                         panel.Children.Add(chip);
                     }
@@ -369,23 +382,13 @@ namespace PlayniteToolkit
                 if (recent.Count == 0)
                 {
                     ((UIElement)root.FindName("hdrRecent")).Visibility = Visibility.Collapsed;
-                }
-
-                BitmapSource shot = null;
-                try
-                {
-                    shot = Shot == null ? null : Shot();
-                }
-                catch (Exception ex)
-                {
-                    Util.Log("Couldn't copy the preview for the color picker: " + ex.Message);
+                    ((UIElement)root.FindName("pnlRecent")).Visibility = Visibility.Collapsed;
                 }
 
                 if (shot == null)
                 {
                     ((UIElement)root.FindName("hdrFromPic")).Visibility = Visibility.Collapsed;
-                    ((UIElement)root.FindName("btnPick")).Visibility = Visibility.Collapsed;
-                    ((UIElement)root.FindName("txtPick")).Visibility = Visibility.Collapsed;
+                    ((UIElement)root.FindName("pnlFromPic")).Visibility = Visibility.Collapsed;
                 }
                 else
                 {
@@ -393,41 +396,11 @@ namespace PlayniteToolkit
                     var shotPx = Px.From(shot, int.MaxValue);
                     var image = (Image)root.FindName("imgShot");
                     image.Source = shot;
-                    var home = new Point(); // where the window was before the picture opened
-                    ((Button)root.FindName("btnPick")).Click += delegate
-                    {
-                        var holder = (UIElement)root.FindName("brdShot");
-                        var window = Window.GetWindow(root);
-                        if (window == null)
-                        {
-                            return;
-                        }
-
-                        var opening = holder.Visibility != Visibility.Visible;
-                        if (opening)
-                        {
-                            home = WindowSize.Position(window);
-                            // as large as fits beside the controls on this screen
-                            var screen = WindowSize.WorkArea(window);
-                            image.MaxWidth = Math.Max(300, Math.Min(920, screen.Width - 660));
-                            image.MaxHeight = Math.Max(240, Math.Min(760, screen.Height - 110));
-                        }
-
-                        holder.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
-
-                        // move once the window has taken its new size
-                        window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, new Action(() =>
-                        {
-                            if (opening)
-                            {
-                                WindowSize.Center(window);
-                            }
-                            else
-                            {
-                                WindowSize.MoveTo(window, home);
-                            }
-                        }));
-                    };
+                    // as large as fits beside the controls on this screen
+                    var screen = WindowSize.WorkArea(Dlg.Front(api));
+                    image.MaxWidth = Math.Max(300, Math.Min(920, screen.Width - 700));
+                    image.MaxHeight = Math.Max(240, Math.Min(760, screen.Height - 230));
+                    ((UIElement)root.FindName("brdShot")).Visibility = Visibility.Visible;
                     Action<Point> take = p =>
                     {
                         if (image.ActualWidth < 1 || image.ActualHeight < 1)

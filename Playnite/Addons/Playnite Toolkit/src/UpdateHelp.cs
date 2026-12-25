@@ -295,16 +295,16 @@ namespace PlayniteToolkit
             {
                 string source;
                 Load().Sources.TryGetValue(game.Id, out source);
-                var box = new TextBox
+                var box = Dlg.Field(new TextBox
                 {
                     Text = (StepsFor(game, source) ?? string.Empty).Replace("\n", Environment.NewLine),
                     AcceptsReturn = true,
                     TextWrapping = TextWrapping.Wrap,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    Height = 190,
-                    Width = 560
-                };
-                if (!Window("Update Steps - " + game.Name, "How you update it, for example which option to pick in its installer. {folder} becomes the app's folder. Empty means no steps.", box, "Save", null, null))
+                    VerticalContentAlignment = VerticalAlignment.Stretch,
+                    MinHeight = 190
+                });
+                if (!Window("Update Steps: " + game.Name, "How you update it. {folder} becomes the app's folder. Leave empty for no steps.", box, 620, "Save"))
                 {
                     return;
                 }

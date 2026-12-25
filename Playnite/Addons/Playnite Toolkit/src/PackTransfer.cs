@@ -638,7 +638,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
             }
             catch (Exception ex)
             {
-                api.Dialogs.ShowErrorMessage("That zip couldn't be read:\n" + ex.Message, Title);
+                Dlg.Say(api, "Couldn't Read That Zip", ex.Message);
                 return;
             }
 
@@ -757,7 +757,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
             if (error != null)
             {
                 logger.Error(error, "Playnite Toolkit restore failed");
-                api.Dialogs.ShowErrorMessage("Restore failed:\n" + error.Message, Title);
+                Dlg.Say(api, "Restore Failed", error.Message);
                 return;
             }
 
@@ -880,7 +880,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                 dataFolders = ExtensionDataFolders(); // measuring folder sizes can take a moment
             }, new GlobalProgressOptions("Reading themes and add-ons\u2026", false));
 
-            var content = Util.ShowXamlDialog(api, Title, PackXaml, c =>
+            var content = Util.ShowXamlDialog(api, "Pack Theme & Settings", PackXaml, c =>
             {
                 FillCombo((ComboBox)c.FindName("cmbDesktopTheme"), desktopThemes, Util.JsonStringValue(System.IO.Path.Combine(cfg, "config.json"), "Theme"));
                 FillCombo((ComboBox)c.FindName("cmbFullscreenTheme"), fullscreenThemes, Util.JsonStringValue(System.IO.Path.Combine(cfg, "fullscreenConfig.json"), "Theme"));

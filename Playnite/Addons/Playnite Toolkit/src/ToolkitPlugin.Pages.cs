@@ -481,7 +481,7 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 logger.Warn(ex, "Playnite Toolkit: couldn't copy the diagnostics");
-                PlayniteApi.Dialogs.ShowErrorMessage("Couldn't reach the clipboard: " + ex.Message, Title);
+                Dlg.Say(PlayniteApi, "Couldn't Reach the Clipboard", ex.Message);
             }
         }
     }

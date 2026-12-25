@@ -92,7 +92,7 @@ namespace PlayniteToolkit
             }
 
             var anyStore = games.Any(g => g.PluginId != Guid.Empty);
-            var content = Util.ShowXamlDialog(api, Title, ExportXaml, c =>
+            var content = Util.ShowXamlDialog(api, "Export for Another Playnite", ExportXaml, c =>
             {
                 ((System.Windows.Controls.TextBlock)c.FindName("txtHeader")).Text = games.Count == 1 ? "Export 1 Game" : "Export " + games.Count + " Games";
                 if (!anyStore)

@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -70,30 +71,55 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ keys
 
-        private const string SetupXaml = @"
+        private static string KeyRow(string label, string box)
+        {
+            return "<DockPanel Margin=\"0,9,0,0\"><TextBlock Foreground=\"{DynamicResource TextBrush}\" Text=\"" + label + "\" Width=\"120\" VerticalAlignment=\"Center\"/><PasswordBox x:Name=\"" + box + "\"/></DockPanel>";
+        }
+
+        private static string KeyTile(string title, string note, string rows, bool last)
+        {
+            return Dlg.TileOpen + (last ? string.Empty : " Margin=\"0,0,0,12\"") + "><StackPanel><WrapPanel><TextBlock Foreground=\"{DynamicResource TextBrush}\" FontWeight=\"Bold\" Text=\"" + title +
+                "\" Margin=\"0,0,8,0\"/><TextBlock Foreground=\"@MUTED@\" FontSize=\"12\" VerticalAlignment=\"Bottom\" Text=\"" + note + "\"/></WrapPanel>" + rows + "</StackPanel></Border>";
+        }
+
+        internal static string SetupXaml()
+        {
+            return @"
 <StackPanel xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation""
-            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"" Margin=""20"" Width=""460"">
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Steam, GOG and LaunchBox need no key."" Margin=""0,0,0,12""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""SteamGridDB API key (steamgriddb.com - Preferences - API)""/>
-    <PasswordBox x:Name=""boxSgdb"" Margin=""0,4,0,12""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""RAWG API key (rawg.io/apidocs - backgrounds and screenshots only)""/>
-    <PasswordBox x:Name=""boxRawg"" Margin=""0,4,0,12""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" TextWrapping=""Wrap"" Text=""IGDB: leave both empty to use the Twitch client ID and secret saved in Screenshot Gallery.""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Twitch client ID"" Margin=""0,8,0,0""/>
-    <PasswordBox x:Name=""boxId"" Margin=""0,4,0,8""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Text=""Twitch client secret""/>
-    <PasswordBox x:Name=""boxSecret"" Margin=""0,4,0,8""/>
-    <TextBlock Foreground=""{DynamicResource TextBrush}"" Opacity=""0.7"" TextWrapping=""Wrap"" Text=""A box left empty keeps what is already saved. Keys are encrypted for this Windows account.""/>
-    <StackPanel Orientation=""Horizontal"" HorizontalAlignment=""Right"" Margin=""0,14,0,0"">
-        <Button x:Name=""btnOk"" Content=""Save"" IsDefault=""True"" Padding=""15,5"" Margin=""0,0,10,0""/>
-        <Button Content=""Cancel"" IsCancel=""True"" Padding=""15,5""/>
-    </StackPanel>
-</StackPanel>";
+            xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
+    <StackPanel.Resources>
+        <Style TargetType=""PasswordBox"">
+            <Setter Property=""Foreground"" Value=""{DynamicResource TextBrush}""/>
+            <Setter Property=""CaretBrush"" Value=""{DynamicResource TextBrush}""/>
+            <Setter Property=""Padding"" Value=""8,5""/>
+            <Setter Property=""Template"">
+                <Setter.Value>
+                    <ControlTemplate TargetType=""PasswordBox"">
+                        <Border x:Name=""bd"" CornerRadius=""8"" Background=""@TILE@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"" MinHeight=""30"">
+                            <ScrollViewer x:Name=""PART_ContentHost"" Margin=""{TemplateBinding Padding}"" VerticalAlignment=""Center""/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property=""IsKeyboardFocused"" Value=""True"">
+                                <Setter TargetName=""bd"" Property=""BorderBrush"" Value=""@ACCENT@""/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </StackPanel.Resources>
+" + KeyTile("SteamGridDB", "steamgriddb.com, Preferences, API", KeyRow("API Key", "boxSgdb"), false)
+  + KeyTile("RAWG", "rawg.io/apidocs. Backgrounds and screenshots only.", KeyRow("API Key", "boxRawg"), false)
+  + KeyTile("IGDB (Twitch)", "Leave both empty to use Screenshot Gallery's.", KeyRow("Client ID", "boxId") + KeyRow("Client Secret", "boxSecret"), true)
+  + "</StackPanel>";
+        }
 
         public void Setup()
         {
             var saved = Load();
-            var content = Util.ShowXamlDialog(api, Title, SetupXaml, root =>
+            var safe = Ui.Muted("Encrypted for this Windows account.");
+            safe.VerticalAlignment = VerticalAlignment.Center;
+            var content = Dlg.FromXaml(api, "Image Sources", "Steam, GOG and LaunchBox need no key. An empty box keeps the saved key.", SetupXaml(), "Save", 580, true, safe, root =>
             {
                 Action<string, string> hint = (box, value) => SavedHint.Add((PasswordBox)root.FindName(box),
                     string.IsNullOrEmpty(value) ? SavedHint.NotSet
@@ -123,7 +149,7 @@ namespace PlayniteToolkit
         {
             if (site == ImageSite.LaunchBox)
             {
-                api.Dialogs.ShowMessage("No LaunchBox database was found. Open Toolkit, Setup, LaunchBox Database to download one.", Title);
+                Dlg.Say(api, "No LaunchBox Database", "Download it first: Open Toolkit, Settings, LaunchBox Database.");
                 return;
             }
 
