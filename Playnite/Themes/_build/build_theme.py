@@ -413,6 +413,54 @@ def run_for_apps(t):
     return t[:j] + trig + t[j:]
 
 
+def random_picker(t):
+    """Playnite's random game picker uses this style too, but its game is SelectedGame, not Game. A game that isn't
+    installed gets the details page's blue Install look there; Run (apps) and No Action follow SelectedGame as well.
+    The window sets its own MinWidth (110), so the width is set inside the templates."""
+    i = t.index('x:Key="PlayButton"')
+    end = t.index('</Style.Triggers>', i)
+    block = t[i:end]
+    # copies of the Run and No Action triggers for the picker
+    a = block.index('<!-- Custom: Run instead of Play for apps -->')
+    run = block[a:block.index('</MultiDataTrigger>', a) + len('</MultiDataTrigger>')]
+    a = block.index('<!-- Custom: nothing to run')
+    none = block[a:block.index('</DataTrigger>', a) + len('</DataTrigger>')]
+    old = '<DataTrigger Binding="{Binding Game, Converter={PluginConverter Plugin=PlayniteToolkit, Converter=HasPlayActionConverter}, FallbackValue=True}" Value="False">'
+    assert none.count(old) == 1 and none.count('<Grid>') == 1 and run.count('{Binding Game,') == 1
+    none = none.replace(old, '<MultiDataTrigger>'
+        '\r\n                <MultiDataTrigger.Conditions>'
+        '\r\n                    <Condition Binding="{Binding SelectedGame, Converter={PluginConverter Plugin=PlayniteToolkit, Converter=HasPlayActionConverter}, FallbackValue=True}" Value="False" />'
+        '\r\n                    <Condition Binding="{Binding SelectedGame.IsInstalled, FallbackValue=False}" Value="True" />'
+        '\r\n                </MultiDataTrigger.Conditions>')
+    none = none.replace('</DataTrigger>', '</MultiDataTrigger>').replace('<Grid>', '<Grid MinWidth="174.5">')
+    run = run.replace('{Binding Game,', '{Binding SelectedGame,')
+    # the Install look: the context button's template on this button, always with the download icon
+    k = t.index('x:Key="ContextButton"')
+    a = t.index('<ControlTemplate TargetType="{x:Type Button}">', k)
+    tpl = t[a:t.index('</ControlTemplate>', a) + len('</ControlTemplate>')]
+    tpl, n = re.subn(r'\s*<DataTrigger Binding="\{Binding Game\.IsInstalled\}" Value="True">.*?</DataTrigger>', '', tpl, flags=re.S)
+    assert n == 1
+    tpl, n = re.subn(r'<Viewbox Height="18"[^>]*x:Name="CloseIcon".*?</Viewbox>', '', tpl, flags=re.S)
+    assert n == 1 and 'CloseIcon' not in tpl
+    assert tpl.count('MinWidth="{TemplateBinding MinWidth}"') == 1
+    tpl = tpl.replace('MinWidth="{TemplateBinding MinWidth}"', 'MinWidth="174.5"')
+    install = ('<!-- Custom: random game picker, a game that is not installed -->'
+        '\r\n            <DataTrigger Binding="{Binding SelectedGame.IsInstalled, FallbackValue=True}" Value="False">'
+        '\r\n                <Setter Property="Template">'
+        '\r\n                    <Setter.Value>'
+        '\r\n                ' + tpl +
+        '\r\n                    </Setter.Value>'
+        '\r\n                </Setter>'
+        '\r\n            </DataTrigger>')
+    j = t.index('<Style.Triggers>', i) + len('<Style.Triggers>')
+    nl = '\r\n            '
+    t = t[:j] + nl + run.replace('<!-- Custom: Run', '<!-- Custom: random game picker, Run') + nl + none.replace('<!-- Custom: nothing', '<!-- Custom: random game picker, nothing') + nl + install + t[j:]
+    # Play itself in the picker: the same width as on the details page
+    old = '<Border x:Name="DefaultBorder" BorderBrush="{TemplateBinding BorderBrush}"'
+    k = t.index(old, i)
+    return t[:k] + old.replace('<Border ', '<Border MinWidth="174.5" ') + t[k + len(old):]
+
+
 def no_dual_language(t):
     """The Toolkit renames old "Steam Guides (Dual Language)" links, so nothing needs that name any more."""
     t, n = re.subn(r'[ \t]*<DataTrigger Binding="\{Binding Name\}" Value="Steam Guides \(Dual Language\)">.*?</DataTrigger>\r?\n', '', t)
@@ -496,7 +544,7 @@ def build(out, version, border, band=False):
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DerivedStyles/PlayButton.xaml':
-                t = run_for_apps(no_action_play(data.decode('utf-8-sig')))
+                t = random_picker(run_for_apps(no_action_play(data.decode('utf-8-sig'))))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DerivedStyles/PropertyItemButton.xaml':
@@ -520,7 +568,7 @@ def build(out, version, border, band=False):
 MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
 MY_NAME = 'Helium Tweaked'
 
-variants = [('title in play bar', '1.71.5.45', True, True)]
+variants = [('title in play bar', '1.71.5.46', True, True)]
 for label, ver, border, band in variants:
     mine = OUTDIR + f'{MY_NAME}.pthm'
     build(mine, ver, border, band)
