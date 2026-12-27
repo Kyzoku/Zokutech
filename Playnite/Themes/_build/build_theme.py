@@ -513,6 +513,91 @@ def toolkit_button_styles(t):
     return t[:e] + copies + t[e:]
 
 
+def buttons_by_name(t):
+    """Play bar, both views: the round buttons (Search ... Favorite) move from the right end of the lower row, where they
+    covered the achievements, to the right end of the game name's row. They stay when the name is hidden by a logo."""
+    nl = '\r\n' if '\r\n' in t else '\n'
+    hr = t.index('x:Name="HeaderRow"')
+    open_tag = '<DockPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,0,0">'
+    a = t.index(open_tag, hr)
+    e = t.index('</DockPanel>', a) + len('</DockPanel>')
+    block = t[a:e]
+    assert block.count('<DockPanel') == 1 and 'PART_ButtonMoreActions' in block and 'GameFavoriteToggleButton' in block
+    ls = t.rindex('\n', 0, a) + 1
+    t = t[:ls] + t[t.index('\n', e) + 1:]
+    marker = '<!-- CUSTOM: game name as the top row of the Play bar -->'
+    assert t.count(marker) == 1, 'name row not found'
+    m = t.index(marker)
+    ind = t[t.rindex('\n', 0, m) + 1:m]
+    b = t.index('<Border DockPanel.Dock="Top"', m)
+    # the end of the name's border: the one behind its text
+    be = t.index('</Border>', t.index('<TextBlock Name="PART_TextDisplayName"', b)) + len('</Border>')
+    name = t[b:be].replace('<Border DockPanel.Dock="Top"', '<Border', 1)
+    block = block.replace(open_tag, '<DockPanel DockPanel.Dock="Right" VerticalAlignment="Top" Margin="10,2,0,4">', 1)
+    row = ('<DockPanel DockPanel.Dock="Top">' + nl + ind + '<!-- CUSTOM: the round buttons, beside the name -->' + nl
+           + ind + block + nl + ind + name + nl + ind + '</DockPanel>')
+    return t[:b] + row + t[be:]
+
+
+def status_in_line(t):
+    """Play bar: Completion Status's drop-down is higher than the plain values beside it, which pushed its label up. A hidden
+    text in the values' own style now sets the height, with the drop-down centered on it, so the label is always in line."""
+    nl = '\r\n' if '\r\n' in t else '\n'
+    i = t.index('x:Name="ThemeExtras_SettableCompletionStatus">')
+    a = t.rindex('<ContentControl ', 0, i)
+    e = t.index('</ContentControl>', i) + len('</ContentControl>')
+    ind = t[t.rindex('\n', 0, a) + 1:a]
+    block = t[a:e].replace('<ContentControl ', '<ContentControl VerticalAlignment="Center" Margin="0,-20,0,-20" ', 1)
+    return (t[:a] + '<!-- CUSTOM: as high as a plain value, so the label lines up with the others -->' + nl
+            + ind + '<Grid Visibility="{Binding ElementName=ThemeExtras_SettableCompletionStatus, Path=Visibility}">' + nl
+            + ind + '    <TextBlock Text="X" Visibility="Hidden" HorizontalAlignment="Left" Style="{DynamicResource HeaderTextBlock}"/>' + nl
+            + ind + '    ' + block + nl + ind + '</Grid>' + t[e:])
+
+
+# Line icons for the Play bar's values, 32 x 32, drawn like the theme's own clock (2 thick, round ends)
+DRIVE_PATH = ('M4.5,18.5 L8.4,8.6 A2.6,2.6 0 0 1 10.8,7 H21.2 A2.6,2.6 0 0 1 23.6,8.6 L27.5,18.5 V23 A2.5,2.5 0 0 1 25,25.5 '
+              'H7 A2.5,2.5 0 0 1 4.5,23 Z M4.5,18.5 H27.5 M22.6,22 H22.7 M18.4,22 H18.5')
+CALENDAR_PATH = ('M7.5,7 H24.5 A2.5,2.5 0 0 1 27,9.5 V25 A2.5,2.5 0 0 1 24.5,27.5 H7.5 A2.5,2.5 0 0 1 5,25 V9.5 '
+                 'A2.5,2.5 0 0 1 7.5,7 Z M5,13.5 H27 M11,4 V9 M21,4 V9 M11,18.3 H11.1 M16,18.3 H16.1 M21,18.3 H21.1 '
+                 'M11,22.8 H11.1 M16,22.8 H16.1')
+CLIPBOARD_PATH = ('M11.5,6.5 H8.5 A2.5,2.5 0 0 0 6,9 V25.5 A2.5,2.5 0 0 0 8.5,28 H23.5 A2.5,2.5 0 0 0 26,25.5 V9 '
+                  'A2.5,2.5 0 0 0 23.5,6.5 H20.5 M11.5,4 H20.5 V9 H11.5 Z M11.5,18.5 L14.8,21.8 L20.8,14.8')
+
+
+def value_icons(t):
+    """Play bar: Install Size, Last Played and Completion Status get an icon too, like Time Played and Achievements."""
+    nl = '\r\n' if '\r\n' in t else '\n'
+
+    def icon(path, ind):
+        return (ind + '<!-- CUSTOM: icon -->' + nl
+                + ind + '<Viewbox Height="32" Margin="0,3,4,0">' + nl
+                + ind + '    <Canvas Width="32" Height="32">' + nl
+                + ind + '        <Path Stroke="{DynamicResource DetailsViewHeaderIconsFillBrush}" StrokeThickness="2" StrokeLineJoin="Round"'
+                + ' StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="' + path + '"/>' + nl
+                + ind + '    </Canvas>' + nl
+                + ind + '</Viewbox>' + nl)
+
+    for part, path, old, new in (('PART_ElemInstallSize', DRIVE_PATH, '30,0,0,0', '30,0,0,0'),
+                                 ('PART_ElemLastPlayed', CALENDAR_PATH, '28,0,0,0', '30,0,0,0')):
+        tag = '<DockPanel x:Name="%s" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="%s">' % (part, old)
+        assert t.count(tag) == 1, part + ' not found'
+        t = t.replace(tag, tag.replace(old, new))
+        k = t.index('\n', t.index('x:Name="%s"' % part)) + 1
+        ind = re.match(r'[ \t]*', t[k:]).group(0)
+        t = t[:k] + icon(path, ind) + t[k:]
+
+    # Completion Status is a stack of label and value: that stack goes beside the icon, in the block that hides them both
+    label = t.index('Content="{DynamicResource LOCCompletionStatus}"/>')
+    k = t.rindex('\n', 0, label) + 1
+    ind = re.match(r'[ \t]*', t[k:]).group(0)
+    a = t.rindex('<StackPanel DockPanel.Dock="Left" VerticalAlignment="Center" Margin="34,0,0,0">', 0, k)
+    e = t.index('</StackPanel>', k)
+    e = t.rindex('\n', 0, e) + 1
+    t = (t[:k] + icon(CLIPBOARD_PATH, ind) + ind + '<StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,0,0,0">' + nl
+         + t[k:e] + ind + '</StackPanel>' + nl + t[e:])
+    return t[:a] + '<StackPanel Orientation="Horizontal"' + t[a + len('<StackPanel'):]
+
+
 def build(out, version, border, band=False):
     with zipfile.ZipFile(BASE) as zin, zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zout:
         for it in zin.infolist():
@@ -521,6 +606,7 @@ def build(out, version, border, band=False):
                 t = capped_fields_left(gallery(nomirror(data.decode('utf-8-sig'), band)))
                 if it.filename == 'Views/DetailsViewGameOverview.xaml':
                     t = toolkit_buttons(t)
+                t = value_icons(status_in_line(buttons_by_name(t)))
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DefaultControls/Button.xaml':
@@ -568,7 +654,7 @@ def build(out, version, border, band=False):
 MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
 MY_NAME = 'Helium Tweaked'
 
-variants = [('title in play bar', '1.71.5.46', True, True)]
+variants = [('title in play bar', '1.71.5.47', True, True)]
 for label, ver, border, band in variants:
     mine = OUTDIR + f'{MY_NAME}.pthm'
     build(mine, ver, border, band)
