@@ -41,35 +41,10 @@ namespace PlayniteToolkit
             bitmap.Freeze();
             return bitmap;
         }
-
-        /// <summary>"top" laid over "bottom" (same size).</summary>
-        public static Px Over(Px top, Px bottom)
-        {
-            var result = new Px { W = top.W, H = top.H, D = new byte[top.D.Length] };
-            for (var i = 0; i < result.D.Length; i += 4)
-            {
-                var ta = top.D[i + 3] / 255.0;
-                var ba = bottom.D[i + 3] / 255.0;
-                var a = ta + ba * (1 - ta);
-                if (a <= 0.001)
-                {
-                    continue;
-                }
-
-                for (var c = 0; c < 3; c++)
-                {
-                    result.D[i + c] = (byte)Math.Round((top.D[i + c] * ta + bottom.D[i + c] * ba * (1 - ta)) / a);
-                }
-
-                result.D[i + 3] = (byte)Math.Round(a * 255);
-            }
-
-            return result;
-        }
     }
 
     /// <summary>
-    /// How a logo's solid parts are colored: kept, one color, a gradient, metallic, a pattern or a picture, with an optional bevel.
+    /// How a logo's solid parts are colored: kept, one color, a gradient, metallic, a pattern or a picture.
     /// Pattern and picture sizes go by the logo's height, so the look stays the same however big the logo is drawn.
     /// </summary>
     internal class LogoFill
@@ -88,8 +63,6 @@ namespace PlayniteToolkit
         public double OffsetY;
         public string Picture;
         public bool Tint; // picture: its light parts take the first color, its dark parts the second
-        public double Bevel;
-        public double Softness = 4;
 
         public LogoFill Copy()
         {
@@ -100,8 +73,7 @@ namespace PlayniteToolkit
 
         public string Describe()
         {
-            var name = Kind == 4 ? Patterns[Math.Max(0, Math.Min(Patterns.Length - 1, Pattern))] : Kinds[Kind];
-            return Bevel > 0.001 ? name + " + Bevel" : name;
+            return Kind == 4 ? Patterns[Math.Max(0, Math.Min(Patterns.Length - 1, Pattern))] : Kinds[Kind];
         }
 
         private static string Hex(Color c)
@@ -121,8 +93,6 @@ namespace PlayniteToolkit
             into[prefix + "oy"] = OffsetY.ToString(Inv);
             into[prefix + "picture"] = Picture ?? string.Empty;
             into[prefix + "tint"] = Tint ? "1" : "0";
-            into[prefix + "bevel"] = Bevel.ToString(Inv);
-            into[prefix + "soft"] = Softness.ToString(Inv);
         }
 
         /// <summary>The fill saved under "prefix", or null if there is none.</summary>
@@ -172,8 +142,6 @@ namespace PlayniteToolkit
             string picture;
             fill.Picture = d.TryGetValue(prefix + "picture", out picture) && !string.IsNullOrEmpty(picture) ? picture : null;
             fill.Tint = num("tint", 0) > 0.5;
-            fill.Bevel = num("bevel", 0);
-            fill.Softness = num("soft", 4);
             return fill;
         }
 
@@ -374,11 +342,6 @@ namespace PlayniteToolkit
                 }
             }
 
-            if (Bevel > 0.001)
-            {
-                AddBevel(result);
-            }
-
             return result;
         }
 
@@ -407,82 +370,6 @@ namespace PlayniteToolkit
             var c0 = stops[i];
             var c1 = stops[i + 1];
             return new[] { c0.R + (c1.R - c0.R) * f, c0.G + (c1.G - c0.G) * f, c0.B + (c1.B - c0.B) * f };
-        }
-
-        private static void BoxBlur(float[] a, int w, int h, int radius)
-        {
-            var tmp = new float[a.Length];
-            var span = 2 * radius + 1;
-            for (var y = 0; y < h; y++)
-            {
-                double sum = 0;
-                for (var k = -radius; k <= radius; k++)
-                {
-                    sum += a[y * w + Math.Max(0, Math.Min(w - 1, k))];
-                }
-
-                for (var x = 0; x < w; x++)
-                {
-                    tmp[y * w + x] = (float)(sum / span);
-                    sum += a[y * w + Math.Min(w - 1, x + radius + 1)] - a[y * w + Math.Max(0, x - radius)];
-                }
-            }
-
-            for (var x = 0; x < w; x++)
-            {
-                double sum = 0;
-                for (var k = -radius; k <= radius; k++)
-                {
-                    sum += tmp[Math.Max(0, Math.Min(h - 1, k)) * w + x];
-                }
-
-                for (var y = 0; y < h; y++)
-                {
-                    a[y * w + x] = (float)(sum / span);
-                    sum += tmp[Math.Min(h - 1, y + radius + 1) * w + x] - tmp[Math.Max(0, y - radius) * w + x];
-                }
-            }
-        }
-
-        /// <summary>Lights the logo's edges from the top left and shades them at the bottom right, like a raised shape.</summary>
-        private void AddBevel(Px p)
-        {
-            var w = p.W;
-            var h = p.H;
-            var height = new float[w * h];
-            for (var i = 0; i < height.Length; i++)
-            {
-                height[i] = p.D[i * 4 + 3] / 255f;
-            }
-
-            var radius = Math.Max(1, (int)Math.Round(Softness * h / 300.0));
-            for (var pass = 0; pass < 3; pass++)
-            {
-                BoxBlur(height, w, h, radius);
-            }
-
-            var strength = Bevel * radius * 3.0;
-            for (var y = 1; y < h - 1; y++)
-            {
-                for (var x = 1; x < w - 1; x++)
-                {
-                    var i = y * w + x;
-                    if (p.D[i * 4 + 3] == 0)
-                    {
-                        continue;
-                    }
-
-                    var gx = (height[i + 1] - height[i - 1]) / 2;
-                    var gy = (height[i + w] - height[i - w]) / 2;
-                    var shade = (gx + gy) * strength; // rising toward the top left is lit
-                    for (var c = 0; c < 3; c++)
-                    {
-                        double v = p.D[i * 4 + c];
-                        v = shade > 0 ? v + (255 - v) * Math.Min(1, shade) * 0.85 : v - v * Math.Min(1, -shade) * 0.7;
-                        p.D[i * 4 + c] = (byte)Math.Max(0, Math.Min(255, Math.Round(v)));
-                    }
-                }
-            }
         }
     }
 }

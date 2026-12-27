@@ -381,7 +381,7 @@ namespace PlayniteToolkit
 
         /// <summary>
         /// The body of the editor: the big picture, the strip and the controls. Wide pictures have the strip below them;
-        /// a cover has its real size and the strip beside it.
+        /// a cover has it beside it. The real size is above the controls either way.
         /// </summary>
         public static Grid Arrange(bool tall, FrameworkElement stage, FrameworkElement real, FrameworkElement strip, FrameworkElement controls)
         {
@@ -393,29 +393,21 @@ namespace PlayniteToolkit
 
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = tall ? new GridLength(411) : new GridLength(0) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(386) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(408) });
             Grid.SetColumn(sideTile, 2);
-            Grid.SetRowSpan(sideTile, 2);
+            real.Margin = new Thickness(0, 0, 0, 14);
+            DockPanel.SetDock(real, Dock.Top);
+            side.Children.Add(real);
             if (tall)
             {
-                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-                Grid.SetRowSpan(stageTile, 2);
-                var realTile = Dlg.Tile(real, new Thickness(14, 10, 14, 12));
-                realTile.Margin = new Thickness(14, 0, 0, 14);
-                Grid.SetColumn(realTile, 1);
-                grid.Children.Add(realTile);
                 strip.Margin = new Thickness(14, 0, 0, 0);
                 Grid.SetColumn(strip, 1);
-                Grid.SetRow(strip, 1);
             }
             else
             {
                 grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                real.Margin = new Thickness(0, 0, 0, 14);
-                DockPanel.SetDock(real, Dock.Top);
-                side.Children.Add(real);
+                Grid.SetRowSpan(sideTile, 2);
                 strip.Margin = new Thickness(0, 14, 0, 0);
                 Grid.SetRow(strip, 1);
             }

@@ -39,7 +39,8 @@ namespace PlayniteToolkit
         public Action Remember; // keeps the settings for "Use Last Settings"
         public Func<BitmapSource> Small; // the picture as it is now, small
         public Func<BitmapSource> Logo; // the logo as chosen, or null
-        public Action<BitmapSource> CarryLogo; // the logo of the other picture, if this one has none yet
+        public Func<Dictionary<string, string>> LogoLook; // the builder's settings, for CarryLogo
+        public Action<BuilderView> CarryLogo; // takes the logo of the other picture with its color, edge and sticker, not its size and place; only until the user changes something here
         public Func<string> Missing; // "Logo", "Background" or null
         public Func<bool> HasAny; // a logo or a background is there
         public Action Changed; // called when the user changed something
@@ -47,7 +48,7 @@ namespace PlayniteToolkit
     }
 
     /// <summary>Makes a header or cover: a logo placed on a background.</summary>
-    internal static class HeaderBuilder
+    internal static partial class HeaderBuilder
     {
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private const string Fg = @"Foreground=""{DynamicResource TextBrush}""";
@@ -105,6 +106,7 @@ namespace PlayniteToolkit
         </Grid>
     </DockPanel>
     <StackPanel x:Name=""partPresets"" Orientation=""Horizontal"">
+        <Button x:Name=""btnQuick"" Content=""Quick Style..."" Padding=""12,5"" Margin=""0,0,14,0"" ToolTip=""Makes one from a screenshot and the game's name""/>
         <TextBlock Foreground=""@MUTED@"" Text=""Preset"" VerticalAlignment=""Center"" Margin=""0,0,8,0""/>
         <ComboBox x:Name=""cmbPreset"" Width=""190"" VerticalAlignment=""Center""/>
         <Button x:Name=""btnLast"" Content=""Use Last Settings"" Padding=""12,5"" Margin=""8,0,0,0""/>
@@ -181,6 +183,7 @@ namespace PlayniteToolkit
     " + Dlg.TileOpen + @"><StackPanel>
     " + Head("Text", 0) + @"
     <TextBox x:Name=""txtText"" AcceptsReturn=""True"" Height=""62"" TextWrapping=""Wrap"" VerticalScrollBarVisibility=""Auto"" VerticalContentAlignment=""Stretch"" Margin=""0,0,0,6"" ToolTip=""Enter starts a new line""/>
+    <CheckBox x:Name=""chkCaps"" Content=""All Caps"" Margin=""100,2,0,6""/>
     <DockPanel Margin=""0,3,0,3""><TextBlock " + Fg + @" Text=""Font"" Width=""100"" VerticalAlignment=""Center""/><ComboBox x:Name=""cmbFont"" IsEditable=""True"" IsTextSearchEnabled=""True"" MaxDropDownHeight=""420"">
         <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ComboBox.ItemsPanel>
         <ComboBox.ItemTemplate><DataTemplate><TextBlock Text=""{Binding}"" FontFamily=""{Binding}"" FontSize=""16""/></DataTemplate></ComboBox.ItemTemplate>
@@ -193,8 +196,7 @@ namespace PlayniteToolkit
     " + Head("Color", 0) + @"
     <DockPanel Margin=""0,3,0,3"" LastChildFill=""False""><TextBlock " + Fg + @" Text=""Text Fill"" Width=""100"" VerticalAlignment=""Center""/>" +
            @"<Border x:Name=""swTextFill"" Width=""30"" Height=""18"" BorderBrush=""#90FFFFFF"" BorderThickness=""1"" CornerRadius=""3"" VerticalAlignment=""Center""/>" +
-           @"<Button x:Name=""btnTextFill"" Content=""Fill..."" Padding=""10,3"" Margin=""8,0,0,0""/><TextBlock Foreground=""@MUTED@"" x:Name=""txtTextFill"" Margin=""8,0,0,0"" VerticalAlignment=""Center""/></DockPanel>" + ColorRow("OutlineColor", "Outline", false) +
-           SliderRow("Outline", "Outline Width", 0, 30, 8) + @"
+           @"<Button x:Name=""btnTextFill"" Content=""Fill..."" Padding=""10,3"" Margin=""8,0,0,0""/><TextBlock Foreground=""@MUTED@"" x:Name=""txtTextFill"" Margin=""8,0,0,0"" VerticalAlignment=""Center""/></DockPanel>" + @"
     </StackPanel></Border>
     <Border Height=""170"" Background=""#4A5F75"" CornerRadius=""8"" Margin=""0,12,0,0"" Padding=""10"">
         <Image x:Name=""imgText"" Stretch=""Uniform""/>
@@ -581,13 +583,11 @@ namespace PlayniteToolkit
         }
 
         /// <summary>
-        /// Text drawn in a font: the letters in white ("body", to be filled) and the outline under them ("line"), the same size,
-        /// with see-through around them. False if there is no text.
+        /// Text drawn in a font: the letters in white, to be filled, with see-through around them. False if there is no text.
         /// </summary>
-        private static bool RenderText(string text, Typeface face, double spacing, IList<double> lineSizes, Color outline, double outlineWidth, TextAlignment align, out Px body, out Px line)
+        private static bool RenderText(string text, Typeface face, double spacing, IList<double> lineSizes, TextAlignment align, out Px body)
         {
             body = null;
-            line = null;
             if (string.IsNullOrWhiteSpace(text) || face == null)
             {
                 return false;
@@ -628,44 +628,22 @@ namespace PlayniteToolkit
                 return false;
             }
 
-            Pen pen = null;
-            if (outlineWidth > 0.01)
-            {
-                pen = new Pen(new SolidColorBrush(outline), outlineWidth * 2) { LineJoin = PenLineJoin.Round };
-            }
-
-            var bounds = pen == null ? geometry.Bounds : geometry.GetRenderBounds(pen);
+            var bounds = geometry.Bounds;
             bounds.Inflate(2, 2);
             var w = (int)Math.Ceiling(bounds.Width);
             var h = (int)Math.Ceiling(bounds.Height);
-            Func<bool, Px> draw = outlinePart =>
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
             {
-                var visual = new DrawingVisual();
-                using (var dc = visual.RenderOpen())
-                {
-                    dc.PushTransform(new TranslateTransform(-bounds.X, -bounds.Y));
-                    if (outlinePart)
-                    {
-                        if (pen != null)
-                        {
-                            dc.DrawGeometry(new SolidColorBrush(outline), pen, geometry); // filled too, so no gap shows under the letters' soft edges
-                        }
-                    }
-                    else
-                    {
-                        dc.DrawGeometry(Brushes.White, null, geometry);
-                    }
+                dc.PushTransform(new TranslateTransform(-bounds.X, -bounds.Y));
+                dc.DrawGeometry(Brushes.White, null, geometry);
+                dc.Pop();
+            }
 
-                    dc.Pop();
-                }
-
-                var target = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-                target.Render(visual);
-                target.Freeze();
-                return Px.From(target, int.MaxValue);
-            };
-            body = draw(false);
-            line = draw(true);
+            var target = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            target.Render(visual);
+            target.Freeze();
+            body = Px.From(target, int.MaxValue);
             return true;
         }
 
@@ -729,7 +707,6 @@ namespace PlayniteToolkit
                 }
             }
 
-            var lineColor = ParseHex(Str(saved, "outline")) ?? Colors.Black;
             var align = (TextAlignment)(int)Num(saved, "align", (int)TextAlignment.Center);
             BitmapSource made = null;
             string chosenFont = null;
@@ -743,13 +720,13 @@ namespace PlayniteToolkit
                 fonts.Style = Application.Current.TryFindResource(typeof(ComboBox)) as Style;
                 var styles = (ComboBox)root.FindName("cmbStyle");
                 var spacing = (Slider)root.FindName("sldSpacing");
-                var width = (Slider)root.FindName("sldOutline");
                 var image = (Image)root.FindName("imgText");
                 var faces = new List<Typeface>();
                 var alignValues = new[] { TextAlignment.Left, TextAlignment.Center, TextAlignment.Right };
                 box.Text = game.Name;
+                var capsBox = (CheckBox)root.FindName("chkCaps");
+                capsBox.IsChecked = Num(saved, "caps", 0) > 0.5;
                 spacing.Value = Num(saved, "spacing", 1);
-                width.Value = Num(saved, "width", 8);
                 var names = Fonts.SystemFontFamilies.Select(f => f.Source).Distinct().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
                 fonts.ItemsSource = names;
                 fonts.Loaded += delegate
@@ -809,20 +786,18 @@ namespace PlayniteToolkit
                 {
                     lineRows();
                     ((TextBlock)root.FindName("txtSpacing")).Text = Math.Round(spacing.Value * 100) + "%";
-                    ((TextBlock)root.FindName("txtOutline")).Text = Math.Round(width.Value).ToString(Inv);
                     ((Border)root.FindName("swTextFill")).Background = new SolidColorBrush(textFill.Colors.Count > 0 ? textFill.Colors[0] : Colors.White);
                     ((TextBlock)root.FindName("txtTextFill")).Text = textFill.Describe();
-                    ((Border)root.FindName("swOutlineColor")).Background = new SolidColorBrush(lineColor);
                     var face = styles.SelectedIndex >= 0 && styles.SelectedIndex < faces.Count ? faces[styles.SelectedIndex] : null;
                     try
                     {
-                        Px body, line;
+                        Px body;
                         made = null;
                         lastBody = null;
-                        if (RenderText(box.Text, face, spacing.Value, lineSizes, lineColor, width.Value, align, out body, out line))
+                        if (RenderText(capsBox.IsChecked == true ? box.Text.ToUpper(CultureInfo.CurrentCulture) : box.Text, face, spacing.Value, lineSizes, align, out body))
                         {
                             lastBody = body;
-                            made = Px.Over(textFill.Apply(body), line).ToBitmap();
+                            made = textFill.Apply(body).ToBitmap();
                         }
                     }
                     catch (Exception ex)
@@ -881,8 +856,8 @@ namespace PlayniteToolkit
                 };
                 styles.SelectionChanged += delegate { render(); };
                 box.TextChanged += delegate { render(); };
+                capsBox.Click += delegate { render(); };
                 spacing.ValueChanged += delegate { render(); };
-                width.ValueChanged += delegate { render(); };
                 ((ContentControl)root.FindName("hostAlign")).Content = Ui.Segmented(new[] { "Left", "Center", "Right" }, Array.IndexOf(alignValues, align), index =>
                 {
                     align = alignValues[index];
@@ -900,15 +875,6 @@ namespace PlayniteToolkit
                     if (picked != null)
                     {
                         textFill = picked;
-                        render();
-                    }
-                };
-                ((Button)root.FindName("btnOutlineColor")).Click += delegate
-                {
-                    var picked = ColorDialog(api, lineColor);
-                    if (picked != null)
-                    {
-                        lineColor = picked.Value;
                         render();
                     }
                 };
@@ -931,10 +897,9 @@ namespace PlayniteToolkit
                 { "font", chosenFont ?? string.Empty },
                 { "style", chosenStyle ?? string.Empty },
                 { "spacing", ((Slider)content.FindName("sldSpacing")).Value.ToString(Inv) },
-                { "width", ((Slider)content.FindName("sldOutline")).Value.ToString(Inv) },
-                { "outline", Hex(lineColor) },
                 { "sizes", string.Join(",", lineSizes.Select(v => v.ToString(Inv))) },
-                { "align", ((int)align).ToString(Inv) }
+                { "align", ((int)align).ToString(Inv) },
+                { "caps", ((CheckBox)content.FindName("chkCaps")).IsChecked == true ? "1" : "0" }
             };
             textFill.Save(textKeep, "tf.");
             store.Set("text", textKeep);
@@ -974,10 +939,6 @@ namespace PlayniteToolkit
         <StackPanel x:Name=""pnlLayout"">
             " + SliderRow("Size", "Size", 2, 50, 10) + SliderRow("Angle", "Angle", 0, 360, 0) + SliderRow("OffsetX", "Offset Across", 0, 100, 0) + SliderRow("OffsetY", "Offset Down", 0, 100, 0) + @"
         </StackPanel>
-        </StackPanel></Border>
-        " + Dlg.TileOpen + @" Margin=""0,14,0,0""><StackPanel>
-        <WrapPanel Margin=""0,0,0,4""><TextBlock " + Fg + @" Text=""Bevel"" FontWeight=""Bold"" Margin=""0,0,8,0""/><TextBlock Foreground=""@MUTED@"" Text=""Light from the top left"" FontSize=""12"" VerticalAlignment=""Bottom""/></WrapPanel>
-        " + SliderRow("Bevel", "Amount", 0, 1, 0) + SliderRow("Soft", "Softness", 1, 20, 4) + @"
         </StackPanel></Border>
     </StackPanel>
     </ScrollViewer>
@@ -1046,8 +1007,6 @@ namespace PlayniteToolkit
                 var offsetX = (Slider)get("sldOffsetX");
                 var offsetY = (Slider)get("sldOffsetY");
                 var direction = (Slider)get("sldDirection");
-                var bevel = (Slider)get("sldBevel");
-                var soft = (Slider)get("sldSoft");
                 var image = (Image)get("imgFill");
                 var pictureText = (TextBlock)get("txtPicture");
                 var wrap = (WrapPanel)get("wrpColors");
@@ -1102,8 +1061,6 @@ namespace PlayniteToolkit
                     fill.OffsetX = offsetX.Value;
                     fill.OffsetY = offsetY.Value;
                     fill.Direction = direction.Value;
-                    fill.Bevel = bevel.Value;
-                    fill.Softness = soft.Value;
                     var k = fill.Kind;
                     fill.Tint = ((CheckBox)get("chkTint")).IsChecked == true;
                     ((UIElement)get("txtTint")).Visibility = k == 5 && !fill.Tint ? Visibility.Visible : Visibility.Collapsed;
@@ -1121,8 +1078,6 @@ namespace PlayniteToolkit
                     ((TextBlock)get("txtDirection")).Text = Math.Round(direction.Value) + "\u00B0";
                     ((TextBlock)get("txtOffsetX")).Text = Math.Round(offsetX.Value) + "%";
                     ((TextBlock)get("txtOffsetY")).Text = Math.Round(offsetY.Value) + "%";
-                    ((TextBlock)get("txtBevel")).Text = Math.Round(bevel.Value * 100) + "%";
-                    ((TextBlock)get("txtSoft")).Text = Math.Round(soft.Value).ToString(Inv);
                     try
                     {
                         image.Source = fill.Apply(sample).ToBitmap();
@@ -1150,8 +1105,6 @@ namespace PlayniteToolkit
                 offsetX.Value = fill.OffsetX;
                 offsetY.Value = fill.OffsetY;
                 direction.Value = fill.Direction;
-                bevel.Value = fill.Bevel;
-                soft.Value = fill.Softness;
                 ((CheckBox)get("chkTint")).IsChecked = fill.Tint;
                 listSaved();
                 loading = false;
@@ -1174,7 +1127,7 @@ namespace PlayniteToolkit
                 pattern.SelectionChanged += delegate { show(); };
                 ((CheckBox)get("chkTint")).Checked += delegate { show(); };
                 ((CheckBox)get("chkTint")).Unchecked += delegate { show(); };
-                foreach (var slider in new[] { size, angle, offsetX, offsetY, direction, bevel, soft })
+                foreach (var slider in new[] { size, angle, offsetX, offsetY, direction })
                 {
                     slider.ValueChanged += delegate { show(); };
                 }
@@ -1491,6 +1444,7 @@ namespace PlayniteToolkit
             buffer.Value = cover ? 0.08 : 0.04;
 
             BitmapSource back = currentBackground;
+            var ownBack = false; // the user picked this background, so Quick Style starts with it
             BitmapSource logoSource = null; // the logo as chosen
             Px logoPx = null; // trimmed, recolored and at most 1000 pixels: what the effects work on
             BitmapSource logo = null; // what is drawn: logoPx, with the sticker if on
@@ -3078,6 +3032,7 @@ namespace PlayniteToolkit
                     }
 
                     back = picture;
+                    ownBack = true;
                     backCenter = new Point(outW / 2, outH / 2);
                     change();
                 }
@@ -3141,9 +3096,32 @@ namespace PlayniteToolkit
                 var solid = BitmapSource.Create(8, 8, 96, 96, PixelFormats.Bgra32, null, pixels, 8 * 4);
                 solid.Freeze();
                 back = solid;
+                ownBack = true;
                 backCenter = new Point(outW / 2, outH / 2);
                 strip.Unmark(0);
                 change();
+            };
+
+            ((Button)find("btnQuick")).Click += delegate
+            {
+                var quick = QuickStyle(api, sources, game, store, cover, ownBack ? back : null, currentBackground);
+                if (quick == null)
+                {
+                    return;
+                }
+
+                logoSource = quick.Name;
+                back = quick.Back;
+                backCenter = new Point(outW / 2, outH / 2);
+                ownBack = !quick.ColorOnly;
+                if (strip != null)
+                {
+                    strip.Unmark(0);
+                    strip.Unmark(1);
+                }
+
+                apply(quick.Settings);
+                pickLayer(logoLayer);
             };
 
             ((Button)find("btnNoLogo")).Click += delegate
@@ -3314,11 +3292,25 @@ namespace PlayniteToolkit
             view.Save = save;
             view.Remember = () => store.Set("last-" + kindKey, collect());
             view.Logo = () => logoSource;
-            view.CarryLogo = picture =>
+            view.LogoLook = collect;
+            view.CarryLogo = other =>
             {
-                if (logoSource == null && picture != null)
+                if (!view.Touched && other != null && other.Logo() != null)
                 {
-                    logoSource = picture;
+                    var look = other.LogoLook();
+                    logoSource = other.Logo();
+                    quiet = true;
+                    trim.IsChecked = Num(look, "trim", 1) > 0.5;
+                    logoFill = LogoFill.Load(look, "fill.");
+                    colorMode = Math.Max(0, Math.Min(logoFill == null ? 2 : 3, (int)Num(look, "color", 0)));
+                    sticker.IsChecked = Num(look, "sticker", 0) > 0.5;
+                    stickerSize.Value = Num(look, "stickerSize", stickerSize.Value);
+                    stickerColor = ParseHex(Str(look, "stickerColor")) ?? Colors.White;
+                    edge.SelectedIndex = Math.Max(0, Math.Min(3, (int)Num(look, "edge", 0)));
+                    edgeStrength.Value = Num(look, "edgeStrength", edgeStrength.Value);
+                    edgeColor = ParseHex(Str(look, "edgeColor"));
+                    quiet = false;
+                    markColor();
                     rebuildBase();
                     draw(); // not the user's change: a cover isn't made just because the header has a logo
                 }

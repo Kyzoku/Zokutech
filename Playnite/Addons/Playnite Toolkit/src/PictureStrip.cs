@@ -121,6 +121,8 @@ namespace PlayniteToolkit
         private bool started;
         private bool closed;
 
+        private const double LogoTall = 100; // logos and extras beside a cover: all frames the same height
+
         public readonly Border Root;
 
         public PictureStrip(IPlayniteAPI api, ImageSources sources, Game game, string folder, bool tall, List<StripTab> tabs, bool rows = false)
@@ -146,7 +148,7 @@ namespace PlayniteToolkit
             };
             if (!wrap)
             {
-                scroll.Height = 126; // one row, so the big picture doesn't jump while pictures load
+                scroll.Height = 150; // one row, so the big picture doesn't jump while pictures load
                 scroll.PreviewMouseWheel += (s, e) =>
                 {
                     scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - e.Delta);
@@ -347,7 +349,7 @@ namespace PlayniteToolkit
             host.Children.Clear();
             var row = new WrapPanel();
             host.Children.Add(row);
-            var tallest = tall ? 100.0 : 68.0;
+            var tallest = tall ? LogoTall : 98.0;
             foreach (var one in now.Files())
             {
                 var path = one;
@@ -368,14 +370,14 @@ namespace PlayniteToolkit
 
                 var picture = new Image { Stretch = Stretch.Uniform, Source = small };
                 RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
-                var fit = Math.Min(168.0 / small.PixelWidth, tallest / small.PixelHeight);
+                var fit = Math.Min((tall ? 160.0 : 310.0) / small.PixelWidth, tallest / small.PixelHeight);
                 var button = new Button
                 {
                     Style = thumbStyle,
                     Content = picture,
                     Background = Checks(),
                     Width = Math.Max(40, Math.Round(small.PixelWidth * fit) + 4),
-                    Height = Math.Max(24, Math.Round(small.PixelHeight * fit) + 4),
+                    Height = tallest + 4, // the frame always fills the row; the picture sits in its middle
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Tag = now.InUse(path) ? Look.Selected : null
                 };
@@ -858,8 +860,10 @@ namespace PlayniteToolkit
         private async Task<bool> AddOne(StripTab owner, StripPart part, Panel into, RemoteImage image, Func<bool> current)
         {
             var big = tall || (wrap && part.Kind == ImageKind.Cover);
-            var tallest = big ? 129.0 : 68.0;
-            var widest = big ? 168.0 : 225.0;
+            // beside a cover: two columns; under a wide picture: one row that fills the strip
+            var logo = part.Kind == ImageKind.Logo;
+            var tallest = tall ? (logo ? LogoTall : 240.0) : big ? 129.0 : wrap ? 68.0 : 98.0;
+            var widest = tall ? 160.0 : big ? 168.0 : wrap ? 225.0 : 310.0;
             var picture = new Image { Stretch = Stretch.Fill };
             RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
             var button = new Button { Style = thumbStyle, Content = picture, Width = part.Kind == ImageKind.Cover ? tallest * 2 / 3 : 142, Height = tallest };
@@ -949,7 +953,8 @@ namespace PlayniteToolkit
 
             var fit = Math.Min(widest / thumb.PixelWidth, tallest / thumb.PixelHeight);
             button.Width = Math.Max(40, Math.Round(thumb.PixelWidth * fit) + 4);
-            button.Height = Math.Max(24, Math.Round(thumb.PixelHeight * fit) + 4);
+            // a logo's frame always fills its row, however wide and low the logo is
+            button.Height = logo && !(wrap && !tall) ? tallest + 4 : Math.Max(24, Math.Round(thumb.PixelHeight * fit) + 4);
             item.Width = Math.Max(button.Width, big ? 86 : 110);
             button.HorizontalAlignment = HorizontalAlignment.Left;
             picture.Stretch = Stretch.Uniform;

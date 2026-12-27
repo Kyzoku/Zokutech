@@ -511,7 +511,7 @@ namespace PlayniteToolkit
             window.SizeToContent = SizeToContent.Manual;
             window.ResizeMode = ResizeMode.CanResize;
             var screen = SystemParameters.WorkArea;
-            window.MinWidth = Math.Min(1080, screen.Width - 40);
+            window.MinWidth = Math.Min(1140, screen.Width - 40);
             window.MinHeight = Math.Min(680, screen.Height - 40);
             window.Width = Math.Min(1240, screen.Width - 40);
             window.Height = Math.Min(910, screen.Height - 40);
@@ -741,10 +741,10 @@ namespace PlayniteToolkit
                 if (building)
                 {
                     var view = builderFor(kind);
-                    if (view.Logo() == null && !view.Touched)
+                    if (!view.Touched)
                     {
-                        // the logo used for the other picture
-                        var other = builders.Where(b => b.Key != kind).Select(b => b.Value.Logo()).FirstOrDefault(l => l != null);
+                        // the logo used for the other picture, as it looks there now
+                        var other = builders.Where(b => b.Key != kind).Select(b => b.Value).FirstOrDefault(b => b.Logo() != null);
                         view.CarryLogo(other);
                     }
 
