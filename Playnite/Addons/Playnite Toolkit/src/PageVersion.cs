@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
 
 namespace PlayniteToolkit
 {
@@ -115,6 +116,55 @@ namespace PlayniteToolkit
             }
 
             return wide ? big ?? narrow : narrow ?? big;
+        }
+
+        /// <summary>The project's name in a SourceForge address, or null.</summary>
+        public static string SourceForgeProject(string page)
+        {
+            var found = Regex.Match(page ?? string.Empty, @"^https?://(?:www\.)?sourceforge\.net/(?:projects|p)/([\w.\-]+)", RegexOptions.IgnoreCase);
+            return found.Success ? found.Groups[1].Value.ToLowerInvariant() : null;
+        }
+
+        /// <summary>
+        /// Reads a SourceForge project's best_release.json: the file behind its green download button. The page itself only
+        /// links to folders, or to old files beside them. Returns the version (null when no name has one).
+        /// </summary>
+        public static string FromSourceForge(string json, string project, out DateTime? date, out string download)
+        {
+            date = null;
+            download = null;
+            var root = JObject.Parse(json);
+            var release = root.SelectToken("platform_releases.windows") as JObject ?? root["release"] as JObject;
+            var path = release == null ? null : (string)release["filename"];
+            if (string.IsNullOrEmpty(path))
+            {
+                return null;
+            }
+
+            DateTime day;
+            if (DateTime.TryParse((string)release["date"], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out day))
+            {
+                date = day.Date;
+            }
+
+            if (Regex.IsMatch(path, @"\.(zip|7z|exe|msi)$", RegexOptions.IgnoreCase))
+            {
+                download = "https://sourceforge.net/projects/" + project + "/files" + string.Join("/", path.Split('/').Select(Uri.EscapeDataString).ToArray()) + "/download";
+            }
+
+            // the file's own name first, then the folders it is in
+            foreach (var part in path.Split('/').Reverse())
+            {
+                var name = Regex.Replace(part, @"x86[_-]64|(?:win|x)(?:32|64)|\.(?:zip|7z|exe|msi)$", " ", RegexOptions.IgnoreCase);
+                var found = new[] { @"(?<!\d|\d\.)\d+(?:\.\d+)+", @"(?<!\d)\d+(?:_\d+)+(?![a-z\d])", @"(?<!\d)\d+(?:-\d+)+(?![a-z\d])" }
+                    .Select(p => Regex.Match(name, p, RegexOptions.IgnoreCase).Value).FirstOrDefault(v => v.Length > 0);
+                if (found != null)
+                {
+                    return found.Replace('_', '.').Replace('-', '.');
+                }
+            }
+
+            return null;
         }
 
         private static bool Higher(string a, string b)

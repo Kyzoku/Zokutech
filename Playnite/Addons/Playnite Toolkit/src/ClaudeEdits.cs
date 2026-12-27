@@ -1353,6 +1353,20 @@ namespace PlayniteToolkit
             }
 
             var done = chosen.Count - (errors.Count - missed.Count);
+            if (done > 0)
+            {
+                ActivityLog.Add(new ActivityLog.Entry
+                {
+                    Kind = ActivityLog.Metadata,
+                    Topic = "claude",
+                    Game = chosen.Count == 1 ? chosen[0].Game.Id : (Guid?)null,
+                    Name = chosen.Count == 1 ? chosen[0].Game.Name : done.ToString("N0") + (done == 1 ? " game" : " games"),
+                    Did = "Claude edits applied",
+                    Undo = ActivityLog.UndoClaude,
+                    Key = Path.GetFileName(backupPath)
+                });
+            }
+
             var summary = "Updated " + done + (done == 1 ? " game." : " games.");
             if (addReview)
             {
@@ -1483,6 +1497,20 @@ namespace PlayniteToolkit
 
         // ================================================================ undo
 
+        /// <summary>True when Undo would put back this backup now.</summary>
+        public bool IsLastBackup(string name)
+        {
+            try
+            {
+                var path = File.Exists(LastBackupFile) ? Util.ReadText(LastBackupFile).Trim() : string.Empty;
+                return path.Length > 0 && string.Equals(Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase) && File.Exists(path);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         public void Undo()
         {
             var path = File.Exists(LastBackupFile) ? Util.ReadText(LastBackupFile).Trim() : null;
@@ -1548,6 +1576,7 @@ namespace PlayniteToolkit
             {
             }
 
+            ActivityLog.MarkUndone(ActivityLog.UndoClaude, Path.GetFileName(path));
             var msg = "Put back the old values for " + changes.Count + (changes.Count == 1 ? " game." : " games.");
             if (problems.Count > 0)
             {

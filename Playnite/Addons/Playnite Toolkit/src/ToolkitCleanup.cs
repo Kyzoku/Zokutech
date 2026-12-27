@@ -313,6 +313,10 @@ namespace PlayniteToolkit
 
             cachedBytes = -1;
             Util.Log("Clean up: removed " + removed + " item(s), " + Util.FormatSize(freed) + ", " + failed + " failed");
+            if (removed > 0)
+            {
+                ActivityLog.Add(ActivityLog.Backups, "cleanup", null, "Old Backups", Util.FormatSize(freed) + " cleared");
+            }
         }
 
         private static UIElement PlanList(List<Tuple<Group, List<Item>>> plan, string note)
@@ -419,7 +423,11 @@ namespace PlayniteToolkit
 
                         int removed, failed;
                         long freed;
-                        Remove(plan, out removed, out freed, out failed);
+                        using (ActivityLog.Auto())
+                        {
+                            Remove(plan, out removed, out freed, out failed);
+                        }
+
                         if (removed > 0)
                         {
                             api.Notifications.Add(new NotificationMessage(NotificationId,

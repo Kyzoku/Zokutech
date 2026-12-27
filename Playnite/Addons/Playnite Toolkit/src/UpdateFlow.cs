@@ -292,13 +292,16 @@ namespace PlayniteToolkit
         }
 
         /// <summary>Writes a new version and date to an entry and takes it off the lists.</summary>
-        private void WriteVersion(Found found)
+        private void WriteVersion(Found found, string did = "Updated")
         {
+            string before = null, name = null;
             OnUi(() =>
             {
                 var game = api.Database.Games.Get(found.Id);
                 if (game != null)
                 {
+                    before = game.Version;
+                    name = game.Name;
                     logger.Info("Playnite Toolkit app update: " + game.Name + " " + game.Version + " -> " + found.NewVersion);
                     game.Version = found.NewVersion;
                     game.ReleaseDate = new ReleaseDate(found.Date);
@@ -309,6 +312,10 @@ namespace PlayniteToolkit
             state.Pending.RemoveAll(p => p.Id == found.Id);
             state.Finish.RemoveAll(p => p.Id == found.Id);
             Save(state);
+            if (name != null && before != found.NewVersion)
+            {
+                ActivityLog.Add(ActivityLog.Apps, "update", found.Id, name, did, before, found.NewVersion);
+            }
         }
 
         private static TextBlock Colored(string text, Color color)
@@ -659,6 +666,7 @@ namespace PlayniteToolkit
                 {
                     Dictionary<string, List<string>> installed = null;
                     var asked = false;
+                    var together = ActivityLog.Group(); // one line in Recent Activity
                     try
                     {
                         for (var i = 0; i < rows.Count; i++)
@@ -710,6 +718,7 @@ namespace PlayniteToolkit
                     }
                     finally
                     {
+                        together.Dispose();
                         if (portable.Count > 0)
                         {
                             Interlocked.Exchange(ref portableBusy, 0);
@@ -1130,7 +1139,11 @@ namespace PlayniteToolkit
             }
 
             var ticked2 = boxes.Where(b => b.Item2.IsChecked == true).Select(b => b.Item1).ToList();
-            ticked2.ForEach(WriteVersion);
+            using (ActivityLog.Group())
+            {
+                ticked2.ForEach(f => WriteVersion(f));
+            }
+
             Util.Log("Winget updates finished: " + string.Join(", ", ticked2.Select(f => f.Name + " " + f.NewVersion).ToArray()));
             ages.RunIfOn();
             var rest = Load().Finish.Count;

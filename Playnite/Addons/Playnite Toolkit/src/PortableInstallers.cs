@@ -197,7 +197,7 @@ namespace PlayniteToolkit
                 }
 
                 SavePortable(game.Id, setup);
-                WriteVersion(new Found { Id = game.Id, Name = game.Name, OldVersion = game.Version, NewVersion = version, Date = date ?? DateTime.Today });
+                WriteVersion(new Found { Id = game.Id, Name = game.Name, OldVersion = game.Version, NewVersion = version, Date = date ?? DateTime.Today }, "Installed as portable app");
                 Util.Log("Portable installer: " + game.Name + " " + version + " is in " + data + (had ? ", the old copy in " + old : string.Empty));
                 ages.RunIfOn();
                 var wrappers = Directory.GetFiles(root, "*.exe").Select(Path.GetFileName).ToArray();

@@ -187,6 +187,7 @@ namespace PlayniteToolkit
         private void SetVersion(Game game, string version, DateTime? date)
         {
             Util.Log("Portable version corrected: " + game.Name + " " + game.Version + " -> " + version);
+            ActivityLog.Add(ActivityLog.Apps, "version", game.Id, game.Name, "Version corrected", game.Version, version);
             game.Version = version;
             if (date.HasValue)
             {
@@ -346,6 +347,7 @@ namespace PlayniteToolkit
             }
 
             var done = 0;
+            using (ActivityLog.Group())
             using (api.Database.BufferedUpdate())
             {
                 foreach (var row in rows.Where(r => r.Item2.IsChecked == true && r.Item3.Text.Trim().Length > 0))

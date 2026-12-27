@@ -1626,7 +1626,7 @@ namespace PlayniteToolkit
                 // Winget checked that this is the new version, so the user has it already and only the entry was behind
                 setup.Version = found.NewVersion;
                 SavePortable(game.Id, setup);
-                WriteVersion(found);
+                WriteVersion(found, "Already updated");
                 Util.Log("Portable update: " + game.Name + " already had " + found.NewVersion + "; its version is corrected");
                 return null;
             }
@@ -1677,6 +1677,18 @@ namespace PlayniteToolkit
             state.Pending.RemoveAll(p => p.Id == game.Id);
             Save(state);
             Util.Log("Portable update: " + game.Name + " " + from + " -> " + ready.Found.NewVersion + ", " + Count(ready.Plan, PortableFiles.Act.Replace) + " replaced, backup " + Path.GetFileName(zip));
+            ActivityLog.Add(new ActivityLog.Entry
+            {
+                Kind = ActivityLog.Apps,
+                Topic = "update",
+                Game = game.Id,
+                Name = game.Name,
+                Did = "Updated",
+                From = info.OldVersion,
+                To = ready.Found.NewVersion,
+                Undo = ActivityLog.UndoPortable,
+                Key = Path.GetFileName(zip)
+            });
         }
 
         private static int Count(List<PortableFiles.Item> plan, PortableFiles.Act act)
@@ -2062,6 +2074,7 @@ namespace PlayniteToolkit
 
             if (ok)
             {
+                ActivityLog.MarkUndone(ActivityLog.UndoPortable, Path.GetFileName(info.Zip));
                 Util.Log("Portable update undone: " + game.Name + " back to " + info.OldVersion + ", " + stayed.Count + " changed file(s) stayed");
                 ages.RunIfOn();
                 Toast.Show(api, game.Name + " is back to " + info.OldVersion + ".");
@@ -2075,6 +2088,20 @@ namespace PlayniteToolkit
         /// to do right now and may be closed.
         /// </summary>
         private void AutoUpdatePortable(Guid? only = null)
+        {
+            using (ActivityLog.Auto())
+            {
+                AutoUpdatePortableCore(only);
+            }
+        }
+
+        /// <summary>For Recent Activity: an automatic update that has to wait, or one that stopped.</summary>
+        private static void NoteStopped(Game game, string text, bool waiting = false)
+        {
+            ActivityLog.Problem(ActivityLog.Apps, "update", game.Id, game.Name, text, waiting);
+        }
+
+        private void AutoUpdatePortableCore(Guid? only)
         {
             var setups = LoadPortable();
             var state = Load();
@@ -2108,12 +2135,14 @@ namespace PlayniteToolkit
                     {
                         stopped.Add(game.Name);
                         Util.Log("Portable update (automatic): " + game.Name + ": the folder isn't the one from Setup");
+                        NoteStopped(game, "Update stopped: its folder has changed. Set it up again");
                         continue;
                     }
 
                     if (!only.HasValue && RunningFrom(root).Count > 0)
                     {
                         Util.Log("Portable update (automatic): " + game.Name + (ClosesByItself(setup, game.Id) ? " is running; waiting until it isn't busy" : " is running; trying again tomorrow"));
+                        NoteStopped(game, "Update waiting: the app is running", true);
                         continue;
                     }
 
@@ -2127,6 +2156,7 @@ namespace PlayniteToolkit
                     if (!ready.Found.Sure || Count(ready.Plan, PortableFiles.Act.Look) > 0 || (!only.HasValue && RunningFrom(root).Count > 0))
                     {
                         stopped.Add(game.Name);
+                        NoteStopped(game, "Update needs a look first");
                         continue;
                     }
 
@@ -2136,6 +2166,7 @@ namespace PlayniteToolkit
                         if (why != null)
                         {
                             Util.Log("Portable update (automatic): " + game.Name + " waits: " + why);
+                            NoteStopped(game, "Update waiting: the app is busy", true);
                             continue;
                         }
 
@@ -2143,6 +2174,7 @@ namespace PlayniteToolkit
                         {
                             stopped.Add(game.Name);
                             Util.Log("Portable update (automatic): " + game.Name + " didn't close, and forcing it was never allowed. Update it once from the Updates list");
+                            NoteStopped(game, "Update stopped: the app didn't close. Update it once yourself");
                             continue;
                         }
 
@@ -2158,6 +2190,7 @@ namespace PlayniteToolkit
                     stopped.Add(game.Name);
                     logger.Warn(ex, "Playnite Toolkit: automatic update of " + game.Name + " stopped");
                     Util.Log("Portable update (automatic): " + game.Name + " stopped: " + ex.Message);
+                    NoteStopped(game, "Update failed: " + Explain(ex));
                 }
                 finally
                 {

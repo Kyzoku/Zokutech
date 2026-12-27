@@ -667,6 +667,7 @@ namespace PlayniteToolkit
         {
             var failed = new List<string>();
             var done = 0;
+            var made = new List<Game>();
             using (api.Database.BufferedUpdate())
             {
                 foreach (var row in rows)
@@ -717,6 +718,7 @@ namespace PlayniteToolkit
                         entry.Status = row.Status;
                         art.Games[game.Id] = entry;
                         SaveArt(art);
+                        made.Add(game);
                         done++;
                     }
                     catch (Exception ex)
@@ -729,6 +731,21 @@ namespace PlayniteToolkit
                         Util.DeleteDir(temp);
                     }
                 }
+            }
+
+            if (made.Count > 0)
+            {
+                ActivityLog.Add(new ActivityLog.Entry
+                {
+                    Kind = ActivityLog.Images,
+                    Topic = "images",
+                    Game = made.Count == 1 ? made[0].Id : (Guid?)null,
+                    Name = made.Count == 1 ? made[0].Name : made.Count + " apps",
+                    Did = "App images created",
+                    Undo = ActivityLog.UndoImages,
+                    Key = Guid.NewGuid().ToString("N"),
+                    Ids = made.Select(g => g.Id).ToList()
+                });
             }
 
             if (failed.Count == 0)

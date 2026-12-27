@@ -100,6 +100,12 @@ namespace PlayniteToolkit
             }
 
             var arrow = source.IndexOf('>');
+            var forge = arrow < 0 ? FromSourceForge(PageVersion.SourceForgeProject(address)) : null;
+            if (forge != null)
+            {
+                return forge;
+            }
+
             var html = PageText(address);
             string version = null;
             var link = arrow < 0 ? PageVersion.FindLink(html, address, name, out version) : null;
@@ -110,6 +116,35 @@ namespace PlayniteToolkit
             }
 
             return new Release { Version = version, Page = address, Download = link ?? KnownInstaller(address) };
+        }
+
+        /// <summary>The newest file of a SourceForge project, or null when it doesn't say one; then its page is read like any other.</summary>
+        private static Release FromSourceForge(string project)
+        {
+            if (project == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                string json;
+                using (var response = GitHubRequest("https://sourceforge.net/projects/" + project + "/best_release.json").GetResponse())
+                using (var reader = new StreamReader(response.GetResponseStream(), System.Text.Encoding.UTF8))
+                {
+                    json = reader.ReadToEnd();
+                }
+
+                DateTime? date;
+                string download;
+                var version = PageVersion.FromSourceForge(json, project, out date, out download);
+                return version == null ? null : new Release { Version = version, Date = date, Page = "https://sourceforge.net/projects/" + project + "/files/", Download = download };
+            }
+            catch (Exception ex)
+            {
+                Util.Log("SourceForge: couldn't read the newest file of " + project + ": " + ex.Message);
+                return null;
+            }
         }
 
         /// <summary>The installer for a page whose download button isn't an ordinary link. The address always gives the newest one.</summary>
@@ -386,8 +421,10 @@ namespace PlayniteToolkit
             }
 
             var changes = PortableFiles.HasVersion(place);
-            exact = bare.Length > 0 && (SameVersion(bare, newest) || (changes && AddressWorks(PortableFiles.FillAddress(place, bare))));
-            var version = exact ? bare : newest;
+            // 0.5 in the entry and 0.5.0 on the site are the same, but only the site's way of writing it is in its links
+            var equal = bare.Length > 0 && CompareNumbers(bare, newest) == 0;
+            exact = equal || (bare.Length > 0 && (changes ? AddressWorks(PortableFiles.FillAddress(place, bare)) : SameVersion(bare, newest)));
+            var version = exact && !equal ? bare : newest;
             files = new List<JToken> { OneFile(AddressFile(PortableFiles.FillAddress(place, version))) };
             return new JObject { { "tag_name", version } };
         }
@@ -527,13 +564,14 @@ namespace PlayniteToolkit
         /// <summary>Asks for the download link and turns the version in it into a placeholder. Null = cancelled.</summary>
         private string AskAddress(Game game, string source, string current)
         {
-            string newest = null;
-            if (!Work("Looking up the newest version of " + game.Name + "...", "Couldn't Look Up the Version", progress => newest = NewestRelease(source, game.Name).Version))
+            Release latest = null;
+            if (!Work("Looking up the newest version of " + game.Name + "...", "Couldn't Look Up the Version", progress => latest = NewestRelease(source, game.Name)))
             {
                 return null;
             }
 
-            var text = current == null ? FileAddress(source) ?? PortableFiles.FillAddress(KnownAddress(source) ?? string.Empty, newest) : PortableFiles.FillAddress(current, newest);
+            var newest = latest.Version;
+            var text = current == null ? FileAddress(source) ?? PortableFiles.FillAddress(KnownAddress(source) ?? latest.Download ?? string.Empty, newest) : PortableFiles.FillAddress(current, newest);
             while (true)
             {
                 var answer = Dlg.Input(api, "Download Link of " + game.Name, "On its site, right-click the portable download and copy the link. Newest version: " + newest, text, "OK");

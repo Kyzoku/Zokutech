@@ -205,6 +205,12 @@ namespace PlayniteToolkit
                     if (problem != null || fresh)
                     {
                         Util.Log("Installer backup (GitHub): " + game.Name + ": " + (problem ?? "done"));
+                        if (fresh)
+                        {
+                            // "no installer in its release" and the like come back every day and aren't failures
+                            SavedInstaller got;
+                            NoteInstaller(game, Load().Installers.TryGetValue(game.Id, out got) ? got.Version : null, null);
+                        }
                     }
 
                     if (unclear && !state.InstallerAsked.Contains(app.Id))
@@ -219,6 +225,7 @@ namespace PlayniteToolkit
                 {
                     logger.Warn(ex, "Playnite Toolkit: no installer backup of " + game.Name);
                     Util.Log("Installer backup (GitHub): " + game.Name + ": " + Explain(ex));
+                    NoteInstaller(game, null, Explain(ex));
                     var web = ex as WebException;
                     var response = web == null ? null : web.Response as HttpWebResponse;
                     if (response != null && ((int)response.StatusCode == 403 || (int)response.StatusCode == 429))
@@ -269,6 +276,14 @@ namespace PlayniteToolkit
                         bool unclear, fresh;
                         var problem = BackUpHub(game, true, progress.CancelToken, Percent(progress, "Downloading the installer of " + game.Name + "..."), out unclear, out fresh);
                         (problem != null ? bad : fresh ? good : same).Add(game.Name + (problem == null ? string.Empty : ": " + problem));
+                        if (problem == null)
+                        {
+                            var latest = Load();
+                            if (latest.Queue.RemoveAll(id => id == game.Id) > 0)
+                            {
+                                Save(latest); // queued while it still had another source
+                            }
+                        }
                     }
                     catch (OperationCanceledException)
                     {

@@ -35,7 +35,7 @@ namespace PlayniteToolkit
         public void DownloadQueued()
         {
             var state = Load();
-            var games = state.Queue.Union(OutOfDate(state)).Select(id => api.Database.Games.Get(id)).Where(g => g != null).ToList();
+            var games = InstallersWaiting(state).Select(id => api.Database.Games.Get(id)).Where(g => g != null).ToList();
             if (games.Count == 0)
             {
                 Toast.Show(api, "No installers are waiting or out of date. To fetch one anyway, right-click the game(s) > " +
@@ -44,6 +44,21 @@ namespace PlayniteToolkit
             }
 
             DownloadFor(games);
+        }
+
+        /// <summary>
+        /// Apps whose installer is still to be downloaded. An app can be queued and then get another source: a GitHub one
+        /// counts until its installer was saved, one without installers not at all.
+        /// </summary>
+        private List<Guid> InstallersWaiting(State state)
+        {
+            var apps = Apps(state).ToDictionary(a => a.Id);
+            return state.Queue.Where(id =>
+            {
+                App app;
+                return apps.TryGetValue(id, out app) && (IsWingetApp(app) ||
+                    (!state.Installers.ContainsKey(id) && InstallerFolder(api.Database.Games.Get(id), app.Source) != null));
+            }).Union(OutOfDate(state)).ToList();
         }
 
         /// <summary>Winget apps whose saved installer was written before the listed release came out.</summary>

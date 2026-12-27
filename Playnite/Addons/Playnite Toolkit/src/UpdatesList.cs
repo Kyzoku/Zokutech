@@ -133,7 +133,7 @@ namespace PlayniteToolkit
         }
 
         /// <summary>An app's name that opens its window.</summary>
-        private static TextBlock NameLink(string name, Action open)
+        internal static TextBlock NameLink(string name, Action open)
         {
             var text = Cell(Ui.Text(name), "Open " + name);
             text.Cursor = Cursors.Hand;

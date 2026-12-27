@@ -28,6 +28,14 @@ namespace PlayniteToolkit
         /// </summary>
         private List<string> NoticeUpdated(bool askWinget)
         {
+            using (ActivityLog.Auto())
+            {
+                return NoticeUpdatedCore(askWinget);
+            }
+        }
+
+        private List<string> NoticeUpdatedCore(bool askWinget)
+        {
             var done = new List<string>();
             var state = Load();
             var apps = Apps(state).Where(a => !a.Ignored).ToDictionary(a => a.Id);
@@ -46,7 +54,7 @@ namespace PlayniteToolkit
 
                     if (!found.Rolling && RunsOnline(game))
                     {
-                        WriteVersion(found); // it always runs the newest version
+                        WriteVersion(found, "Already updated"); // it always runs the newest version
                         done.Add(found.Name + " " + found.NewVersion);
                         continue;
                     }
@@ -60,7 +68,7 @@ namespace PlayniteToolkit
                             Enqueue(found.Id); // updated outside the Toolkit, so its installer isn't backed up yet
                         }
 
-                        WriteVersion(found);
+                        WriteVersion(found, "Already updated");
                         done.Add(found.Name + " " + found.NewVersion);
                         continue;
                     }
@@ -104,7 +112,7 @@ namespace PlayniteToolkit
                         found.Date = program.Made;
                     }
 
-                    WriteVersion(found);
+                    WriteVersion(found, "Already updated");
                     done.Add(found.Name + " " + found.NewVersion);
                 }
                 catch (Exception ex)
@@ -147,6 +155,30 @@ namespace PlayniteToolkit
             }
         }
 
+        /// <summary>For Recent Activity: an installer the daily run backed up, or couldn't.</summary>
+        private static void NoteInstaller(Game game, string version, string problem)
+        {
+            using (ActivityLog.Auto())
+            {
+                if (problem != null)
+                {
+                    ActivityLog.Problem(ActivityLog.Backups, "installer", game.Id, game.Name, "Installer not backed up: " + problem);
+                    return;
+                }
+
+                var link = game.Links == null ? null : game.Links.FirstOrDefault(l => string.Equals(l.Name, "Directory", StringComparison.OrdinalIgnoreCase));
+                ActivityLog.Add(new ActivityLog.Entry
+                {
+                    Kind = ActivityLog.Backups,
+                    Topic = "installer",
+                    Game = game.Id,
+                    Name = game.Name,
+                    Did = "Installer backed up" + (string.IsNullOrEmpty(version) ? string.Empty : ", " + version),
+                    Folder = link == null ? null : link.Url
+                });
+            }
+        }
+
         /// <summary>In the daily run: gets the installers that are still to be backed up, a few a day.</summary>
         private void BackUpWaiting()
         {
@@ -163,6 +195,7 @@ namespace PlayniteToolkit
 
                 var problem = BackUpInstaller(game, WingetPackages(app.Source), CancellationToken.None);
                 Util.Log("Installer backup (daily): " + game.Name + ": " + (problem ?? "done"));
+                NoteInstaller(game, app.Version, problem);
                 if (problem == null)
                 {
                     var latest = Load();

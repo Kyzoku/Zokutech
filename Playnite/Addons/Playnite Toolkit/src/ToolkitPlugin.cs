@@ -70,6 +70,7 @@ namespace PlayniteToolkit
             Properties = new GenericPluginProperties { HasSettings = false };
             Util.LogFile = System.IO.Path.Combine(GetPluginUserDataPath(), "toolkit.log");
             AutoTasks.Init(GetPluginUserDataPath());
+            ActivityLog.Init(GetPluginUserDataPath());
             cleanup = new ToolkitCleanup(api, GetPluginUserDataPath());
             games = new GameTransfer(api);
             pack = new PackTransfer(api);
@@ -481,6 +482,7 @@ namespace PlayniteToolkit
                 new ToolEntry(PageApps, "Manual Checks...", "Apps you check yourself that are due, with their pages and room to type a new version.", updates.ShowManual),
                 new ToolEntry(PageApps, "Sources...", "Where every app is checked, in one list. Also finds missing ones.", updates.EditSources),
                 new ToolEntry(PageApps, "Update App Ages...", "Sets each app's age region and platform status from its release date. After the first time it also does this by itself.", ages.UpdateNow),
+                new ToolEntry(ActivityPage.Name, "Open Recent Activity", "What the Toolkit changed and when, with Undo where there is a backup.", () => ShowPage(ActivityPage.Name)),
                 new ToolEntry(PageSettings, "Image Sources...", "Keys for SteamGridDB, IGDB and RAWG, used when getting images. Steam, GOG and LaunchBox need none.", sources.Setup),
                 new ToolEntry(PageSettings, "LaunchBox Database...", "Downloads LaunchBox's picture database for the Toolkit, now or once a month.", launchBox.Setup),
                 new ToolEntry(PageSettings, "Change Export Folder for Claude...", "Where game exports for Claude are saved. Pick a folder your Playnite Edits project can reach, outside your GitHub folder.", claude.ChooseFolder),
@@ -510,6 +512,7 @@ namespace PlayniteToolkit
                 PageDef.Page(PageOwned, "\uE898"),
                 PageDef.Page(PageCleanup, "\uE74D"),
                 PageDef.Head("TOOLKIT"),
+                PageDef.Page(ActivityPage.Name, "\uE81C"),
                 PageDef.Page(PageSettings, "\uE713")
             };
             ToolkitWindow.SizeFile = System.IO.Path.Combine(GetPluginUserDataPath(), "window-size.txt");
@@ -525,6 +528,7 @@ namespace PlayniteToolkit
                     { PageImages, p => artQueue.ArtView(p, tools.First(t => t.Name == "Image Queue..."),
                         new[] { tools.First(t => t.Name == "Image Sources..."), tools.First(t => t.Name == "LaunchBox Database...") }) },
                     { PageSearch, p => search.Page() },
+                    { ActivityPage.Name, new ActivityPage(PlayniteApi, updates, claude, () => ShowPage(PageOwned), guides.ShowReport).View },
                     { PageSettings, p => SettingsView(p, tools) }
                 });
         }

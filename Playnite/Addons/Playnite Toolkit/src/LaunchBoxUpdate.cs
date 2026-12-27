@@ -138,6 +138,7 @@ namespace PlayniteToolkit
                 state.Games = counts[0];
                 state.Images = counts[1];
                 Save(state);
+                ActivityLog.Add(ActivityLog.Images, "launchbox", null, "LaunchBox Database", "Updated, " + counts[0].ToString("N0") + " games");
                 return counts;
             }
             finally
@@ -196,13 +197,23 @@ namespace PlayniteToolkit
             {
                 try
                 {
-                    var counts = Update((text, percent) => { }, CancellationToken.None);
+                    int[] counts;
+                    using (ActivityLog.Auto())
+                    {
+                        counts = Update((text, percent) => { }, CancellationToken.None);
+                    }
+
                     api.Notifications.Add(new NotificationMessage("toolkit-launchbox",
                         "Playnite Toolkit: the LaunchBox database was updated (" + counts[0].ToString("N0") + " games).", NotificationType.Info));
                 }
                 catch (Exception ex)
                 {
                     logger.Error(ex, "Playnite Toolkit: the monthly LaunchBox database update failed");
+                    using (ActivityLog.Auto())
+                    {
+                        ActivityLog.Problem(ActivityLog.Images, "launchbox", null, "LaunchBox Database", "Update failed: " + ex.Message);
+                    }
+
                     api.Notifications.Add(new NotificationMessage("toolkit-launchbox",
                         "Playnite Toolkit: the LaunchBox database couldn't be updated (" + ex.Message + "). It will try again tomorrow.", NotificationType.Error));
                 }

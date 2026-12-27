@@ -646,6 +646,15 @@ namespace PlayniteToolkit
             if (changed.Count > 0)
             {
                 api.Database.Games.Update(changed);
+                using (ActivityLog.Auto())
+                {
+                    // games the installed check just marked are listed already
+                    foreach (var game in changed.Where(g => !ActivityLog.Just(g.Id, "installed", 10)))
+                    {
+                        ActivityLog.Add(ActivityLog.Games, "category", game.Id, game.Name, (game.IsInstalled ? "Added to " : "Removed from ") + InstalledCategory);
+                    }
+                }
+
                 Util.Log("Installed Games category: updated " + changed.Count + " game(s): "
                     + string.Join(", ", changed.Take(30).Select(g => (g.IsInstalled ? "+" : "-") + g.Name).ToArray()) + (changed.Count > 30 ? " and more" : string.Empty));
             }

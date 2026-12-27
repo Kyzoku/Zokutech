@@ -713,6 +713,20 @@ namespace PlayniteToolkit
             SaveInstalled(state);
             if (setInstalled.Count > 0)
             {
+                // noted first: the category follows at once and looks here to stay quiet about the same games
+                using (ActivityLog.Group())
+                {
+                    foreach (var pair in setInstalled)
+                    {
+                        var game = api.Database.Games.Get(pair.Key);
+                        if (game != null && game.IsInstalled != pair.Value)
+                        {
+                            ActivityLog.Add(IsApp(game) ? ActivityLog.Apps : ActivityLog.Games, "installed", game.Id, game.Name,
+                                pair.Value ? "Marked installed, its files are there" : "Marked not installed, its files are gone");
+                        }
+                    }
+                }
+
                 OnUi(() =>
                 {
                     var changed = new List<Game>();
@@ -762,7 +776,12 @@ namespace PlayniteToolkit
             {
                 try
                 {
-                    var result = CheckInstalled();
+                    InstalledResult result;
+                    using (ActivityLog.Auto())
+                    {
+                        result = CheckInstalled();
+                    }
+
                     AutoTasks.Ran(AutoTasks.Installed);
                     if (result.NewlyGone.Count > 0)
                     {
@@ -939,6 +958,15 @@ namespace PlayniteToolkit
                 state.Gone.Remove(game.Id);
                 changed.Add(game);
                 Util.Log("Installed check: moved " + game.Name + " from " + oldRoot + " to " + newRoot);
+            }
+
+            using (ActivityLog.Group())
+            {
+                foreach (var game in changed)
+                {
+                    var place = still.First(a => a.Id == game.Id);
+                    ActivityLog.Add(IsApp(game) ? ActivityLog.Apps : ActivityLog.Games, "moved", game.Id, game.Name, "Moved to", null, Path.GetDirectoryName(place.NewFile) ?? place.NewFile);
+                }
             }
 
             SaveInstalled(state);

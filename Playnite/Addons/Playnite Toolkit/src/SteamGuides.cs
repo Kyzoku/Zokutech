@@ -400,7 +400,12 @@ namespace PlayniteToolkit
                         return;
                     }
 
-                    var result = Check(targets, quarterStart, closing.Token, null);
+                    Result result;
+                    using (ActivityLog.Auto())
+                    {
+                        result = Check(targets, quarterStart, closing.Token, null);
+                    }
+
                     if (!result.Stopped)
                     {
                         var latest = Load();
@@ -650,7 +655,17 @@ namespace PlayniteToolkit
             }
 
             SaveChecked(state);
+            Note(result.Changed.Count, "renamed");
             return result;
+        }
+
+        /// <summary>For Recent Activity.</summary>
+        private static void Note(int links, string did)
+        {
+            if (links > 0)
+            {
+                ActivityLog.Add(ActivityLog.Metadata, "guides", null, "Steam Guides", links + (links == 1 ? " link " : " links ") + did);
+            }
         }
 
         private static string TimeLeft(double seconds)
@@ -1137,6 +1152,8 @@ namespace PlayniteToolkit
                     result.Failed.Add(game.Name + ": " + ex.Message);
                 }
             }
+
+            Note(result.Changed.Count, "added");
         }
 
         private void SetRejected(Candidate game, bool rejected)

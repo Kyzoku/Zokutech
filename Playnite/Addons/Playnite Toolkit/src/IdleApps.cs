@@ -316,6 +316,10 @@ namespace PlayniteToolkit
                 {
                     idleSaid[found.Id] = why;
                     Util.Log("Portable update (automatic): " + game.Name + " waits: " + why);
+                    using (ActivityLog.Auto())
+                    {
+                        NoteStopped(game, "Update waiting: the app is busy", true);
+                    }
                 }
             }
 

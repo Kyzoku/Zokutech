@@ -82,7 +82,11 @@ namespace PlayniteToolkit
                 return;
             }
 
-            Apply(changes);
+            using (ActivityLog.Auto())
+            {
+                Apply(changes);
+            }
+
             Notice(changes);
         }
 
@@ -335,6 +339,16 @@ namespace PlayniteToolkit
 
                     api.Database.Games.Update(game);
                     logger.Info("Playnite Toolkit app age: " + change.Line);
+                }
+            }
+
+            using (ActivityLog.Group())
+            {
+                foreach (var change in changes)
+                {
+                    var moved = change.NewStatus != null;
+                    ActivityLog.Add(ActivityLog.Apps, "ages", change.Game.Id, change.Game.Name, moved ? "App status:" : "App age:",
+                        moved ? change.OldStatus : change.Was, moved ? change.NewStatus : change.Becomes);
                 }
             }
 

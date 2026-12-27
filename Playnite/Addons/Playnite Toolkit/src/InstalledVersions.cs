@@ -188,7 +188,11 @@ namespace PlayniteToolkit
                 return;
             }
 
-            WriteVersion(new Found { Id = app.Id, Name = app.Name, OldVersion = app.Version, NewVersion = now, Date = program.Made });
+            using (ActivityLog.Auto())
+            {
+                WriteVersion(new Found { Id = app.Id, Name = app.Name, OldVersion = app.Version, NewVersion = now, Date = program.Made }, "Updated itself");
+            }
+
             Util.Log("It updated itself: " + app.Name + " " + app.Version + " -> " + now);
             OnUi(() => Toast.Show(api, app.Name + " updated itself to " + now + "; its entry is up to date again."));
         }

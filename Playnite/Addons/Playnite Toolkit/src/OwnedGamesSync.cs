@@ -217,7 +217,11 @@ namespace PlayniteToolkit
                 {
                     var before = Load<OwnedStatus>(StatusFile);
                     failedBefore = before != null && before.Error != null;
-                    Sync(settings, games, true, closing.Token, null);
+                    using (ActivityLog.Auto())
+                    {
+                        Sync(settings, games, true, closing.Token, null);
+                    }
+
                     api.Notifications.Remove("toolkit-owned-games");
                     WarnIfExpiring();
                 }
@@ -254,7 +258,13 @@ namespace PlayniteToolkit
             var games = Snapshot(settings);
             try
             {
-                Task.Run(() => Sync(settings, games, false, CancellationToken.None, null)).Wait(5000);
+                Task.Run(() =>
+                {
+                    using (ActivityLog.Auto())
+                    {
+                        Sync(settings, games, false, CancellationToken.None, null);
+                    }
+                }).Wait(5000);
             }
             catch (Exception ex)
             {
@@ -390,6 +400,7 @@ namespace PlayniteToolkit
             {
                 var message = SyncCore(settings, games, lookUp, cancel, report);
                 RecordStatus(games.Count, null);
+                ActivityLog.Settled("upload", "Owned Games");
                 return message;
             }
             catch (OperationCanceledException)
@@ -399,6 +410,7 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 RecordStatus(games.Count, Friendly(ex));
+                ActivityLog.Problem(ActivityLog.Backups, "upload", null, "Owned Games", "Upload failed: " + Friendly(ex));
                 throw;
             }
         }
@@ -468,6 +480,11 @@ namespace PlayniteToolkit
 
                 var uploaded = Upload(Decrypt(settings.Token), "Name,Source,GameId\n" + string.Join("\n", rows.ToArray()) + "\n", games.Count);
                 RecordChanges(games);
+                if (uploaded)
+                {
+                    ActivityLog.Add(ActivityLog.Backups, "upload", null, "Owned Games", "Uploaded, " + games.Count.ToString("N0") + " games");
+                }
+
                 return (uploaded ? "List uploaded: " : "List already up to date: ") + games.Count + " games, " +
                     unmatched.Count + " without a Steam match." +
                     (stopped ? "\nSteam stopped answering, so the remaining lookups will be tried next time." : "");

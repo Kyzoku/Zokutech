@@ -412,7 +412,7 @@ namespace PlayniteToolkit
             var state = Load();
             found = state.Pending.Count;
             manual = state.Sources.Count == 0 ? 0 : Due(state).Count;
-            installers = state.Queue.Union(OutOfDate(state)).Count(id => api.Database.Games.Get(id) != null);
+            installers = InstallersWaiting(state).Count(id => api.Database.Games.Get(id) != null);
             lastCheck = state.LastCheck;
         }
 
