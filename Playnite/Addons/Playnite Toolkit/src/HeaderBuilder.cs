@@ -253,12 +253,12 @@ namespace PlayniteToolkit
                 {
                     if (File.Exists(file))
                     {
-                        Data = JsonConvert.DeserializeObject<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(file));
+                        Data = JsonConvert.DeserializeObject<Dictionary<string, Dictionary<string, string>>>(Util.ReadText(file));
                     }
                 }
                 catch (Exception ex)
                 {
-                    Util.Log("Builder settings unreadable, starting fresh: " + ex.Message);
+                    Util.Damaged(file, ex);
                 }
 
                 if (Data == null)
@@ -286,7 +286,7 @@ namespace PlayniteToolkit
 
                 try
                 {
-                    File.WriteAllText(file, JsonConvert.SerializeObject(Data, Formatting.Indented));
+                    Util.WriteText(file, JsonConvert.SerializeObject(Data, Formatting.Indented));
                 }
                 catch (Exception ex)
                 {

@@ -156,9 +156,9 @@ namespace PlayniteToolkit
         }
 
         /// <summary>For Recent Activity: an installer the daily run backed up, or couldn't.</summary>
-        private static void NoteInstaller(Game game, string version, string problem)
+        private static void NoteInstaller(Game game, string version, string problem, bool byUser = false)
         {
-            using (ActivityLog.Auto())
+            using (byUser ? null : ActivityLog.Auto())
             {
                 if (problem != null)
                 {

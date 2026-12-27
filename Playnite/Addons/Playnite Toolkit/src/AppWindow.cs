@@ -603,6 +603,13 @@ namespace PlayniteToolkit
 
                 tile(stepsTile);
 
+                // ---- images
+                var images = new StackPanel();
+                images.Children.Add(TileHead("Images", "Header, cover and background from its logo.",
+                    SmallButton("Restore Previous", () => act(() => RestoreArt(one))),
+                    SmallButton("Create...", () => act(() => CreateArt(one)))));
+                tile(images);
+
                 // ---- installed file and ignoring
                 string file;
                 var chosenFile = LoadInstalled().Files.TryGetValue(id, out file);

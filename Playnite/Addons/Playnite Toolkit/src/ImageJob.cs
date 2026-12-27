@@ -108,7 +108,7 @@ namespace PlayniteToolkit
         {
             try
             {
-                File.WriteAllText(JobFile, JsonConvert.SerializeObject(Job()));
+                Util.WriteText(JobFile, JsonConvert.SerializeObject(Job()));
             }
             catch (Exception ex)
             {

@@ -695,8 +695,6 @@ namespace PlayniteToolkit
             };
             var updateApp = act("Update", games => () => UpdateApps(games), false);
             act("Check for Updates", games => () => CheckSelected(games), false);
-            var installer = act("Download Installer", games => () => DownloadFor(games), false);
-            act("Create App Images", games => () => CreateArt(games), false);
 
             var moreMenu = new ContextMenu();
             Action<string, Func<List<Game>, Action>> moreItem = (text, make) =>
@@ -712,8 +710,12 @@ namespace PlayniteToolkit
                 };
                 moreMenu.Items.Add(entry);
             };
+            moreItem("Create App Images...", games => () => CreateArt(games));
+            moreItem("Download Installer...", games => () => DownloadFor(games));
+            var installer = (MenuItem)moreMenu.Items[1];
+            moreMenu.Items.Add(new Separator());
             moreItem("Undo Last Update...", games => () => UndoPortable(games));
-            var undoItem = (MenuItem)moreMenu.Items[0];
+            var undoItem = (MenuItem)moreMenu.Items[moreMenu.Items.Count - 1];
             moreItem("Ignore Updates", games => () => ToggleIgnored(games));
             var ignoreItem = (MenuItem)moreMenu.Items[moreMenu.Items.Count - 1];
             moreItem("Edit Sources...", games => () => EditSourcesFor(games));

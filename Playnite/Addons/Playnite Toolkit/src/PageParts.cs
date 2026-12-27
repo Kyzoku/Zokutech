@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -55,6 +56,35 @@ namespace PlayniteToolkit
         }
 
         /// <summary>A wide button with its one-line note beside it.</summary>
+        /// <summary>A "More" button with a menu. Each entry: its text, what it does, and a tooltip; an entry without a text is a line.</summary>
+        public static Button More(IEnumerable<Tuple<string, Action, string>> entries)
+        {
+            var menu = new ContextMenu();
+            foreach (var each in entries)
+            {
+                var entry = each;
+                if (entry.Item1 == null)
+                {
+                    menu.Items.Add(new Separator());
+                    continue;
+                }
+
+                var item = new MenuItem { Header = entry.Item1, ToolTip = entry.Item3 };
+                item.Click += delegate { entry.Item2(); };
+                menu.Items.Add(item);
+            }
+
+            Look.Dress(menu);
+            var more = new Button { Content = "More \u25BE", Padding = new Thickness(14, 6, 14, 6) };
+            more.Click += delegate
+            {
+                menu.PlacementTarget = more;
+                menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+                menu.IsOpen = true;
+            };
+            return more;
+        }
+
         public static UIElement ToolLine(string label, string note, Action click)
         {
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };

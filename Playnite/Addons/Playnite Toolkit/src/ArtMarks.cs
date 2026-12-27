@@ -35,7 +35,7 @@ namespace PlayniteToolkit
                 {
                     if (file != null && File.Exists(file))
                     {
-                        var read = JsonConvert.DeserializeObject<Dictionary<Guid, int>>(File.ReadAllText(file));
+                        var read = JsonConvert.DeserializeObject<Dictionary<Guid, int>>(Util.ReadText(file));
                         if (read != null)
                         {
                             marks = read;
@@ -44,7 +44,7 @@ namespace PlayniteToolkit
                 }
                 catch (Exception ex)
                 {
-                    Util.Log("Couldn't read art-done.json: " + ex.Message);
+                    Util.Damaged(file, ex);
                 }
             }
 

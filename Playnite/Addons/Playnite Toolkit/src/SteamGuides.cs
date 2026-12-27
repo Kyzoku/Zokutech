@@ -123,6 +123,7 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 logger.Warn(ex, "Playnite Toolkit: couldn't read kept-guides.json");
+                Util.Damaged(KeptFile, ex);
             }
 
             return new HashSet<Guid>();
@@ -1304,6 +1305,7 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 logger.Warn(ex, "Playnite Toolkit: couldn't read steam-guides.json");
+                Util.Damaged(StateFile, ex);
             }
 
             return new State();

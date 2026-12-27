@@ -48,6 +48,7 @@ namespace PlayniteToolkit
             public string Help;
             public string Folder;   // for Open Folder
             public bool Temp;       // always cleared, deleted for good
+            public int AlwaysKeep;  // this many of the newest stay, however old
             public List<Item> Items = new List<Item>();
         }
 
@@ -76,7 +77,7 @@ namespace PlayniteToolkit
             }
             catch (Exception ex)
             {
-                Util.Log("Clean up: couldn't read the settings: " + ex.Message);
+                Util.Damaged(SettingsFile, ex);
             }
 
             return new Settings();
@@ -98,7 +99,7 @@ namespace PlayniteToolkit
         private static int Keep(Settings s, string key)
         {
             int days;
-            return s.KeepDays.TryGetValue(key, out days) ? days : key == "installers" ? 0 : 30;
+            return s.KeepDays.TryGetValue(key, out days) ? days : key == "installers" ? 0 : key == "data" ? 7 : 30;
         }
 
         private static bool Ticked(Settings s, string key)
@@ -121,7 +122,7 @@ namespace PlayniteToolkit
             }
 
             var limit = DateTime.Now.AddDays(-days);
-            return group.Items.Where(i => i.Date < limit).ToList();
+            return group.Items.OrderByDescending(i => i.Date).Skip(group.AlwaysKeep).Where(i => i.Date < limit).ToList();
         }
 
         /// <summary>What a clean-up would remove now: the ticked kinds' items that are old enough.</summary>
@@ -185,8 +186,13 @@ namespace PlayniteToolkit
             var zips = new Group { Key = "zips", Name = "Extension Data Zips", Help = "Zips made before cleaning up extension data.", Folder = toolkitBackups };
             AddFiles(zips, toolkitBackups, "*", null);
             AddFolders(zips, toolkitBackups);
+            var ownData = ToolkitData.Folder(api);
+            zips.Items.RemoveAll(i => string.Equals(Path.GetFullPath(i.Path), Path.GetFullPath(ownData), StringComparison.OrdinalIgnoreCase));
 
-            var portable = new Group { Key = "portable", Name = "Portable App Backups", Help = "Files replaced by an update, zipped. Without one, that update can't be undone.", Folder = AppUpdates.PortableBackups(dataPath) };
+            var data = new Group { Key = "data", Name = "Toolkit Data Backups", Help = "The Toolkit's own settings, lists and marks, once a day. The newest three are always kept.", Folder = ownData, AlwaysKeep = 3 };
+            AddFiles(data, ownData, "*.zip", null);
+
+            var portable = new Group { Key = "portable", Name = "Portable App Backups", Help = "Files replaced by an update, to undo it. The newest two per app are kept.", Folder = AppUpdates.PortableBackups(dataPath) };
             AddFiles(portable, portable.Folder, "*.zip", null);
 
             var installers = new Group { Key = "installers", Name = "Old App Installers", Help = "The previous installer in each app's Extras\\Old Version." };
@@ -208,7 +214,7 @@ namespace PlayniteToolkit
             {
             }
 
-            return new List<Group> { pictures, claude, unpack, zips, portable, installers, temp };
+            return new List<Group> { data, pictures, claude, unpack, zips, portable, installers, temp };
         }
 
         private void AddInstallers(Group group)
@@ -508,7 +514,7 @@ namespace PlayniteToolkit
             return block;
         }
 
-        public UIElement View(Action<ToolEntry> pick, ToolEntry cleanNow, ToolEntry leftover, ToolEntry restore)
+        public UIElement View(Action<ToolEntry> pick, ToolEntry cleanNow, ToolEntry leftover, ToolEntry restore, ToolEntry restoreData)
         {
             var settings = Load();
             var groups = Find();
@@ -617,6 +623,10 @@ namespace PlayniteToolkit
             count();
 
             page.Children.Add(PageParts.Card("Storage", "Copies the Toolkit keeps so changes can be undone.", table));
+
+            var own = new StackPanel();
+            own.Children.Add(PageParts.ToolLine("Restore Toolkit Data...", "Puts settings, lists and marks back from a daily backup. Undo: restore the copy made just before.", () => pick(restoreData)));
+            page.Children.Add(PageParts.Card("Toolkit Data", "The Toolkit's own files. Pictures aren't in these backups.", own));
 
             var tools = new StackPanel();
             tools.Children.Add(PageParts.ToolLine("Clean Up Leftover Data...", "Removes folders no add-on uses. Undo: Restore, or the Recycle Bin.", () => pick(leftover)));

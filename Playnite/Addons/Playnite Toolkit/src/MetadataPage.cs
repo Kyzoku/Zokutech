@@ -26,6 +26,24 @@ namespace PlayniteToolkit
                 return b;
             };
 
+            // name on the menu, then the tool's own name; null = a line
+            Func<string[], Button> more = names =>
+            {
+                var b = PageParts.More(names.Select(n =>
+                {
+                    if (n == null)
+                    {
+                        return Tuple.Create((string)null, (Action)null, (string)null);
+                    }
+
+                    var parts = n.Split('|');
+                    var tool = tools.First(t => t.Name == parts[parts.Length - 1]);
+                    return Tuple.Create(parts[0], (Action)(() => pick(tool)), tool.Help);
+                }));
+                b.Margin = new Thickness(0, 0, 8, 8);
+                return b;
+            };
+
             var panel = new StackPanel();
 
             int exported;
@@ -39,8 +57,8 @@ namespace PlayniteToolkit
                 new Stat { Value = lastExport, Label = exported > 0 ? "Last Export (" + exported + (exported == 1 ? " game)" : " games)") : "Last Export" },
                 new Stat { Value = claude.LastApply(), Label = "Last Apply" }));
             edits.Children.Add(Buttons(
-                new[] { export, button("Apply Edits...", "Apply Edits from Claude..."), button("Undo Last Apply", "Undo Last Claude Edits") },
-                new[] { button("Edit Dropped Links", "Edit Dropped Links"), button("Change Export Folder...", "Change Export Folder for Claude...") }));
+                export, button("Apply Edits...", "Apply Edits from Claude..."),
+                more(new[] { "Undo Last Apply|Undo Last Claude Edits", "Edit Dropped Links", "Change Export Folder...|Change Export Folder for Claude..." })));
             edits.Children.Add(Note("Folder: " + (claude.CurrentFolder() ?? "not chosen yet")));
             panel.Children.Add(Tile(edits));
 
@@ -52,14 +70,14 @@ namespace PlayniteToolkit
                 new Stat { Value = guides.NextCheck(), Label = "Next Automatic Check" },
                 new Stat { Value = guides.KeptCount().ToString("N0"), Label = "Kept as Steam Guides" }));
             steam.Children.Add(Buttons(
-                new[] { button("Recheck Now", "Recheck Missing Guides"), button("Check All Links", "Check All Guide Links"), button("Add Missing Links...", "Add Missing Guide Links...") },
-                new[] { button("Kept Games...", "Kept Games..."), button("Turned-Down Matches...", "Turned-Down Matches..."), button("Last Report", "Show Last Report") }));
+                button("Recheck Now", "Recheck Missing Guides"),
+                more(new[] { "Check All Links|Check All Guide Links", "Add Missing Links...|Add Missing Guide Links...", null, "Kept Games...", "Turned-Down Matches...", "Last Report|Show Last Report" })));
             steam.Children.Add(Note("Check All takes a while. You can cancel and carry on later."));
             panel.Children.Add(Tile(steam));
 
             var dates = new StackPanel();
             dates.Children.Add(Title("Release Dates and Series", "Finds copies that disagree and missing values. Changes nothing."));
-            dates.Children.Add(Buttons(new[] { button("Check Library...", "Check Release Dates and Series...") }, new Button[0]));
+            dates.Children.Add(Buttons(button("Check Library...", "Check Release Dates and Series...")));
             panel.Children.Add(Tile(dates));
 
             var scroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -111,25 +129,14 @@ namespace PlayniteToolkit
             return row;
         }
 
-        // main actions on the left, the rest on the right; the right group drops below when the window is narrow
-        private static FrameworkElement Buttons(IEnumerable<Button> left, IEnumerable<Button> right)
+        private static FrameworkElement Buttons(params Button[] buttons)
         {
-            var row = new DockPanel { LastChildFill = true };
-            var others = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-            foreach (var b in right)
+            var row = new WrapPanel();
+            foreach (var b in buttons)
             {
-                others.Children.Add(b);
+                row.Children.Add(b);
             }
 
-            var main = new WrapPanel();
-            foreach (var b in left)
-            {
-                main.Children.Add(b);
-            }
-
-            DockPanel.SetDock(main, Dock.Left);
-            row.Children.Add(main);
-            row.Children.Add(others);
             return row;
         }
 

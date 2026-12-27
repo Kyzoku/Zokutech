@@ -29,6 +29,15 @@ namespace PlayniteToolkit
             public DateTime On;
         }
 
+        /// <summary>An installer backup that fails day after day.</summary>
+        private class BackupTrouble
+        {
+            public int Days;
+            public DateTime Last;
+        }
+
+        private const int TroubleDays = 3; // after this many it is tried once a week, without another word
+
         /// <summary>
         /// The folder the installers of a GitHub app go in, or null when it keeps none: a portable app, one without a
         /// Directory link, or one whose link leads to where the program itself is.
@@ -100,7 +109,8 @@ namespace PlayniteToolkit
             }
 
             var files = FilesOf(release);
-            var target = Target(folder, null);
+            // his own wrapper stays as it is; asked for by hand, the installer goes in Data beside whatever is there
+            var target = again && OnlyWrapper(folder) ? null : Target(folder, null);
             var name = InstallerFiles.Pick(files.Select(f => (string)f["name"]), picked, target == null ? null : Path.GetExtension(target), out unclear);
             if (name == null)
             {
@@ -187,7 +197,14 @@ namespace PlayniteToolkit
             foreach (var app in Apps(state).Where(a => !a.Ignored && GitHubRepo(a.Source) != null && !state.NoInstaller.Contains(a.Id)).OrderBy(a => a.Name))
             {
                 var game = api.Database.Games.Get(app.Id);
-                if (InstallerFolder(game, app.Source) == null)
+                var place = InstallerFolder(game, app.Source);
+                if (place == null || OnlyWrapper(place))
+                {
+                    continue; // with only a wrapper there, Back Up Now has to put the first one in Data
+                }
+
+                BackupTrouble trouble;
+                if (state.InstallerTrouble.TryGetValue(app.Id, out trouble) && trouble.Days >= TroubleDays && trouble.Last > DateTime.Now.AddDays(-7))
                 {
                     continue;
                 }
@@ -202,6 +219,13 @@ namespace PlayniteToolkit
                     bool unclear, fresh;
                     var problem = BackUpHub(game, false, CancellationToken.None, (got, size) => { }, out unclear, out fresh);
                     done += fresh ? 1 : 0;
+                    if (trouble != null)
+                    {
+                        var better = Load();
+                        better.InstallerTrouble.Remove(app.Id);
+                        Save(better);
+                    }
+
                     if (problem != null || fresh)
                     {
                         Util.Log("Installer backup (GitHub): " + game.Name + ": " + (problem ?? "done"));
@@ -225,10 +249,20 @@ namespace PlayniteToolkit
                 {
                     logger.Warn(ex, "Playnite Toolkit: no installer backup of " + game.Name);
                     Util.Log("Installer backup (GitHub): " + game.Name + ": " + Explain(ex));
-                    NoteInstaller(game, null, Explain(ex));
                     var web = ex as WebException;
                     var response = web == null ? null : web.Response as HttpWebResponse;
-                    if (response != null && ((int)response.StatusCode == 403 || (int)response.StatusCode == 429))
+                    var limit = response != null && ((int)response.StatusCode == 403 || (int)response.StatusCode == 429);
+                    if (trouble == null || trouble.Days < TroubleDays)
+                    {
+                        NoteInstaller(game, null, Explain(ex));
+                    }
+
+                    if (!limit && (web == null || response != null)) // being offline isn't the app's fault
+                    {
+                        NoteTrouble(game, Explain(ex));
+                    }
+
+                    if (limit)
                     {
                         break; // GitHub's hourly limit
                     }
@@ -245,6 +279,33 @@ namespace PlayniteToolkit
                             OpenAppsPage();
                         }
                     }));
+            }
+        }
+
+        /// <summary>Counts the days a backup fails; on the last one the user is told, and it stops asking every day.</summary>
+        private void NoteTrouble(Game game, string why)
+        {
+            var state = Load();
+            BackupTrouble trouble;
+            if (!state.InstallerTrouble.TryGetValue(game.Id, out trouble))
+            {
+                state.InstallerTrouble[game.Id] = trouble = new BackupTrouble();
+            }
+
+            if (trouble.Last.Date == DateTime.Today)
+            {
+                return;
+            }
+
+            trouble.Last = DateTime.Now;
+            trouble.Days++;
+            Save(state);
+            if (trouble.Days == TroubleDays)
+            {
+                Util.Log("Installer backup (GitHub): " + game.Name + " failed " + TroubleDays + " days in a row; now tried once a week");
+                api.Notifications.Add(new NotificationMessage("toolkit-installer-trouble-" + game.Id, "Playnite Toolkit: the installer of " + game.Name +
+                    " couldn't be backed up " + TroubleDays + " days in a row (" + why + "). It is tried once a week from now on. Click to open the app.",
+                    NotificationType.Info, () => OpenApp(game)));
             }
         }
 
@@ -279,9 +340,15 @@ namespace PlayniteToolkit
                         if (problem == null)
                         {
                             var latest = Load();
-                            if (latest.Queue.RemoveAll(id => id == game.Id) > 0)
+                            if (latest.Queue.RemoveAll(id => id == game.Id) > 0 | latest.InstallerTrouble.Remove(game.Id))
                             {
-                                Save(latest); // queued while it still had another source
+                                Save(latest); // queued while it still had another source, or it failed before
+                            }
+
+                            if (fresh)
+                            {
+                                SavedInstaller got;
+                                NoteInstaller(game, latest.Installers.TryGetValue(game.Id, out got) ? got.Version : null, null, true);
                             }
                         }
                     }
@@ -420,7 +487,7 @@ namespace PlayniteToolkit
             place.Margin = new Thickness(0);
             part.Children.Add(SetupRow("Folder", place, null));
             var have = saved != null && File.Exists(saved.Path) ? Path.GetFileName(saved.Path) + "  \u00B7  " + saved.Version + "  \u00B7  " + Day(saved.On)
-                : there != null ? Path.GetFileName(there) + "  \u00B7  " + Day(File.GetLastWriteTime(there)) : "None yet";
+                : there != null ? Path.GetFileName(there) + "  \u00B7  " + Day(File.GetLastWriteTime(there)) : OnlyWrapper(folder) ? "None yet. Back Up Now puts it in Data as Setup" : "None yet";
             part.Children.Add(SetupRow("Saved", Ui.Text(have), null));
             var on = Dlg.Switch(new CheckBox { IsChecked = !state.NoInstaller.Contains(id) });
             on.Click += delegate

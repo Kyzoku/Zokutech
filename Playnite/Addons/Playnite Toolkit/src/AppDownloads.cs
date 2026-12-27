@@ -38,8 +38,8 @@ namespace PlayniteToolkit
             var games = InstallersWaiting(state).Select(id => api.Database.Games.Get(id)).Where(g => g != null).ToList();
             if (games.Count == 0)
             {
-                Toast.Show(api, "No installers are waiting or out of date. To fetch one anyway, right-click the game(s) > " +
-                    "Playnite Toolkit > App Tools > Download Installer...");
+                Toast.Show(api, "No installers are waiting or out of date. To fetch one anyway, " +
+                    "tick the app on the Apps page and choose More > Download Installer.");
                 return;
             }
 
@@ -434,13 +434,20 @@ namespace PlayniteToolkit
                 throw new InvalidOperationException("more than one Setup file, so it isn't clear which to replace");
             }
 
-            // a tiny Setup.exe next to a Data folder is a wrapper, not an installer
-            if (inData.Count == 0 && found.Count == 1 && Directory.Exists(data) && new FileInfo(found[0]).Length < 1024 * 1024)
+            if (OnlyWrapper(folder))
             {
                 throw new InvalidOperationException("Setup.exe looks like your wrapper and there is no installer in Data");
             }
 
             return found.FirstOrDefault();
+        }
+
+        /// <summary>True when the folder has the user's small Setup.exe wrapper and no Setup file in Data: a tiny one beside a Data folder is no installer.</summary>
+        private static bool OnlyWrapper(string folder)
+        {
+            var data = Path.Combine(folder, "Data");
+            var root = Setups(folder);
+            return Directory.Exists(data) && Setups(data).Count == 0 && root.Count == 1 && new FileInfo(root[0]).Length < 1024 * 1024;
         }
 
         private static List<string> Setups(string folder)

@@ -403,14 +403,14 @@ namespace PlayniteToolkit
             start.Padding = new Thickness(18, 6, 18, 6);
             start.IsEnabled = status.Total > 0 && (status.All || status.Missing > 0);
             buttons.Children.Add(start);
+            var moreMenu = new ContextMenu();
             if (status.NoLogo.Count > 0)
             {
-                var noLogo = Ui.Button("Apps Without a Logo (" + status.NoLogo.Count + ")...", () => pick(new ToolEntry("Images", "Apps Without a Logo", string.Empty, updates.ShowAppsWithoutLogo)));
-                noLogo.Padding = new Thickness(14, 6, 14, 6);
-                buttons.Children.Add(noLogo);
+                var noLogo = new MenuItem { Header = "Apps Without a Logo (" + status.NoLogo.Count + ")..." };
+                noLogo.Click += delegate { pick(new ToolEntry("Images", "Apps Without a Logo", string.Empty, updates.ShowAppsWithoutLogo)); };
+                moreMenu.Items.Add(noLogo);
             }
 
-            var moreMenu = new ContextMenu();
             var restore = new MenuItem { Header = "Restore Last Batch" + (status.LastCount > 0 ? " (" + status.LastCount + ")" : string.Empty) + "...", IsEnabled = status.LastCount > 0 };
             restore.Click += delegate { pick(new ToolEntry("Images", "Restore Last Batch", string.Empty, updates.RestoreLastAppBatch)); };
             moreMenu.Items.Add(restore);

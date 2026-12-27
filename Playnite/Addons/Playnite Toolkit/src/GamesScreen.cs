@@ -1033,24 +1033,14 @@ namespace PlayniteToolkit
 
             Action<string, Action> run = (text, action) => pick(new ToolEntry("Games", text, string.Empty, action));
 
-            var moreMenu = new ContextMenu();
-            var sizeAll = new MenuItem { Header = "Calculate Sizes for All Installed Games..." };
-            sizeAll.Click += delegate { run("Calculate Sizes for All Installed Games", CalculateAllSizes); };
-            moreMenu.Items.Add(sizeAll);
-            Look.Dress(moreMenu);
-            var more = new Button { Content = "More", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 0, 0) };
-            more.Click += delegate
+            var more = PageParts.More(new[]
             {
-                moreMenu.PlacementTarget = more;
-                moreMenu.Placement = PlacementMode.Bottom;
-                moreMenu.IsOpen = true;
-            };
-            var findMoved = new Button { Content = "Find Moved Games", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0) };
-            findMoved.Click += delegate { run("Find Moved Games", FindMovedGames); };
+                Tuple.Create("Find Moved Games...", (Action)(() => run("Find Moved Games", FindMovedGames)), (string)null),
+                Tuple.Create("Calculate Sizes for All Installed Games...", (Action)(() => run("Calculate Sizes for All Installed Games", CalculateAllSizes)), (string)null)
+            });
             var check = new Button { Content = "Check Installed", Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(0, 0, 8, 0), Tag = Look.Primary };
             check.Click += delegate { run("Check Installed Games", CheckInstalledNow); };
             var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom };
-            tools.Children.Add(findMoved);
             tools.Children.Add(check);
             tools.Children.Add(more);
 

@@ -47,6 +47,7 @@ namespace PlayniteToolkit
             public Dictionary<Guid, string> InstallerPick = new Dictionary<Guid, string>(); // the release file the user picked
             public List<Guid> NoInstaller = new List<Guid>(); // GitHub apps whose installer isn't backed up
             public List<Guid> InstallerAsked = new List<Guid>(); // told once that a file has to be picked
+            public Dictionary<Guid, BackupTrouble> InstallerTrouble = new Dictionary<Guid, BackupTrouble>(); // backups that keep failing
         }
 
         private class Found
@@ -1347,7 +1348,7 @@ namespace PlayniteToolkit
             catch (Exception ex)
             {
                 logger.Warn(ex, "Playnite Toolkit: couldn't read app-updates.json");
-                File.Copy(stateFile, stateFile + ".bad", true);
+                Util.Damaged(stateFile, ex);
             }
 
             return new State();

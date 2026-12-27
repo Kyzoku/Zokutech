@@ -42,6 +42,8 @@ namespace PlayniteToolkit
         private readonly AppUpdates updates;
         private readonly LaunchBoxUpdate launchBox;
         private readonly ToolkitCleanup cleanup;
+        private readonly ToolkitData ownData;
+        private readonly string restored; // what came of a restore asked for before this start
         private readonly SearchWindow search;
         private System.Threading.Timer dailyTimer; // looks again for app updates when a new day starts while Playnite stays open
 
@@ -69,9 +71,14 @@ namespace PlayniteToolkit
         {
             Properties = new GenericPluginProperties { HasSettings = false };
             Util.LogFile = System.IO.Path.Combine(GetPluginUserDataPath(), "toolkit.log");
+            restored = ToolkitData.FinishRestore(GetPluginUserDataPath(), ToolkitData.Folder(api)); // before anything reads its files
+            Util.OnDamaged = name => api.Notifications.Add(new NotificationMessage("toolkit-damaged-" + name,
+                "Playnite Toolkit: " + name + " couldn't be read, so it starts empty. Click to restore a backup of it.", NotificationType.Error,
+                () => Run(() => ShowPage(PageCleanup))));
             AutoTasks.Init(GetPluginUserDataPath());
             ActivityLog.Init(GetPluginUserDataPath());
             cleanup = new ToolkitCleanup(api, GetPluginUserDataPath());
+            ownData = new ToolkitData(api, GetPluginUserDataPath());
             games = new GameTransfer(api);
             pack = new PackTransfer(api);
             identity = new WindowIdentity(api, GetPluginUserDataPath());
@@ -148,6 +155,12 @@ namespace PlayniteToolkit
         public override void OnApplicationStarted(OnApplicationStartedEventArgs args)
         {
             Util.Log("Playnite started");
+            if (restored != null)
+            {
+                PlayniteApi.Notifications.Add(new NotificationMessage("toolkit-restored", "Playnite Toolkit: " + restored, NotificationType.Info));
+            }
+
+            System.Threading.Tasks.Task.Run(() => updates.TrimBackups(null));
             System.Threading.Tasks.Task.Run(() => Util.SweepTemp());
             try
             {
@@ -256,6 +269,7 @@ namespace PlayniteToolkit
         {
             try
             {
+                ownData.RunIfDue();
                 cleanup.RunIfDue();
             }
             catch (Exception ex)
@@ -364,28 +378,21 @@ namespace PlayniteToolkit
 
             if (anyApp)
             {
-                yield return Item(appTools, "Create App Images...", () => updates.CreateArt(selected));
-                yield return Item(appTools, "Restore Previous Images", () => updates.RestoreArt(selected));
-                yield return Item(appTools, "-", null);
+                // the everyday ones; the rest is in the app's window and behind More on the Apps page
                 if (single)
                 {
                     yield return Item(appTools, "Open App Window...", () => updates.OpenApp(selected[0]));
-                }
-
-                yield return Item(appTools, "Check for Updates", () => updates.CheckSelected(selected));
-                yield return Item(appTools, "Download Installer...", () => updates.DownloadFor(selected));
-                yield return Item(appTools, updates.IgnoreLabel(selected.Where(AppUpdates.IsApp).ToList()), () => updates.ToggleIgnored(selected.ToList()));
-                if (selected.Any(AppUpdates.CanSetUp))
-                {
                     yield return Item(appTools, "-", null);
-                    yield return Item(appTools, "Set Up Updates...", () => updates.SetUpPortable(selected));
                 }
 
                 if (selected.Any(AppUpdates.IsPortable))
                 {
                     yield return Item(appTools, "Update", () => updates.UpdateApps(selected));
-                    yield return Item(appTools, "Undo Last Update...", () => updates.UndoPortable(selected));
                 }
+
+                yield return Item(appTools, "Check for Updates", () => updates.CheckSelected(selected));
+                yield return Item(appTools, "Create App Images...", () => updates.CreateArt(selected));
+                yield return Item(appTools, updates.IgnoreLabel(selected.Where(AppUpdates.IsApp).ToList()), () => updates.ToggleIgnored(selected.ToList()));
             }
 
             if (anyGame)
@@ -452,6 +459,7 @@ namespace PlayniteToolkit
                 new ToolEntry(PageCleanup, "Open Cleanup Page", "Every backup the Toolkit keeps, with its size and how long it is kept.", () => ShowPage(PageCleanup)),
                 new ToolEntry(PageOwned, "Open Owned Games Page", "Upload status, the last change and games with no Steam match.", () => ShowPage(PageOwned)),
                 new ToolEntry(PageCleanup, "Restore Extension Data...", "Puts folders back from a backup made by the cleanup.", pack.RestoreExtensionData),
+                new ToolEntry(PageCleanup, "Restore Toolkit Data...", "Puts the Toolkit's own settings, lists and marks back from a daily backup.", ownData.Restore),
                 new ToolEntry(PageImages, "Image Queue...", "Games whose header, cover or background isn't marked done yet, with a report of how far along you are. Set, build or approve images in one window.", artQueue.Show),
                 new ToolEntry(PageMetadata, "Export Unfinished Games...", "Saves the next games that aren't finished to a file for Claude to work on. Changes nothing.", claude.ExportUnfinished).In(edits),
                 new ToolEntry(PageMetadata, "Apply Edits from Claude...", "Shows old and new values from Claude's file, then changes only what you leave ticked.", claude.Apply).In(edits),
@@ -524,7 +532,7 @@ namespace PlayniteToolkit
                     { PageMetadata, p => MetadataPage.View(p, tools, claude, guides) },
                     { PageTransfer, p => TransferPage.View(p, tools.First(t => t.Name == "Import Game(s)..."), tools.First(t => t.Name == "Pack Theme & Settings..."), tools.First(t => t.Name == "Unpack Theme & Settings...")) },
                     { PageApps, updates.AppsView },
-                    { PageCleanup, p => cleanup.View(p, tools.First(t => t.Name == "Clean Up Toolkit Backups..."), tools.First(t => t.Name == "Clean Up Leftover Extension Data..."), tools.First(t => t.Name == "Restore Extension Data...")) },
+                    { PageCleanup, p => cleanup.View(p, tools.First(t => t.Name == "Clean Up Toolkit Backups..."), tools.First(t => t.Name == "Clean Up Leftover Extension Data..."), tools.First(t => t.Name == "Restore Extension Data..."), tools.First(t => t.Name == "Restore Toolkit Data...")) },
                     { PageOwned, p => owned.View(p, tools.First(t => t.Name == "Update Owned Games List Now"), tools.First(t => t.Name == "Owned Games Upload...")) },
                     { PageImages, p => artQueue.ArtView(p, tools.First(t => t.Name == "Image Queue..."),
                         new[] { tools.First(t => t.Name == "Image Sources..."), tools.First(t => t.Name == "LaunchBox Database...") }) },

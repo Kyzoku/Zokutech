@@ -70,14 +70,120 @@ namespace PlayniteToolkit
             }
         }
 
+        /// <summary>
+        /// Writes a file so that a crash or power cut leaves either the old text or the new one, never half of it: the new
+        /// text is complete on the disk before it takes the old file's place.
+        /// </summary>
         public static void WriteText(string path, string text)
         {
-            File.WriteAllText(path, text, new UTF8Encoding(false));
+            var encoding = new UTF8Encoding(false);
+            if (!File.Exists(path))
+            {
+                File.WriteAllText(path, text, encoding);
+                return;
+            }
+
+            var half = path + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(half, FileMode.CreateNew, FileAccess.Write))
+                {
+                    var bytes = encoding.GetBytes(text);
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
+                }
+
+                for (var tries = 1; ; tries++)
+                {
+                    try
+                    {
+                        File.Replace(half, path, null);
+                        return;
+                    }
+                    catch (IOException)
+                    {
+                        if (tries >= 5)
+                        {
+                            break; // a drive that can't swap files, or something keeps the file open
+                        }
+
+                        System.Threading.Thread.Sleep(40);
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        break;
+                    }
+                }
+
+                File.WriteAllText(path, text, encoding); // as before 8.6; says so itself when even that fails
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(half);
+                }
+                catch (Exception)
+                {
+                }
+            }
         }
 
+        /// <summary>Reads a text file; one that is just being swapped or saved gets a moment.</summary>
         public static string ReadText(string path)
         {
-            return File.ReadAllText(path, Encoding.UTF8);
+            for (var tries = 1; ; tries++)
+            {
+                try
+                {
+                    return File.ReadAllText(path, Encoding.UTF8);
+                }
+                catch (IOException)
+                {
+                    if (tries >= 4 || !File.Exists(path))
+                    {
+                        throw;
+                    }
+
+                    System.Threading.Thread.Sleep(40);
+                }
+            }
+        }
+
+        private static readonly HashSet<string> damaged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Told once per file that couldn't be read; set by the plugin.</summary>
+        public static Action<string> OnDamaged;
+
+        /// <summary>
+        /// One of the Toolkit's own files can't be read: keeps it as .bad, because the next save would replace it, and tells
+        /// the user where the backups are.
+        /// </summary>
+        public static void Damaged(string path, Exception why)
+        {
+            lock (damaged)
+            {
+                if (!damaged.Add(path))
+                {
+                    return;
+                }
+            }
+
+            Log("Couldn't read " + Path.GetFileName(path) + ": " + why.Message);
+            try
+            {
+                File.Copy(path, path + ".bad", true);
+            }
+            catch (Exception ex)
+            {
+                Log("Couldn't keep a copy of it: " + ex.Message);
+            }
+
+            var tell = OnDamaged;
+            if (tell != null)
+            {
+                tell(Path.GetFileName(path));
+            }
         }
 
         public static string NewTempDir()

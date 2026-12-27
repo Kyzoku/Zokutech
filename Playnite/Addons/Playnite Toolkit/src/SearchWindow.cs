@@ -83,7 +83,7 @@ namespace PlayniteToolkit
             }
             catch (Exception ex)
             {
-                Util.Log("Couldn't read search-sites.json: " + ex.Message);
+                Util.Damaged(file, ex);
             }
 
             return Defaults();

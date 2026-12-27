@@ -84,7 +84,7 @@ namespace PlayniteToolkit
                 catch (Exception ex)
                 {
                     logger.Warn(ex, "Playnite Toolkit: couldn't read portable-apps.json");
-                    File.Copy(PortableFilePath, PortableFilePath + ".bad", true);
+                    Util.Damaged(PortableFilePath, ex);
                     return new Dictionary<Guid, PortableSetup>();
                 }
             }
@@ -117,14 +117,7 @@ namespace PlayniteToolkit
         {
             lock (portableLock)
             {
-                var half = PortableFilePath + ".tmp";
-                Util.WriteText(half, JsonConvert.SerializeObject(all, Formatting.Indented));
-                if (File.Exists(PortableFilePath))
-                {
-                    File.Delete(PortableFilePath);
-                }
-
-                File.Move(half, PortableFilePath);
+                Util.WriteText(PortableFilePath, JsonConvert.SerializeObject(all, Formatting.Indented));
                 Handled(all.Keys);
                 KeepPortable(all, PortableStamp());
             }
@@ -1662,6 +1655,7 @@ namespace PlayniteToolkit
             ready.Setup.Version = ready.Found.NewVersion;
             ready.Setup.Built = ready.Found.Rolling ? ready.Release.Built : null;
             SavePortable(game.Id, ready.Setup);
+            TrimBackups(game.Id);
             var from = game.Version;
             OnUi(() =>
             {
@@ -1990,6 +1984,51 @@ namespace PlayniteToolkit
             }
 
             return last;
+        }
+
+        private const int BackupsPerApp = 2;
+
+        /// <summary>
+        /// Keeps the newest two undo backups of an app, or of every app; older ones go to the Recycle Bin. A zip that can't
+        /// be read is left alone.
+        /// </summary>
+        public void TrimBackups(Guid? only)
+        {
+            try
+            {
+                if (!Directory.Exists(BackupFolder))
+                {
+                    return;
+                }
+
+                var found = new List<KeyValuePair<string, PortableFiles.UndoInfo>>();
+                foreach (var zip in Directory.GetFiles(BackupFolder, "*.zip"))
+                {
+                    try
+                    {
+                        var info = PortableFiles.ReadBackup(zip);
+                        if (info != null && info.Id != Guid.Empty && (only == null || info.Id == only))
+                        {
+                            found.Add(new KeyValuePair<string, PortableFiles.UndoInfo>(zip, info));
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Util.Log("Portable update: couldn't read the backup " + Path.GetFileName(zip) + ": " + ex.Message);
+                    }
+                }
+
+                foreach (var zip in found.GroupBy(f => f.Value.Id).SelectMany(g => g.OrderByDescending(f => f.Value.Made).Skip(BackupsPerApp)).Select(f => f.Key))
+                {
+                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(zip, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                        Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                    Util.Log("Portable update: older backup to the Recycle Bin: " + Path.GetFileName(zip));
+                }
+            }
+            catch (Exception ex)
+            {
+                Util.Log("Portable update: couldn't trim the backups: " + ex.Message); // never stops an update
+            }
         }
 
         public void UndoPortable(List<Game> games)

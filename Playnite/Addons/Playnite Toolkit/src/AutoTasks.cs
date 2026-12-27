@@ -17,6 +17,7 @@ namespace PlayniteToolkit
         public const string Ages = "ages";
         public const string Owned = "owned";
         public const string Expiry = "expiry";
+        public const string DataBackup = "databackup";
 
         private class Data
         {
@@ -56,8 +57,9 @@ namespace PlayniteToolkit
                     }
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Util.Damaged(file, ex);
             }
 
             return new Data();

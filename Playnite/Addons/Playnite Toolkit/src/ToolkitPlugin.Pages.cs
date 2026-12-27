@@ -295,6 +295,9 @@ namespace PlayniteToolkit
                 TaskRow("Owned Games Upload", "Uploads your owned games list to GitHub when it changes.",
                     ownedLast, ownedColor, AutoTasks.IsOn(AutoTasks.Owned),
                     on => { AutoTasks.SetOn(AutoTasks.Owned, on); return on; }),
+                TaskRow("Toolkit Data Backup", "Once a day, saves the Toolkit's own settings, lists and marks. Restore them on the Cleanup page.",
+                    Ui.Ago(AutoTasks.LastRan(AutoTasks.DataBackup)), null, AutoTasks.IsOn(AutoTasks.DataBackup),
+                    on => { AutoTasks.SetOn(AutoTasks.DataBackup, on); return on; }),
                 TaskRow("Backup Expiry", "Once a day, removes backups older than Keep For on the Cleanup page. Asks the first time.",
                     Ui.Ago(AutoTasks.LastRan(AutoTasks.Expiry)), null, AutoTasks.IsOn(AutoTasks.Expiry),
                     on => { AutoTasks.SetOn(AutoTasks.Expiry, on); return on; })

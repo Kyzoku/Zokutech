@@ -85,6 +85,7 @@ namespace PlayniteToolkit
                 catch (Exception ex)
                 {
                     logger.Warn(ex, "Playnite Toolkit: couldn't read app-installed.json");
+                    Util.Damaged(InstalledFilePath, ex);
                 }
 
                 return new InstalledState();
