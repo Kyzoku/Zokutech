@@ -251,17 +251,7 @@ namespace PlayniteToolkit
                 }
 
                 e.Handled = true;
-                IDataObject data;
-                try
-                {
-                    data = Clipboard.GetDataObject();
-                }
-                catch (Exception)
-                {
-                    data = null; // another program is holding the clipboard
-                }
-
-                await Deliver(data, folder, use, problem);
+                await PasteNow(folder, use, problem);
             };
             element.Loaded += delegate
             {
@@ -272,6 +262,22 @@ namespace PlayniteToolkit
                     window.PreviewKeyDown += handler;
                 }
             };
+        }
+
+        /// <summary>Takes the picture on the clipboard, as Ctrl+V does.</summary>
+        public static async Task PasteNow(string folder, Action<string> use, Action<string> problem)
+        {
+            IDataObject data;
+            try
+            {
+                data = Clipboard.GetDataObject();
+            }
+            catch (Exception)
+            {
+                data = null; // another program is holding the clipboard
+            }
+
+            await Deliver(data, folder, use, problem);
         }
 
         private static async Task Deliver(IDataObject data, string folder, Action<string> use, Action<string> problem)

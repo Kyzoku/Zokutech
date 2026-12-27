@@ -346,7 +346,7 @@ namespace PlayniteToolkit
                 return both;
             }
 
-            var all = new StackPanel();
+            var all = new StackPanel { Width = size.Width, HorizontalAlignment = HorizontalAlignment.Left };
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 9), LastChildFill = false };
             head.Children.Add(title);
             all.Children.Add(head);
@@ -393,7 +393,7 @@ namespace PlayniteToolkit
 
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = tall ? new GridLength(411) : new GridLength(0) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(358) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(386) });
             Grid.SetColumn(sideTile, 2);
             Grid.SetRowSpan(sideTile, 2);
             if (tall)

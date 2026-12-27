@@ -341,6 +341,7 @@ namespace PlayniteToolkit
                     ToolkitWindow.lastPage = PageSearch;
                     OpenToolkit();
                 });
+                yield return Item(Title, "Add Play Time...", () => PlayTime.Show(PlayniteApi, selected[0]));
             }
 
             yield return Item(Title, "Export for Claude...", () => claude.ExportSelected(selected));

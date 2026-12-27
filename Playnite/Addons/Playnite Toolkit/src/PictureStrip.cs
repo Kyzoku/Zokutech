@@ -34,6 +34,7 @@ namespace PlayniteToolkit
         public string Title;
         public string Style; // SteamGridDB only; null = all
         public bool OwnGroupOnly; // not shown under All
+        public bool Community; // screenshots that players posted on Steam
 
         // filled in by the strip
         public readonly WrapPanel Panel = new WrapPanel();
@@ -44,6 +45,9 @@ namespace PlayniteToolkit
         public bool Started;
         public PartState State;
         public string Problem;
+        public bool More; // the source has another page
+        public readonly List<Panel> Later = new List<Panel>(); // the pictures of the pages after the first
+        public readonly HashSet<string> Seen = new HashSet<string>(); // community pictures already shown: its pages can overlap
     }
 
     /// <summary>What the strip shows on one tab (Backgrounds, Logos), and what happens with a chosen picture.</summary>
@@ -60,6 +64,13 @@ namespace PlayniteToolkit
         public List<Tuple<string, Action>> Extras = new List<Tuple<string, Action>>();
         public Action<string, string> Use; // the saved file, and where it came from
         public Button Chosen;
+
+        // a tab with the user's own pictures instead of sources
+        public Func<List<string>> Files; // null = an ordinary tab
+        public Func<string, bool> InUse;
+        public Action<string> Delete;
+        public Action Paste;
+        public Action Opened;
     }
 
     /// <summary>
@@ -76,9 +87,11 @@ namespace PlayniteToolkit
         private readonly bool wrap; // pictures in rows below each other instead of one long row
         private readonly List<StripTab> tabs;
         private readonly StackPanel host;
+        private bool loadingMore;
         private readonly ScrollViewer scroll;
         private readonly ComboBox styles = new ComboBox { Width = 130, Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
         private readonly Panel tail;
+        private readonly FrameworkElement groupPicker;
         private readonly List<Button> tabButtons = new List<Button>();
         private readonly SemaphoreSlim gate = new SemaphoreSlim(6);
         private readonly SemaphoreSlim probeGate = new SemaphoreSlim(4);
@@ -174,6 +187,7 @@ namespace PlayniteToolkit
                 // less room here: the sources are a drop-down on their own line
                 var pick = new ComboBox { Width = 160, ItemsSource = GroupNames, SelectedIndex = 0 };
                 pick.SelectionChanged += delegate { OpenGroup(pick.SelectedIndex); };
+                groupPicker = pick;
                 var second = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
                 second.Children.Add(pick);
                 second.Children.Add(styles);
@@ -194,6 +208,7 @@ namespace PlayniteToolkit
             {
                 var groups = Ui.Segmented(GroupNames, 0, OpenGroup);
                 EditorParts.Buttons(groups);
+                groupPicker = groups;
                 left.Children.Add(groups);
                 left.Children.Add(styles);
                 top.Children.Add(left);
@@ -276,7 +291,15 @@ namespace PlayniteToolkit
             tail.Children.Clear();
             var file = new Button { Content = "File...", Padding = new Thickness(10, 4, 10, 4) };
             file.Click += delegate { FromFile(); };
-            if (tall)
+            groupPicker.Visibility = now.Files == null ? Visibility.Visible : Visibility.Collapsed;
+            if (now.Files != null)
+            {
+                var paste = new Button { Content = "Paste", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 0, 6, 0) };
+                paste.Click += delegate { now.Paste(); };
+                tail.Children.Add(paste);
+                tail.Children.Add(file);
+            }
+            else if (tall)
             {
                 Button more = null;
                 var entries = new List<Tuple<string, Action>> { Tuple.Create("Search...", (Action)(() => OpenSearch(more))) };
@@ -302,6 +325,88 @@ namespace PlayniteToolkit
             }
 
             OpenGroup(group);
+            if (now.Opened != null)
+            {
+                now.Opened();
+            }
+        }
+
+        /// <summary>Shows the user's own pictures again, after one was added, removed or taken into the picture.</summary>
+        public void RefreshFiles()
+        {
+            if (tabs[tab].Files != null)
+            {
+                ShowFiles(tabs[tab]);
+            }
+        }
+
+        private void ShowFiles(StripTab now)
+        {
+            open = new List<StripPart>();
+            styles.Visibility = Visibility.Collapsed;
+            host.Children.Clear();
+            var row = new WrapPanel();
+            host.Children.Add(row);
+            var tallest = tall ? 100.0 : 68.0;
+            foreach (var one in now.Files())
+            {
+                var path = one;
+                BitmapSource small = null;
+                try
+                {
+                    small = ImagePicker.Thumb(File.ReadAllBytes(path));
+                }
+                catch (Exception ex)
+                {
+                    Util.Log("Extras: couldn't read " + path + ": " + ex.Message);
+                }
+
+                if (small == null)
+                {
+                    continue;
+                }
+
+                var picture = new Image { Stretch = Stretch.Uniform, Source = small };
+                RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
+                var fit = Math.Min(168.0 / small.PixelWidth, tallest / small.PixelHeight);
+                var button = new Button
+                {
+                    Style = thumbStyle,
+                    Content = picture,
+                    Background = Checks(),
+                    Width = Math.Max(40, Math.Round(small.PixelWidth * fit) + 4),
+                    Height = Math.Max(24, Math.Round(small.PixelHeight * fit) + 4),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Tag = now.InUse(path) ? Look.Selected : null
+                };
+                button.Click += delegate { now.Use(path, Path.GetFileName(path)); };
+                var caption = Ui.Muted(Path.GetFileName(path));
+                caption.FontSize = 11;
+                caption.TextWrapping = TextWrapping.NoWrap;
+                caption.TextTrimming = TextTrimming.CharacterEllipsis;
+                caption.Margin = new Thickness(0, 3, 0, 0);
+                var item = new StackPanel { Width = Math.Max(button.Width, 86), Margin = new Thickness(0, 0, 10, 8), VerticalAlignment = VerticalAlignment.Top };
+                item.Children.Add(button);
+                item.Children.Add(caption);
+                item.ToolTip = Path.GetFileName(path) + "\nRight-click to delete it.";
+                item.MouseRightButtonUp += (s, e) =>
+                {
+                    e.Handled = true;
+                    var menu = new ContextMenu();
+                    var line = new MenuItem { Header = "Delete This Picture..." };
+                    line.Click += delegate { now.Delete(path); };
+                    menu.Items.Add(line);
+                    Look.Dress(menu);
+                    menu.PlacementTarget = item;
+                    menu.Placement = PlacementMode.Bottom;
+                    menu.IsOpen = true;
+                };
+                row.Children.Add(item);
+            }
+
+            row.Children.Add(Note(row.Children.Count == 0
+                ? "Add your own see-through pictures here. They are kept with this game, for its header and cover."
+                : "Kept with this game, for its header and cover."));
         }
 
         private void OpenGroup(int which)
@@ -313,6 +418,12 @@ namespace PlayniteToolkit
 
             group = which;
             var now = tabs[tab];
+            if (now.Files != null)
+            {
+                ShowFiles(now);
+                return;
+            }
+
             if (which == 3 && (now.Others == null || now.Skipped.Count > 0))
             {
                 // looked up again while something is missing, in case a key was added meanwhile
@@ -341,7 +452,7 @@ namespace PlayniteToolkit
             var parts = new List<StripPart>();
             if (which == 0 || which == 1)
             {
-                parts.AddRange(now.Steam);
+                parts.AddRange(now.Steam.Where(p => which == 1 || !p.OwnGroupOnly));
             }
 
             if (which == 0 || which == 2)
@@ -356,18 +467,120 @@ namespace PlayniteToolkit
 
             open = parts;
             host.Children.Clear();
-            foreach (var part in parts)
-            {
-                host.Children.Add(part.Panel);
-            }
-
-            host.Children.Add(notes);
+            Arrange();
             ShowNotes();
             scroll.ScrollToHome();
             scroll.ScrollToLeftEnd();
             foreach (var part in parts.Where(p => !p.Started).ToList())
             {
                 Begin(now, part);
+            }
+        }
+
+        /// <summary>
+        /// Puts the open sources in the list: the first page of each, then their later pages, so new pictures always
+        /// come last, and one button for more behind everything.
+        /// </summary>
+        private void Arrange()
+        {
+            host.Children.Clear();
+            foreach (var part in open)
+            {
+                host.Children.Add(part.Panel);
+            }
+
+            for (var page = 0; page < open.Select(p => p.Later.Count).DefaultIfEmpty(0).Max(); page++)
+            {
+                foreach (var part in open.Where(p => p.Later.Count > page))
+                {
+                    host.Children.Add(part.Later[page]);
+                }
+            }
+
+            var having = open.Where(p => p.More).ToList();
+            if (having.Count > 0)
+            {
+                var more = new Button
+                {
+                    Content = having.All(p => p.Community) ? "More Screenshots" : "Load More",
+                    Padding = new Thickness(12, 4, 12, 4),
+                    Margin = new Thickness(4, 4, 12, 4),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                if (loadingMore)
+                {
+                    more.IsEnabled = false; // the list was arranged again while a page is on its way
+                    more.Content = "Loading...";
+                }
+
+                more.Click += delegate { LoadMore(tabs[tab], having, more); };
+                host.Children.Add(more);
+            }
+
+            host.Children.Add(notes);
+        }
+
+        /// <summary>The next page of every open source that has one.</summary>
+        private async void LoadMore(StripTab owner, List<StripPart> parts, Button more)
+        {
+            loadingMore = true;
+            more.IsEnabled = false;
+            more.Content = "Loading...";
+            string problem = null;
+            foreach (var one in parts)
+            {
+                var part = one;
+                var version = part.Version;
+                try
+                {
+                    var next = await PageOf(part, part.Page + 1);
+                    if (closed || part.Version != version)
+                    {
+                        continue;
+                    }
+
+                    part.Page++;
+                    var panel = new WrapPanel();
+                    part.Later.Add(panel);
+                    var shown = Add(owner, part, panel, next, () => !closed && part.Version == version); // the thumbnails fill in by themselves
+                }
+                catch (Exception ex)
+                {
+                    Util.Log("Picture strip: more from " + part.Title + " failed for " + game.Name + ": " + ex.Message);
+                    problem = ex.Message;
+                }
+            }
+
+            loadingMore = false;
+            if (closed)
+            {
+                return;
+            }
+
+            Arrange();
+            if (problem == null)
+            {
+                return;
+            }
+
+            var again = host.Children.OfType<Button>().FirstOrDefault();
+            if (again != null)
+            {
+                again.Content = "Try Again";
+                again.ToolTip = problem;
+            }
+        }
+
+        /// <summary>Takes a source's pictures out of the list.</summary>
+        private void Empty(StripPart part)
+        {
+            part.Panel.Children.Clear();
+            part.Later.Clear();
+            part.More = false;
+            if (open.Contains(part))
+            {
+                Arrange();
             }
         }
 
@@ -393,7 +606,7 @@ namespace PlayniteToolkit
             part.Problem = problem;
             if (state != PartState.Shown)
             {
-                part.Panel.Children.Clear();
+                Empty(part);
             }
 
             ShowNotes();
@@ -582,8 +795,9 @@ namespace PlayniteToolkit
                 }
 
                 part.Page = 0;
-                var images = part.Site == ImageSite.SteamGridDb
-                    ? await sources.SgdbPage(part.Match, part.Kind, part.Style, 0)
+                part.Seen.Clear();
+                var images = part.Site == ImageSite.SteamGridDb || part.Community
+                    ? await PageOf(part, 0)
                     : await sources.Images(part.Site, part.Match, part.Kind);
                 if (!current())
                 {
@@ -596,9 +810,15 @@ namespace PlayniteToolkit
                     return;
                 }
 
-                part.Panel.Children.Clear();
+                Empty(part);
                 Set(part, PartState.Shown);
-                var any = await Add(owner, part, images, current);
+                var adding = Add(owner, part, part.Panel, images, current);
+                if (part.More && open.Contains(part))
+                {
+                    Arrange(); // for the button
+                }
+
+                var any = await adding;
                 if (current() && !any)
                 {
                     Set(part, PartState.Nothing);
@@ -614,43 +834,28 @@ namespace PlayniteToolkit
             }
         }
 
-        private async Task<bool> Add(StripTab owner, StripPart part, List<RemoteImage> images, Func<bool> current)
+        /// <summary>A page (from 0) of a source that has pages.</summary>
+        private async Task<List<RemoteImage>> PageOf(StripPart part, int page)
         {
-            var tasks = images.Select(i => AddOne(owner, part, i, current)).ToList();
-            if (part.Site == ImageSite.SteamGridDb && images.Count >= ImageParsing.SgdbPageSize)
+            if (!part.Community)
             {
-                var more = new Button { Content = "Load More", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(4, 4, 12, 4), VerticalAlignment = VerticalAlignment.Center };
-                part.Panel.Children.Add(more);
-                more.Click += async delegate
-                {
-                    more.IsEnabled = false;
-                    try
-                    {
-                        var next = await sources.SgdbPage(part.Match, part.Kind, part.Style, part.Page + 1);
-                        if (!current())
-                        {
-                            return;
-                        }
-
-                        part.Page++;
-                        part.Panel.Children.Remove(more);
-                        await Add(owner, part, next, current);
-                    }
-                    catch (Exception ex)
-                    {
-                        more.Content = "Try Again";
-                        more.ToolTip = ex.Message;
-                        more.IsEnabled = true;
-                    }
-                };
+                return await sources.SgdbPage(part.Match, part.Kind, part.Style, page);
             }
 
+            var shots = await CommunityShots.Page(part.Match.Id, page + 1);
+            return shots.Where(s => part.Seen.Add(s.Full)).ToList();
+        }
+
+        private async Task<bool> Add(StripTab owner, StripPart part, Panel into, List<RemoteImage> images, Func<bool> current)
+        {
+            part.More = part.Community ? images.Count > 0 : part.Site == ImageSite.SteamGridDb && images.Count >= ImageParsing.SgdbPageSize;
+            var tasks = images.Select(i => AddOne(owner, part, into, i, current)).ToList();
             var results = await Task.WhenAll(tasks);
             return results.Any(r => r);
         }
 
         /// <summary>One small picture: an empty frame at first, filled when its thumbnail arrives, removed if it has none.</summary>
-        private async Task<bool> AddOne(StripTab owner, StripPart part, RemoteImage image, Func<bool> current)
+        private async Task<bool> AddOne(StripTab owner, StripPart part, Panel into, RemoteImage image, Func<bool> current)
         {
             var big = tall || (wrap && part.Kind == ImageKind.Cover);
             var tallest = big ? 129.0 : 68.0;
@@ -671,7 +876,7 @@ namespace PlayniteToolkit
             var item = new StackPanel { Margin = new Thickness(0, 0, 10, 8), VerticalAlignment = VerticalAlignment.Top };
             item.Children.Add(button);
             item.Children.Add(caption);
-            part.Panel.Children.Add(item);
+            into.Children.Add(item);
             var about = "\nGame: " + part.Match.Name + "\nRight-click if it's the wrong game.";
             item.ToolTip = part.Title + about;
             item.MouseRightButtonUp += (s, e) =>
@@ -738,7 +943,7 @@ namespace PlayniteToolkit
 
             if (thumb == null || !current())
             {
-                part.Panel.Children.Remove(item);
+                into.Children.Remove(item);
                 return false;
             }
 

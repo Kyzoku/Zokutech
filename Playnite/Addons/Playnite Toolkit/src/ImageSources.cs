@@ -444,6 +444,11 @@ namespace PlayniteToolkit
                     ? new List<RemoteGame>()
                     : ImageParsing.SgdbGames(await Get("https://www.steamgriddb.com/api/v2/games/steam/" + steamId, key));
                 var others = ImageParsing.SgdbGames(await Get("https://www.steamgriddb.com/api/v2/search/autocomplete/" + term, key));
+                if (steamId == null && name == game.Name)
+                {
+                    exact = await SgdbByStore(game, key);
+                }
+
                 exact.ForEach(g => g.Sure = true);
                 found = exact.Concat(ImageParsing.BestFirst(others, clean).Where(o => exact.All(e => e.Id != o.Id))).ToList();
             }
@@ -505,6 +510,53 @@ namespace PlayniteToolkit
             }
 
             return found;
+        }
+
+        /// <summary>SteamGridDB's name for the store a game comes from, or null. It has none for GOG.</summary>
+        internal static string SgdbStore(Guid library)
+        {
+            switch (BuiltinExtensions.GetExtensionFromId(library))
+            {
+                case BuiltinExtension.EpicLibrary: return "egs";
+                case BuiltinExtension.OriginLibrary: return "origin";
+                case BuiltinExtension.UplayLibrary: return "uplay";
+                case BuiltinExtension.BattleNetLibrary: return "bnet";
+                default: return null;
+            }
+        }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<RemoteGame>> byStore =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, List<RemoteGame>>();
+
+        /// <summary>The game SteamGridDB has under the store's own ID. Never fails: the search by name comes after it.</summary>
+        private static async Task<List<RemoteGame>> SgdbByStore(Game game, string key)
+        {
+            var none = new List<RemoteGame>();
+            var store = SgdbStore(game.PluginId);
+            if (store == null || string.IsNullOrEmpty(game.GameId))
+            {
+                return none;
+            }
+
+            var id = store + "/" + Uri.EscapeDataString(game.GameId);
+            List<RemoteGame> known;
+            if (byStore.TryGetValue(id, out known))
+            {
+                return known.ToList(); // backgrounds, covers and logos all ask for the same game
+            }
+
+            try
+            {
+                var found = ImageParsing.SgdbGames(await Get("https://www.steamgriddb.com/api/v2/games/" + id, key));
+                Util.Log("SteamGridDB by store ID: " + id + " (" + game.Name + ") = " + (found.Count == 0 ? "not known" : found[0].Name));
+                byStore[id] = found;
+                return found.ToList();
+            }
+            catch (Exception ex)
+            {
+                Util.Log("SteamGridDB by store ID: " + id + " (" + game.Name + ") failed: " + ex.Message);
+                return none;
+            }
         }
 
         public async Task<List<RemoteImage>> Images(ImageSite site, RemoteGame found, ImageKind kind)

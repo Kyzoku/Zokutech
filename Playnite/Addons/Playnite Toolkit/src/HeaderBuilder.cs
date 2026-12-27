@@ -93,7 +93,7 @@ namespace PlayniteToolkit
       xmlns:x=""http://schemas.microsoft.com/winfx/2006/xaml"">
     <DockPanel x:Name=""partStage"">
         <TextBlock DockPanel.Dock=""Bottom"" " + Help + @" Margin=""0,8,0,0"" TextAlignment=""Center""
-                   Text=""Drag to move, drag a corner to resize. Arrow keys nudge the logo.""/>
+                   Text=""Drag to move, drag a corner to resize. Arrow keys nudge it.""/>
         <Grid x:Name=""grdHost"" Background=""Transparent"" Focusable=""True"" FocusVisualStyle=""{x:Null}"">
             <Border x:Name=""brdPreview"" Background=""#808080"" HorizontalAlignment=""Center"" VerticalAlignment=""Center"">
                 <Grid>
@@ -112,8 +112,8 @@ namespace PlayniteToolkit
     </StackPanel>
     <DockPanel x:Name=""partSide"">
         <ContentControl x:Name=""hostTabs"" Focusable=""False"" DockPanel.Dock=""Top"" Margin=""0,0,0,12""/>
-        <ScrollViewer VerticalScrollBarVisibility=""Auto"" Focusable=""False"">
-            <Grid Margin=""0,0,6,0"">
+        <ScrollViewer x:Name=""scrSide"" VerticalScrollBarVisibility=""Auto"" Focusable=""False"">
+            <Grid x:Name=""grdSide"" HorizontalAlignment=""Left"">
                 <StackPanel x:Name=""tabLogo"">
                     " + Head("Placement", 0) + @"
                     <StackPanel Orientation=""Horizontal"" Margin=""0,0,0,6"">
@@ -148,6 +148,24 @@ namespace PlayniteToolkit
                     <TextBlock " + Fg + @" x:Name=""txtRead"" TextWrapping=""Wrap"" Margin=""0,8,0,0""/>
                     " + Rule + SliderRow("Dark", "Darken Behind", 0, 0.8, 0) + ComboRow("Dark", "Darken Shape", "Oval", "Logo Shape").Replace("x:Name=\"cmbDark\" SelectedIndex=\"0\"", "x:Name=\"cmbDark\" SelectedIndex=\"1\"") +
                    SliderRow("DarkSize", "Darken Size", 0, 1, 0.3) + ColorRow("DarkColor", "Darken Color", true) + @"
+                </StackPanel>
+                <StackPanel x:Name=""tabExtra"" Visibility=""Collapsed"">
+                    <TextBlock " + Help + @" x:Name=""txtNoExtra"" Text=""Put your own see-through pictures on top of the logo and background. Add them on the Extras tab under the big picture.""/>
+                    <StackPanel x:Name=""pnlHaveExtra"">
+                        " + Head("Front to Back", 0) + @"
+                        <StackPanel x:Name=""pnlLayers""/>
+                        <StackPanel Orientation=""Horizontal"" Margin=""0,2,0,0"">
+                            <Button x:Name=""btnLayerUp"" Content=""Move Up"" Padding=""10,3""/>
+                            <Button x:Name=""btnLayerDown"" Content=""Move Down"" Padding=""10,3"" Margin=""6,0,0,0""/>
+                            <Button x:Name=""btnLayerOut"" Content=""Remove"" Padding=""10,3"" Margin=""6,0,0,0""/>
+                        </StackPanel>
+                        <StackPanel x:Name=""pnlExtra"">
+                            " + Rule + Head("Selected Picture", 0) + SliderRow("ExtraSize", "Size", 0.03, 1.5, 0.4) + SliderRow("ExtraAngle", "Rotate", -180, 180, 0) +
+                   SliderRow("ExtraClear", "Opacity", 0.05, 1, 1) + @"
+                            <CheckBox x:Name=""chkFlip"" Content=""Flip"" Margin=""0,6,0,0""/>
+                            <CheckBox x:Name=""chkMatch"" Content=""Use Logo's Color and Edge"" Margin=""0,8,0,0""/>
+                        </StackPanel>
+                    </StackPanel>
                 </StackPanel>
             </Grid>
         </ScrollViewer>
@@ -213,6 +231,9 @@ namespace PlayniteToolkit
             public Image[] Halo; // copies of the logo that cast the "Logo Shape" shadow
             public Image[] Edge; // copies under the logo that carry the shadow, outline or glow
             public Image Logo; // one clean logo on top
+            public Canvas Target;
+            public readonly Dictionary<ExtraPicture, Image[]> Extras = new Dictionary<ExtraPicture, Image[]>(); // three copies for the edge, then the picture
+            public Action<Image, ExtraPicture> Added; // a new picture came into the scene
         }
 
         /// <summary>Builder settings kept in builder-settings.json: presets, last settings, window size, text logo.</summary>
@@ -1494,6 +1515,33 @@ namespace PlayniteToolkit
             Color? darkColor = null; // null = black behind a light logo, white behind a dark one
             Color? fillColor = null; // null = taken from the background's edges
 
+            // the user's extra pictures: the order from front to back, with the logo among them
+            var logoLayer = new ExtraPicture();
+            var order = new List<ExtraPicture> { logoLayer };
+            ExtraPicture grabbed = null; // null = the logo has the handles
+            var syncing = false; // true while the sliders are set to the grabbed picture
+            Func<ExtraPicture, Rect> extraRect = x =>
+            {
+                var s = Math.Min(outW / x.Base.W, outH / x.Base.H) * x.Size;
+                return new Rect(x.Center.X - x.Base.W * s / 2, x.Center.Y - x.Base.H * s / 2, x.Base.W * s, x.Base.H * s);
+            };
+            // the upright space a turned picture takes up
+            Func<ExtraPicture, Size> extraBox = x =>
+            {
+                var r = extraRect(x);
+                var cos = Math.Abs(Math.Cos(x.Angle * Math.PI / 180));
+                var sin = Math.Abs(Math.Sin(x.Angle * Math.PI / 180));
+                return new Size(r.Width * cos + r.Height * sin, r.Width * sin + r.Height * cos);
+            };
+            // a corner (0-3 as the handles) of a turned picture
+            Func<ExtraPicture, int, Point> extraCorner = (x, which) =>
+            {
+                var r = extraRect(x);
+                var turn = new Matrix();
+                turn.Rotate(x.Angle);
+                return x.Center + turn.Transform(new Vector(which % 2 == 1 ? r.Width / 2 : -r.Width / 2, which >= 2 ? r.Height / 2 : -r.Height / 2));
+            };
+
             // where each picture sits, in the full-size picture
             Func<Rect> backRect = () =>
             {
@@ -1594,6 +1642,11 @@ namespace PlayniteToolkit
             // the logo to work on: trimmed and recolored as asked
             Action rebuildBase = () =>
             {
+                foreach (var extra in order.Where(o => o.Match))
+                {
+                    extra.Picture = null; // the logo's color may have changed
+                }
+
                 logo = null;
                 dist = null;
                 stickerKey = null;
@@ -1782,8 +1835,13 @@ namespace PlayniteToolkit
                 {
                     scene.Halo[i] = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
                     scene.Edge[i] = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
+                    Panel.SetZIndex(scene.Halo[i], 1000);
+                    Panel.SetZIndex(scene.Edge[i], 2000);
                 }
 
+                // extra pictures behind the logo lie between 500 and 1000, the ones in front above 3000
+                Panel.SetZIndex(scene.Patch, 1000);
+                Panel.SetZIndex(scene.Logo, 2001);
                 return scene;
             };
 
@@ -1834,6 +1892,95 @@ namespace PlayniteToolkit
                 }
             };
 
+            // the logo's edge as an effect, with how many copies carry it (a part copy is drawn faded, so the edge grows smoothly)
+            Func<double, double, Tuple<Effect, double>> edgeEffect = (k, direction) =>
+            {
+                var strength = edgeStrength.Value;
+                var rim = edgeColor ?? (lightLogo ? Colors.Black : Colors.White);
+                switch (edge.SelectedIndex)
+                {
+                    case 1:
+                        return Tuple.Create((Effect)new DropShadowEffect { Color = edgeColor ?? Colors.Black, Direction = direction, ShadowDepth = (2 + 4 * strength) * k, BlurRadius = (4 + 14 * strength) * k, Opacity = 0.55 + 0.4 * strength }, 1 + strength);
+                    case 2:
+                        return Tuple.Create((Effect)new DropShadowEffect { Color = rim, ShadowDepth = 0, BlurRadius = (2 + 2 * strength) * k, Opacity = 1 }, 1 + strength * 2);
+                    case 3:
+                        return Tuple.Create((Effect)new DropShadowEffect { Color = rim, ShadowDepth = 0, BlurRadius = (8 + 20 * strength) * k, Opacity = 0.7 + 0.3 * strength }, 1 + strength);
+                    default:
+                        return Tuple.Create((Effect)null, 0.0);
+                }
+            };
+
+            // the extra pictures at scale k, each in its place between front and back
+            Action<Scene, double> layoutExtras = (scene, k) =>
+            {
+                foreach (var gone in scene.Extras.Keys.Where(x => !order.Contains(x)).ToList())
+                {
+                    foreach (var image in scene.Extras[gone])
+                    {
+                        scene.Target.Children.Remove(image);
+                    }
+
+                    scene.Extras.Remove(gone);
+                }
+
+                var logoAt = order.IndexOf(logoLayer);
+                for (var n = 0; n < order.Count; n++)
+                {
+                    var x = order[n];
+                    if (x == logoLayer)
+                    {
+                        continue;
+                    }
+
+                    if (x.Picture == null)
+                    {
+                        x.Shown = !x.Match ? x.Base : colorMode == 3 && logoFill != null ? logoFill.Apply(x.Base) : Recolor(x.Base, Math.Min(2, colorMode));
+                        x.Picture = x.Shown.ToBitmap();
+                    }
+
+                    Image[] images;
+                    if (!scene.Extras.TryGetValue(x, out images))
+                    {
+                        images = new Image[4];
+                        for (var c = 0; c < 4; c++)
+                        {
+                            images[c] = new Image { Stretch = Stretch.Fill, IsHitTestVisible = c == 3, RenderTransformOrigin = new Point(0.5, 0.5) };
+                            scene.Target.Children.Add(images[c]);
+                        }
+
+                        images[3].Cursor = Cursors.SizeAll;
+                        scene.Extras[x] = images;
+                        if (scene.Added != null)
+                        {
+                            scene.Added(images[3], x);
+                        }
+                    }
+
+                    // the shadow is turned and mirrored along with the picture, so its direction is turned back
+                    var way = x.Flip ? 270 - x.Angle : 270 + x.Angle;
+                    var rim = x.Match ? edgeEffect(k, (way % 360 + 360) % 360) : Tuple.Create((Effect)null, 0.0);
+                    var turn = new TransformGroup();
+                    turn.Children.Add(new ScaleTransform(x.Flip ? -1 : 1, 1));
+                    turn.Children.Add(new RotateTransform(x.Angle));
+                    var level = n < logoAt ? 3000 + (logoAt - n) * 10 : 500 + (order.Count - n) * 10;
+                    var place = extraRect(x);
+                    for (var c = 0; c < 4; c++)
+                    {
+                        var on = c == 3 || (rim.Item1 != null && c < rim.Item2);
+                        images[c].Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                        Panel.SetZIndex(images[c], level + (c == 3 ? 1 : 0));
+                        if (on)
+                        {
+                            images[c].Source = x.Picture;
+                            put(images[c], place, k);
+                            images[c].RenderTransform = turn;
+                            images[c].Effect = c == 3 ? null : rim.Item1;
+                            images[c].Opacity = x.Opacity * (c == 3 ? 1 : Math.Max(0, Math.Min(1, rim.Item2 - c)));
+                        }
+                    }
+                }
+            };
+
             // draws everything at scale k (the preview is smaller than the saved picture)
             Action<Scene, double> layout = (scene, k) =>
             {
@@ -1867,26 +2014,10 @@ namespace PlayniteToolkit
                 }
 
                 var haveLogo = logo != null;
-                var style = edge.SelectedIndex;
-                var strength = edgeStrength.Value;
-                var rim = edgeColor ?? (lightLogo ? Colors.Black : Colors.White);
-                Effect effect = null;
-                var layers = 0.0; // copies under the logo; a part copy is drawn faded, so the edge grows smoothly
-                if (style == 1)
-                {
-                    effect = new DropShadowEffect { Color = edgeColor ?? Colors.Black, Direction = 270, ShadowDepth = (2 + 4 * strength) * k, BlurRadius = (4 + 14 * strength) * k, Opacity = 0.55 + 0.4 * strength };
-                    layers = 1 + strength;
-                }
-                else if (style == 2)
-                {
-                    effect = new DropShadowEffect { Color = rim, ShadowDepth = 0, BlurRadius = (2 + 2 * strength) * k, Opacity = 1 };
-                    layers = 1 + strength * 2;
-                }
-                else if (style == 3)
-                {
-                    effect = new DropShadowEffect { Color = rim, ShadowDepth = 0, BlurRadius = (8 + 20 * strength) * k, Opacity = 0.7 + 0.3 * strength };
-                    layers = 1 + strength;
-                }
+                var around = edgeEffect(k, 270);
+                var effect = around.Item1;
+                var layers = around.Item2;
+                layoutExtras(scene, k);
 
                 for (var i = 0; i < scene.Edge.Length; i++)
                 {
@@ -1942,6 +2073,7 @@ namespace PlayniteToolkit
 
             Action<Canvas, Scene> addTo = (target, scene) =>
             {
+                scene.Target = target;
                 target.Children.Add(scene.Fill);
                 target.Children.Add(scene.Back);
                 foreach (var f in scene.Fades)
@@ -2032,6 +2164,22 @@ namespace PlayniteToolkit
             }
 
             valueTexts.Add(Tuple.Create(stickerSize, (TextBlock)find("txtSticker"), (Func<double, string>)(v => Math.Round(v).ToString(Inv))));
+            var extraSize = (Slider)find("sldExtraSize");
+            var extraAngle = (Slider)find("sldExtraAngle");
+            var extraClear = (Slider)find("sldExtraClear");
+            valueTexts.Add(Tuple.Create(extraSize, (TextBlock)find("txtExtraSize"), percent));
+            valueTexts.Add(Tuple.Create(extraAngle, (TextBlock)find("txtExtraAngle"), (Func<double, string>)(v => Math.Round(v).ToString(Inv))));
+            valueTexts.Add(Tuple.Create(extraClear, (TextBlock)find("txtExtraClear"), percent));
+
+            // puts an extra picture back on the lines it snapped to, after its size, its angle or the edge buffer changed
+            Action<ExtraPicture> seatExtra = x =>
+            {
+                var gap = buffer.Value * Math.Min(outW, outH);
+                var box = extraBox(x);
+                x.Center = new Point(
+                    x.Col < 0 ? x.Center.X : x.Col == 0 ? gap + box.Width / 2 : x.Col == 1 ? outW / 2 : outW - gap - box.Width / 2,
+                    x.Row < 0 ? x.Center.Y : x.Row == 0 ? gap + box.Height / 2 : x.Row == 1 ? outH / 2 : outH - gap - box.Height / 2);
+            };
 
             Action draw = () =>
             {
@@ -2042,6 +2190,11 @@ namespace PlayniteToolkit
 
                 updateLogo();
                 applyAnchor();
+                foreach (var extra in order.Where(o => o != logoLayer))
+                {
+                    seatExtra(extra);
+                }
+
                 foreach (var row in valueTexts)
                 {
                     row.Item2.Text = row.Item3(row.Item1.Value);
@@ -2070,8 +2223,21 @@ namespace PlayniteToolkit
                 Canvas.SetTop(guide, gap);
 
                 var haveLogo = logo != null;
-                gripCanvas.Visibility = haveLogo ? Visibility.Visible : Visibility.Collapsed;
-                if (haveLogo)
+                gripCanvas.Visibility = haveLogo || grabbed != null ? Visibility.Visible : Visibility.Collapsed;
+                outline.RenderTransform = null;
+                if (grabbed != null)
+                {
+                    var box = extraRect(grabbed);
+                    put(outline, box, shown);
+                    outline.RenderTransform = new RotateTransform(grabbed.Angle, outline.Width / 2, outline.Height / 2);
+                    for (var g = 0; g < 4; g++)
+                    {
+                        var corner = extraCorner(grabbed, g);
+                        Canvas.SetLeft(grips[g], corner.X * shown - grips[g].Width / 2);
+                        Canvas.SetTop(grips[g], corner.Y * shown - grips[g].Height / 2);
+                    }
+                }
+                else if (haveLogo)
                 {
                     var around = logoRect();
                     around = new Rect(around.X * shown, around.Y * shown, around.Width * shown, around.Height * shown);
@@ -2182,46 +2348,212 @@ namespace PlayniteToolkit
             }
 
             // tabs
-            var tabs = new[] { (FrameworkElement)find("tabLogo"), (FrameworkElement)find("tabBack"), (FrameworkElement)find("tabRead") };
-            var tabRow = Ui.Segmented(new[] { "Logo", "Background", "Readability" }, 0, which =>
+            var tabs = new[] { (FrameworkElement)find("tabLogo"), (FrameworkElement)find("tabBack"), (FrameworkElement)find("tabRead"), (FrameworkElement)find("tabExtra") };
+            Action<int> showTab = which =>
             {
-                for (var j = 0; j < 3; j++)
+                for (var j = 0; j < tabs.Length; j++)
                 {
                     tabs[j].Visibility = j == which ? Visibility.Visible : Visibility.Collapsed;
                 }
-            });
-            EditorParts.Buttons(tabRow);
+            };
+            var tabRow = Ui.Segmented(new[] { "Logo", "Background", "Readability", "Extras" }, 0, showTab);
+            var tabButtons = EditorParts.Buttons(tabRow);
             ((ContentControl)find("hostTabs")).Content = tabRow;
+            Action openExtras = () =>
+            {
+                EditorParts.Mark(tabButtons, 3);
+                showTab(3);
+            };
+
+            // the controls always leave room for the scroll bar, so nothing is cut off when it appears
+            var sideScroll = (ScrollViewer)find("scrSide");
+            var sideGrid = (Grid)find("grdSide");
+            sideScroll.SizeChanged += delegate { sideGrid.Width = Math.Max(50, sideScroll.ActualWidth - 24); };
+
+            // ---- extra pictures: the list from front to back, and which one has the handles
+            var layerPanel = (StackPanel)find("pnlLayers");
+            var layerStyle = EditorParts.TileStyle();
+            var flip = (CheckBox)find("chkFlip");
+            var match = (CheckBox)find("chkMatch");
+            Action<ExtraPicture> pickLayer = null;
+            Action listExtras = () =>
+            {
+                var any = order.Count > 1;
+                ((FrameworkElement)find("txtNoExtra")).Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+                ((FrameworkElement)find("pnlHaveExtra")).Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+                ((FrameworkElement)find("pnlExtra")).Visibility = grabbed != null ? Visibility.Visible : Visibility.Collapsed;
+                layerPanel.Children.Clear();
+                foreach (var one in order)
+                {
+                    var layer = one;
+                    var line = new StackPanel { Orientation = Orientation.Horizontal };
+                    line.Children.Add(new Image
+                    {
+                        Source = layer == logoLayer ? logo : layer.Picture ?? layer.Base.ToBitmap(),
+                        Width = 44,
+                        Height = 28,
+                        Stretch = Stretch.Uniform,
+                        Margin = new Thickness(0, 0, 10, 0)
+                    });
+                    var text = Ui.Text(layer == logoLayer ? "Logo" : System.IO.Path.GetFileName(layer.File));
+                    text.TextWrapping = TextWrapping.NoWrap;
+                    text.TextTrimming = TextTrimming.CharacterEllipsis;
+                    text.MaxWidth = 210;
+                    text.VerticalAlignment = VerticalAlignment.Center;
+                    line.Children.Add(text);
+                    var row = new RadioButton
+                    {
+                        Style = layerStyle,
+                        Content = line,
+                        Margin = new Thickness(0, 0, 0, 6),
+                        IsChecked = layer == (grabbed ?? logoLayer)
+                    };
+                    row.Click += delegate { pickLayer(layer); };
+                    layerPanel.Children.Add(row);
+                }
+
+                var at = order.IndexOf(grabbed ?? logoLayer);
+                ((Button)find("btnLayerUp")).IsEnabled = at > 0;
+                ((Button)find("btnLayerDown")).IsEnabled = at < order.Count - 1;
+                ((Button)find("btnLayerOut")).IsEnabled = grabbed != null;
+            };
+            pickLayer = layer =>
+            {
+                grabbed = layer == logoLayer ? null : layer;
+                if (grabbed != null)
+                {
+                    syncing = true;
+                    extraSize.Value = grabbed.Size;
+                    extraAngle.Value = grabbed.Angle;
+                    extraClear.Value = grabbed.Opacity;
+                    flip.IsChecked = grabbed.Flip;
+                    match.IsChecked = grabbed.Match;
+                    syncing = false;
+                }
+
+                listExtras();
+                draw();
+            };
+            Action<int> moveLayer = by =>
+            {
+                var layer = grabbed ?? logoLayer;
+                var at = order.IndexOf(layer);
+                if (at + by >= 0 && at + by < order.Count)
+                {
+                    order.RemoveAt(at);
+                    order.Insert(at + by, layer);
+                    listExtras();
+                    change();
+                }
+            };
+            Action extrasChanged = () => { }; // set below: the strip shows which pictures are in use
+            Action<ExtraPicture> takeOut = layer =>
+            {
+                order.Remove(layer);
+                if (grabbed == layer)
+                {
+                    grabbed = null;
+                }
+
+                listExtras();
+                extrasChanged();
+                change();
+            };
+            ((Button)find("btnLayerUp")).Click += delegate { moveLayer(-1); };
+            ((Button)find("btnLayerDown")).Click += delegate { moveLayer(1); };
+            ((Button)find("btnLayerOut")).Click += delegate
+            {
+                if (grabbed != null)
+                {
+                    takeOut(grabbed);
+                }
+            };
+            Action<Action> adjust = set =>
+            {
+                if (!syncing && grabbed != null)
+                {
+                    set();
+                    change();
+                }
+            };
+            extraSize.ValueChanged += delegate { adjust(() => grabbed.Size = extraSize.Value); };
+            extraAngle.ValueChanged += delegate { adjust(() => grabbed.Angle = extraAngle.Value); };
+            extraClear.ValueChanged += delegate { adjust(() => grabbed.Opacity = extraClear.Value); };
+            flip.Click += delegate { adjust(() => grabbed.Flip = flip.IsChecked == true); };
+            match.Click += delegate
+            {
+                adjust(() =>
+                {
+                    grabbed.Match = match.IsChecked == true;
+                    grabbed.Picture = null;
+                });
+            };
+            listExtras();
+            tabButtons[3].Click += delegate { listExtras(); }; // the logo may have changed
+
+            // true if a picture that covers "r" (in finished-picture units) has something at "p", not just a see-through part
+            Func<Px, Rect, Point, bool> solidAt = (px, r, p) =>
+            {
+                var ix = (int)((p.X - r.X) / r.Width * px.W);
+                var iy = (int)((p.Y - r.Y) / r.Height * px.H);
+                return p.X >= r.X && p.Y >= r.Y && ix < px.W && iy < px.H && px.D[(iy * px.W + ix) * 4 + 3] > 24;
+            };
+            // the front picture that has something at this point; null = none
+            Func<Point, ExtraPicture> hitAt = p =>
+            {
+                foreach (var layer in order)
+                {
+                    if (layer == logoLayer)
+                    {
+                        if (logo != null && solidAt(logoPx, new Rect(logoCenter.X - logoPx.W * logoScale() / 2, logoCenter.Y - logoPx.H * logoScale() / 2, logoPx.W * logoScale(), logoPx.H * logoScale()), p))
+                        {
+                            return layer;
+                        }
+
+                        continue;
+                    }
+
+                    // the point as the picture sees it, before it was mirrored and turned
+                    var unturn = new Matrix();
+                    unturn.Rotate(-layer.Angle);
+                    var off = unturn.Transform(p - layer.Center);
+                    if (solidAt(layer.Base, extraRect(layer), layer.Center + new Vector(layer.Flip ? -off.X : off.X, off.Y)))
+                    {
+                        return layer;
+                    }
+                }
+
+                return null;
+            };
 
             var dragging = false;
             var last = new Point();
             var free = new Point(); // where the logo would be without snapping
-            // moves the logo to "free", or to the center or edge buffer when that is close; a spot of the grid when both ways snap
-            Action moveLogo = () =>
+            // the places a picture of this size snaps to: the two buffer lines and the middle, across and down
+            Func<Size, bool, double[]> snapSpots = (box, across) =>
             {
-                var r = logoRect();
                 var gap = buffer.Value * Math.Min(outW, outH);
-                var near = 7 / shown;
-                var spotsX = new[] { gap + r.Width / 2, outW / 2, outW - gap - r.Width / 2 };
-                var spotsY = new[] { gap + r.Height / 2, outH / 2, outH - gap - r.Height / 2 };
-                Func<double[], double, int> closest = (spots, at) =>
+                var whole = across ? outW : outH;
+                var half = (across ? box.Width : box.Height) / 2;
+                return new[] { gap + half, whole / 2, whole - gap - half };
+            };
+            Func<double[], double, int> closest = (spots, at) =>
+            {
+                var best = -1;
+                for (var n = 0; n < 3; n++)
                 {
-                    var best = -1;
-                    for (var n = 0; n < 3; n++)
+                    if (Math.Abs(spots[n] - at) <= 7 / shown && (best < 0 || Math.Abs(spots[n] - at) < Math.Abs(spots[best] - at)))
                     {
-                        if (Math.Abs(spots[n] - at) <= near && (best < 0 || Math.Abs(spots[n] - at) < Math.Abs(spots[best] - at)))
-                        {
-                            best = n;
-                        }
+                        best = n;
                     }
+                }
 
-                    return best;
-                };
-                var col = closest(spotsX, free.X);
-                var row = closest(spotsY, free.Y);
-                logoCenter = new Point(col < 0 ? free.X : spotsX[col], row < 0 ? free.Y : spotsY[row]);
-                anchor = col >= 0 && row >= 0 ? row * 3 + col : -1;
-                markPlace();
+                return best;
+            };
+            // the lines that show what a dragged picture snapped to
+            Action<int, int> showSnap = (col, row) =>
+            {
+                var gap = buffer.Value * Math.Min(outW, outH);
                 snapX.Visibility = col < 0 ? Visibility.Collapsed : Visibility.Visible;
                 snapY.Visibility = row < 0 ? Visibility.Collapsed : Visibility.Visible;
                 snapX.Height = outH * shown;
@@ -2229,14 +2561,44 @@ namespace PlayniteToolkit
                 Canvas.SetLeft(snapX, (col == 0 ? gap : col == 1 ? outW / 2 : outW - gap) * shown);
                 Canvas.SetTop(snapY, (row == 0 ? gap : row == 1 ? outH / 2 : outH - gap) * shown);
             };
-            Action<FrameworkElement, bool> drag = (item, isLogo) =>
+            // moves the logo to "free", or to the center or edge buffer when that is close; a spot of the grid when both ways snap
+            Action moveLogo = () =>
+            {
+                var box = logoRect().Size;
+                var spotsX = snapSpots(box, true);
+                var spotsY = snapSpots(box, false);
+                var col = closest(spotsX, free.X);
+                var row = closest(spotsY, free.Y);
+                logoCenter = new Point(col < 0 ? free.X : spotsX[col], row < 0 ? free.Y : spotsY[row]);
+                anchor = col >= 0 && row >= 0 ? row * 3 + col : -1;
+                markPlace();
+                showSnap(col, row);
+            };
+            // the same for an extra picture; each way it snapped, it stays there while its size or angle changes
+            Action<ExtraPicture> moveExtra = x =>
+            {
+                var box = extraBox(x);
+                x.Col = closest(snapSpots(box, true), free.X);
+                x.Row = closest(snapSpots(box, false), free.Y);
+                x.Center = free;
+                seatExtra(x);
+                showSnap(x.Col, x.Row);
+            };
+            ExtraPicture held = null; // what is being dragged; null = the background
+            Action<FrameworkElement, ExtraPicture> drag = (item, own) =>
             {
                 item.MouseLeftButtonDown += (s, e) =>
                 {
                     host.Focus(); // for the arrow keys
                     dragging = true;
                     last = e.GetPosition(canvas);
-                    free = logoCenter;
+                    held = own == null ? null : hitAt(new Point(last.X / shown, last.Y / shown)) ?? own;
+                    if (held != null && held != (grabbed ?? logoLayer))
+                    {
+                        pickLayer(held);
+                    }
+
+                    free = held == null || held == logoLayer ? logoCenter : held.Center;
                     item.CaptureMouse();
                     e.Handled = true;
                 };
@@ -2256,7 +2618,12 @@ namespace PlayniteToolkit
                     }
 
                     last = now;
-                    if (isLogo)
+                    if (held != null && held != logoLayer)
+                    {
+                        free = new Point(Math.Max(0, Math.Min(outW, free.X + dx)), Math.Max(0, Math.Min(outH, free.Y + dy)));
+                        moveExtra(held);
+                    }
+                    else if (held == logoLayer)
                     {
                         free = new Point(Math.Max(0, Math.Min(outW, free.X + dx)), Math.Max(0, Math.Min(outH, free.Y + dy)));
                         moveLogo();
@@ -2276,9 +2643,28 @@ namespace PlayniteToolkit
                     snapY.Visibility = Visibility.Collapsed;
                 };
             };
-            drag(shownScene.Back, false);
-            drag(shownScene.Fill, false);
-            drag(shownScene.Logo, true);
+            drag(shownScene.Back, null);
+            drag(shownScene.Fill, null);
+            drag(shownScene.Logo, logoLayer);
+            shownScene.Added = (image, layer) => drag(image, layer);
+
+            // resizes the grabbed extra picture around its middle, or away from the lines it snapped to
+            Action<Point, Point, Vector, double> stretch = (to, still, before, sizeBefore) =>
+            {
+                var reach = to - still;
+                var wanted = sizeBefore * (reach.X * before.X + reach.Y * before.Y) / before.LengthSquared;
+                wanted = Math.Max(extraSize.Minimum, Math.Min(extraSize.Maximum, wanted));
+                if (Math.Abs(wanted - grabbed.Size) < 0.0005)
+                {
+                    return;
+                }
+
+                grabbed.Size = wanted;
+                syncing = true;
+                extraSize.Value = wanted;
+                syncing = false;
+                change();
+            };
 
             // a corner handle resizes the logo; one on a grid spot stays on that spot, any other keeps its opposite corner in place
             for (var i = 0; i < 4; i++)
@@ -2290,8 +2676,32 @@ namespace PlayniteToolkit
                 var from = new Vector();
                 var startSize = 1.0;
                 var startCenter = new Point();
+                var which = i;
                 grip.MouseLeftButtonDown += (s, e) =>
                 {
+                    if (grabbed != null)
+                    {
+                        host.Focus();
+                        var space = extraBox(grabbed);
+                        fixedAt = new Point(
+                            grabbed.Center.X + (grabbed.Col == 0 ? -space.Width / 2 : grabbed.Col == 2 ? space.Width / 2 : 0),
+                            grabbed.Center.Y + (grabbed.Row == 0 ? -space.Height / 2 : grabbed.Row == 2 ? space.Height / 2 : 0));
+                        from = extraCorner(grabbed, which) - fixedAt;
+                        if (from.Length < 1)
+                        {
+                            // the corner that sits on both lines was grabbed: let go of them
+                            grabbed.Col = -1;
+                            grabbed.Row = -1;
+                            fixedAt = grabbed.Center;
+                            from = extraCorner(grabbed, which) - fixedAt;
+                        }
+
+                        startSize = grabbed.Size;
+                        grip.CaptureMouse();
+                        e.Handled = true;
+                        return;
+                    }
+
                     if (logo == null)
                     {
                         return;
@@ -2325,6 +2735,12 @@ namespace PlayniteToolkit
                 };
                 grip.MouseMove += (s, e) =>
                 {
+                    if (grip.IsMouseCaptured && grabbed != null)
+                    {
+                        stretch(new Point(e.GetPosition(canvas).X / shown, e.GetPosition(canvas).Y / shown), fixedAt, from, startSize);
+                        return;
+                    }
+
                     if (!grip.IsMouseCaptured || logo == null)
                     {
                         return;
@@ -2358,6 +2774,23 @@ namespace PlayniteToolkit
                 var step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 10 : 1;
                 var dx = e.Key == Key.Left ? -step : e.Key == Key.Right ? step : 0;
                 var dy = e.Key == Key.Up ? -step : e.Key == Key.Down ? step : 0;
+                if (grabbed != null && e.Key == Key.Delete)
+                {
+                    e.Handled = true;
+                    takeOut(grabbed);
+                    return;
+                }
+
+                if (grabbed != null && (dx != 0 || dy != 0))
+                {
+                    e.Handled = true;
+                    grabbed.Col = dx != 0 ? -1 : grabbed.Col;
+                    grabbed.Row = dy != 0 ? -1 : grabbed.Row;
+                    grabbed.Center = new Point(Math.Max(0, Math.Min(outW, grabbed.Center.X + dx)), Math.Max(0, Math.Min(outH, grabbed.Center.Y + dy)));
+                    change();
+                    return;
+                }
+
                 if (logo == null || (dx == 0 && dy == 0))
                 {
                     return;
@@ -2654,6 +3087,36 @@ namespace PlayniteToolkit
                 }
             };
 
+            // an extra picture: the first click adds it, later ones pick it
+            var extraFolder = ExtraPictures.Folder(sources.Folder, game.Id);
+            Action<string> useExtra = path =>
+            {
+                try
+                {
+                    var file = ExtraPictures.Keep(extraFolder, path);
+                    var layer = order.FirstOrDefault(o => o.File == file);
+                    var isNew = layer == null;
+                    if (isNew)
+                    {
+                        layer = new ExtraPicture { File = file, Base = Trim(Px.From(MediaBorders.Load(file), 1400)), Center = new Point(outW / 2, outH / 2) };
+                        order.Insert(0, layer);
+                        Util.Log("Extras: " + System.IO.Path.GetFileName(file) + " added for " + game.Name);
+                    }
+
+                    openExtras();
+                    pickLayer(layer);
+                    extrasChanged();
+                    if (isNew)
+                    {
+                        change();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Dlg.Say(api, "Couldn't Use That Picture", ex.Message);
+                }
+            };
+
             // the background can also be one plain color
             var plainColor = Color.FromRgb(0x20, 0x20, 0x20);
             PictureStrip strip = null;
@@ -2700,6 +3163,12 @@ namespace PlayniteToolkit
             Action<string> problem = text => Dlg.Say(api, "Couldn't Use That", text);
             Action<string> guess = path =>
             {
+                if (strip != null && strip.Tab == 2)
+                {
+                    useExtra(path);
+                    return;
+                }
+
                 bool seeThrough;
                 try
                 {
@@ -2725,6 +3194,7 @@ namespace PlayniteToolkit
                 var backs = new StripTab { Name = "Backgrounds", Kind = ImageKind.Background, Target = cover ? new[] { 600, 900 } : new[] { 460, 215 }, Use = (path, from) => useFile(path, false) };
                 backs.Steam.Add(new StripPart { Site = ImageSite.Steam, Kind = ImageKind.Background, Title = "Steam" });
                 backs.Steam.Add(new StripPart { Site = ImageSite.Steam, Kind = ImageKind.Screenshot, Title = "Steam Screenshots" });
+                backs.Steam.Add(Community());
                 // SteamGridDB's no-logo covers make good backgrounds: first for a cover, only in its own list for a header
                 var wideOnes = new StripPart { Site = ImageSite.SteamGridDb, Kind = ImageKind.Background, Title = "SteamGridDB" };
                 var tallOnes = new StripPart { Site = ImageSite.SteamGridDb, Kind = ImageKind.Cover, Style = "no_logo", Title = cover ? "SteamGridDB" : "SteamGridDB Covers", OwnGroupOnly = !cover };
@@ -2746,9 +3216,56 @@ namespace PlayniteToolkit
                         useLogo(made);
                     }
                 })));
-                strip = new PictureStrip(api, sources, game, folder, cover, new List<StripTab> { backs, logos });
+                var extras = new StripTab
+                {
+                    Name = "Extras",
+                    Use = (path, from) => useExtra(path),
+                    Files = () => ExtraPictures.List(extraFolder),
+                    InUse = path => order.Any(o => o.File == path),
+                    Opened = () =>
+                    {
+                        openExtras();
+                        listExtras();
+                    }
+                };
+                extras.Paste = async () => await ImageInput.PasteNow(dropped, useExtra, problem);
+                extras.Delete = path =>
+                {
+                    if (Dlg.Ask(api, "Delete This Picture?", "The Toolkit's copy of \"" + System.IO.Path.GetFileName(path) + "\" is deleted. Headers and covers you already made stay as they are.", "Delete", "Cancel") != 0)
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        File.Delete(path);
+                    }
+                    catch (Exception ex)
+                    {
+                        Dlg.Say(api, "Couldn't Delete It", ex.Message);
+                        return;
+                    }
+
+                    var layer = order.FirstOrDefault(o => o.File == path);
+                    if (layer != null)
+                    {
+                        takeOut(layer);
+                    }
+                    else
+                    {
+                        extrasChanged();
+                    }
+                };
+                strip = new PictureStrip(api, sources, game, folder, cover, new List<StripTab> { backs, logos, extras });
+                extrasChanged = () => strip.RefreshFiles();
                 ImageInput.AllowDrop(strip.Root, dropped, path =>
                 {
+                    if (strip.Tab == 2)
+                    {
+                        useExtra(path);
+                        return;
+                    }
+
                     var toLogo = strip.Tab == 1;
                     strip.Unmark(strip.Tab);
                     useFile(path, toLogo);
@@ -2807,7 +3324,7 @@ namespace PlayniteToolkit
                 }
             };
             view.Missing = () => logo == null ? "Logo" : back == null ? "Background" : null;
-            view.HasAny = () => logo != null || back != null;
+            view.HasAny = () => logo != null || back != null || order.Count > 1;
             view.Take = guess;
             view.Small = () => new TransformedBitmap(takeShot(), new ScaleTransform(0.25, 0.25));
             view.Close = () =>
@@ -2843,6 +3360,12 @@ namespace PlayniteToolkit
             return view;
         }
 
+        /// <summary>The players' screenshots; only searched when the Steam group is opened, not with All.</summary>
+        private static StripPart Community()
+        {
+            return new StripPart { Site = ImageSite.Steam, Kind = ImageKind.Screenshot, Title = "Steam Community", Community = true, OwnGroupOnly = true };
+        }
+
         private static List<StripPart> OtherParts(ImageSources sources, ImageKind kind, List<ImageSite> skipped)
         {
             return sources.Sections(ImageSite.Others, kind, skipped)
@@ -2854,6 +3377,11 @@ namespace PlayniteToolkit
         {
             var tab = new StripTab { Kind = kind, Target = ImagePicker.DefaultTarget(kind), Use = use };
             tab.Steam.Add(new StripPart { Site = ImageSite.Steam, Kind = kind, Title = "Steam" });
+            if (kind == ImageKind.Background)
+            {
+                tab.Steam.Add(Community());
+            }
+
             tab.Sgdb.Add(new StripPart { Site = ImageSite.SteamGridDb, Kind = kind, Title = "SteamGridDB" });
             tab.FindOthers = skipped => OtherParts(sources, kind, skipped);
             return tab;
