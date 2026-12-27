@@ -334,6 +334,7 @@ namespace PlayniteToolkit
                         return null;
                     }
 
+                    RefuseSet(target);
                     var old = Path.Combine(folder, "Extras", "Old Version");
                     Directory.CreateDirectory(old);
                     var backup = Path.Combine(old, Path.GetFileName(target));

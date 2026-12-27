@@ -25,7 +25,7 @@ namespace PlayniteToolkit
         {
             public Found Found;
             public Game Game;
-            public int Section;      // 0 Portable, 1 Winget, 2 Manual
+            public int Section;      // 0 Portable, 1 Winget, 2 Manual, 3 Windows (its installer is opened); shown in SectionOrder
             public string Text;      // what happens
             public bool Warn;
             public bool CanTick = true;
@@ -444,6 +444,12 @@ namespace PlayniteToolkit
                     row.Tick = found.Sure;
                     row.Text = "Installs it";
                 }
+                else if (!found.Rolling && OpensInstaller(state, game, app.Source))
+                {
+                    row.Section = 3;
+                    row.Tick = found.Sure;
+                    row.Text = "Backs up the installer, then opens it";
+                }
                 else
                 {
                     row.Section = 2;
@@ -467,8 +473,8 @@ namespace PlayniteToolkit
         public void UpdateApps(List<Game> games)
         {
             var portable = games.Where(IsPortable).OrderBy(g => g.Name).ToList();
-            // Winget apps with an update waiting; the manual ones can't be installed from here
-            var byWinget = UpdateRows(Load()).Where(r => r.Section == 1 && games.Any(g => g.Id == r.Game.Id)).ToList();
+            // Winget and Windows apps with an update waiting; the manual ones can't be installed from here
+            var byWinget = UpdateRows(Load()).Where(r => (r.Section == 1 || r.Section == 3) && games.Any(g => g.Id == r.Game.Id)).ToList();
             if (portable.Count == 0 && byWinget.Count == 0)
             {
                 Dlg.Say(api, "Nothing to Install", "No update is waiting that the Toolkit can install. Click an app's name to see how it is updated.");
@@ -553,7 +559,7 @@ namespace PlayniteToolkit
 
         private void InstallUpdates(List<UpdateRow> rows)
         {
-            rows = rows.OrderBy(r => r.Section).ThenBy(r => r.Found.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            rows = rows.OrderBy(r => Array.IndexOf(SectionOrder, r.Section)).ThenBy(r => r.Found.Name, StringComparer.OrdinalIgnoreCase).ToList();
             var portable = rows.Where(r => r.Section == 0).ToList();
             var closeRunning = false;
             if (portable.Count > 0)
@@ -693,6 +699,7 @@ namespace PlayniteToolkit
 
                                     result = row.Section == 0 ? InstallPortable(row, closeRunning, cancel.Token, say)
                                         : row.Section == 1 ? InstallWinget(row, installed, cancel.Token, say)
+                                        : row.Section == 3 ? InstallWindows(row, cancel.Token, say)
                                         : MarkUpdated(row);
                                 }
                                 catch (OperationCanceledException)

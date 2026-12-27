@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json;
@@ -23,6 +24,7 @@ namespace PlayniteToolkit
         public string Pick;          // only this program is taken out of the download (chdman.exe out of MAME)
         public List<string> Keep = new List<string>(); // the user's files; a folder ends with "\"
         public Dictionary<string, string> Files = NewMap();   // the app's own files as last installed
+        [JsonIgnore]
         public Dictionary<string, string> Shipped = NewMap(); // what the last download held
         public string Version;
         public bool CloseIdle;       // may be closed for an automatic update when it has nothing to do
@@ -30,6 +32,55 @@ namespace PlayniteToolkit
         public bool Reviewed;        // one update was looked at, so automatic ones are allowed
         public bool Auto;
         public bool ForceClose;      // it has no window to close politely, and the user agreed to force it
+
+        // Shipped is nearly always the same as Files, so only what differs is saved
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        private Dictionary<string, string> ShippedOther
+        {
+            get
+            {
+                string same;
+                return Shipped.Where(s => !Files.TryGetValue(s.Key, out same) || same != s.Value).ToDictionary(s => s.Key, s => s.Value);
+            }
+            set { other = value; }
+        }
+
+        [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+        private List<string> NotShipped
+        {
+            get { return Files.Keys.Where(f => !Shipped.ContainsKey(f)).ToList(); }
+            set { missing = value; }
+        }
+
+        [JsonProperty("Shipped")]
+        private Dictionary<string, string> ShippedAll // how it was saved before 8.7
+        {
+            set { Shipped = new Dictionary<string, string>(value ?? NewMap(), StringComparer.OrdinalIgnoreCase); }
+        }
+
+        [JsonIgnore]
+        private Dictionary<string, string> other;
+        [JsonIgnore]
+        private List<string> missing;
+
+        [OnDeserialized]
+        private void Rebuild(StreamingContext context)
+        {
+            if (missing == null)
+            {
+                return; // an older file, which has all of Shipped
+            }
+
+            Shipped = new Dictionary<string, string>(Files ?? NewMap(), StringComparer.OrdinalIgnoreCase);
+            missing.ForEach(m => Shipped.Remove(m));
+            foreach (var pair in other ?? NewMap())
+            {
+                Shipped[pair.Key] = pair.Value;
+            }
+
+            other = null;
+            missing = null;
+        }
 
         public static Dictionary<string, string> NewMap()
         {

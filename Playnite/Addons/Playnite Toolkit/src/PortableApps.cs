@@ -1285,10 +1285,23 @@ namespace PlayniteToolkit
                     var under = string.Empty;
                     var starts = DerivedFile(game);
                     var program = starts != null && File.Exists(starts) && PortableFiles.Inside(starts, root) ? RealProgram(starts, ref under) : null;
-                    if (PortableFiles.OtherName(folder, map, program == null ? null : Path.GetFileName(program), out theirs, out mine) &&
-                        ((old != null && old.RenameFrom == theirs && old.RenameTo == mine) ||
-                         Dlg.Ask(api, "The Program Has Another Name", "The download has " + theirs + ", your folder has " + mine + ".\nSave the new one as " + mine + " at every update?",
-                             "Different Programs", "Rename It") == 1))
+                    var renamed = false;
+                    if (PortableFiles.OtherName(folder, map, program == null ? null : Path.GetFileName(program), out theirs, out mine))
+                    {
+                        renamed = old != null && old.RenameFrom == theirs && old.RenameTo == mine;
+                        var answer = renamed ? 0 : Dlg.Ask(api, "Is This the Right Download?", name + " has " + theirs + ", but your folder has " + mine + ".\nIf the app was renamed, the Toolkit can save it under your name at every update.",
+                            "It Was Renamed", "Keep Both", "Pick Another File");
+                        if (answer != 0 && answer != 1)
+                        {
+                            fileBox.Focus();
+                            fileBox.IsDropDownOpen = fileBox.Items.Count > 1;
+                            return;
+                        }
+
+                        renamed = answer == 0;
+                    }
+
+                    if (renamed)
                     {
                         if (!Work("Comparing with your files...", "Couldn't Compare the Files", progress =>
                         {

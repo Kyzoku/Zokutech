@@ -56,6 +56,12 @@ namespace PlayniteToolkit
                 some = alike.Count > 0 ? alike : some;
             }
 
+            if (some.Count == 0)
+            {
+                // some projects put their installer in a zip
+                some = all.Where(n => n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && !Narrow(n) && Regex.IsMatch(n, "setup|install", RegexOptions.IgnoreCase)).ToList();
+            }
+
             unclear = some.Count > 1;
             return some.Count == 1 ? some[0] : null;
         }

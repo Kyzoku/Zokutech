@@ -190,7 +190,7 @@ namespace PlayniteToolkit
             var cols = new AppCols(200, 200, 250);
             var colFile = PageFile("updates-columns.txt");
             LoadColumns(cols, colFile);
-            var titles = new[] { "Portable", "Winget", "Manual" };
+            var titles = new[] { "Portable", "Winget", "Manual", "Windows" };
             var body = new StackPanel();
             var boxes = new List<Tuple<UpdateRow, CheckBox, FrameworkElement>>();
             var changes = new List<Action>();     // each section's own count
@@ -216,7 +216,7 @@ namespace PlayniteToolkit
                 count();
             };
 
-            for (var s = 0; s < titles.Length; s++)
+            foreach (var s in SectionOrder)
             {
                 var section = s;
                 var some = rows.Where(r => r.Section == section).ToList();
@@ -308,7 +308,7 @@ namespace PlayniteToolkit
                 {
                     var on = mine.Count(b => b.Item2.IsChecked == true);
                     all.IsChecked = on > 0 && on == mine.Count(b => b.Item2.IsEnabled);
-                    note.Text = section == 2 ? "Update these yourself, then tick them." : on + " of " + mine.Count + " ticked";
+                    note.Text = section == 2 ? "Update these yourself, then tick them." : on + " of " + mine.Count + " ticked" + (section == 3 ? ". Their installers open one after another." : string.Empty);
                 });
                 searches.Add(text =>
                 {

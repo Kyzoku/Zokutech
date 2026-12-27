@@ -27,6 +27,7 @@ namespace PlayniteToolkit
             public string File;    // its name on GitHub
             public string Path;    // where it is now
             public DateTime On;
+            public string Was;     // its name in Data before its kind changed; the user's wrapper still opens that one
         }
 
         /// <summary>An installer backup that fails day after day.</summary>
@@ -121,11 +122,19 @@ namespace PlayniteToolkit
             try
             {
                 var file = DownloadAsset(files.First(f => (string)f["name"] == name), temp, cancel, step);
+                file = TakeInstaller(file, temp) ?? file;
                 var placed = PutInstaller(folder, file, target);
                 fresh = placed != null;
+                var now = placed ?? target;
+                var was = target != null && !string.Equals(target, now, StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(target) : saved == null ? null : saved.Was;
                 state = Load();
-                state.Installers[game.Id] = new SavedInstaller { Tag = tag, Version = Tag(release), File = name, Path = placed ?? target, On = DateTime.Now };
+                state.Installers[game.Id] = new SavedInstaller
+                {
+                    Tag = tag, Version = Tag(release), File = name, Path = now, On = DateTime.Now,
+                    Was = WrapperOf(folder, now) == null || string.Equals(was, Path.GetFileName(now), StringComparison.OrdinalIgnoreCase) ? null : was
+                };
                 Save(state);
+                FixInstallAction(game, folder, now);
                 return null;
             }
             finally
@@ -144,6 +153,11 @@ namespace PlayniteToolkit
             if (target != null && SameFile(file, target))
             {
                 return null;
+            }
+
+            if (target != null)
+            {
+                RefuseSet(target);
             }
 
             var data = Path.Combine(folder, "Data");
@@ -272,7 +286,7 @@ namespace PlayniteToolkit
             if (pick.Count > 0)
             {
                 api.Notifications.Add(new NotificationMessage("toolkit-installer-pick", "Playnite Toolkit: pick the installer to back up for " + string.Join(", ", pick.ToArray()) +
-                    ". Click the app's name on the Apps page, then choose it under Installer Backup.", NotificationType.Info, () =>
+                    ". Click the app's name on the Apps page, then choose it under Installer.", NotificationType.Info, () =>
                     {
                         if (OpenAppsPage != null)
                         {
@@ -402,7 +416,7 @@ namespace PlayniteToolkit
             };
         }
 
-        /// <summary>The Installer Backup part of the app's window. Null when the app keeps no installers this way.</summary>
+        /// <summary>The Installer part of the app's window. Null when the app keeps no installers this way.</summary>
         private UIElement InstallerTile(Game game, App app, Action<Action> act)
         {
             var folder = InstallerFolder(game, app.Source);
@@ -418,7 +432,7 @@ namespace PlayniteToolkit
             state.Installers.TryGetValue(id, out saved);
             state.InstallerPick.TryGetValue(id, out picked);
             var part = new StackPanel();
-            part.Children.Add(TileHead("Installer Backup", "One older installer is kept too.", SmallButton("Back Up Now", () => act(() => DownloadHub(new List<Game> { game })))));
+            part.Children.Add(TileHead("Installer", "One older installer is kept too.", SmallButton("Back Up Now", () => act(() => DownloadHub(new List<Game> { game })))));
 
             var known = saved == null ? picked : saved.File;
             var box = new ComboBox { IsEnabled = false };
@@ -460,7 +474,7 @@ namespace PlayniteToolkit
                     box.Items.Clear();
                     foreach (var name in names)
                     {
-                        box.Items.Add(new ComboBoxItem { Content = name, Tag = name, ToolTip = InstallerFiles.Installs(name) ? null : "Not an installer" });
+                        box.Items.Add(new ComboBoxItem { Content = name, Tag = name, ToolTip = InstallerFiles.Installs(name) ? null : name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? "An installer in it is taken out" : "Not an installer" });
                     }
 
                     if (names.Count == 0 || best == null)
@@ -489,6 +503,15 @@ namespace PlayniteToolkit
             var have = saved != null && File.Exists(saved.Path) ? Path.GetFileName(saved.Path) + "  \u00B7  " + saved.Version + "  \u00B7  " + Day(saved.On)
                 : there != null ? Path.GetFileName(there) + "  \u00B7  " + Day(File.GetLastWriteTime(there)) : OnlyWrapper(folder) ? "None yet. Back Up Now puts it in Data as Setup" : "None yet";
             part.Children.Add(SetupRow("Saved", Ui.Text(have), null));
+            if (game.IsInstalled)
+            {
+                string from;
+                var opens = new StackPanel();
+                opens.Children.Add(Ui.Text(WhatOpens(game, folder, there, out from)));
+                opens.Children.Add(Ui.Muted(from));
+                part.Children.Add(SetupRow("Opens", opens, null));
+            }
+
             var on = Dlg.Switch(new CheckBox { IsChecked = !state.NoInstaller.Contains(id) });
             on.Click += delegate
             {

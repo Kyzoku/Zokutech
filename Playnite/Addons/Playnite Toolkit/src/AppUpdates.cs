@@ -47,6 +47,7 @@ namespace PlayniteToolkit
             public Dictionary<Guid, string> InstallerPick = new Dictionary<Guid, string>(); // the release file the user picked
             public List<Guid> NoInstaller = new List<Guid>(); // GitHub apps whose installer isn't backed up
             public List<Guid> InstallerAsked = new List<Guid>(); // told once that a file has to be picked
+            public List<Guid> Unsigned = new List<Guid>(); // GitHub apps whose unsigned installer the user agreed to open
             public Dictionary<Guid, BackupTrouble> InstallerTrouble = new Dictionary<Guid, BackupTrouble>(); // backups that keep failing
         }
 

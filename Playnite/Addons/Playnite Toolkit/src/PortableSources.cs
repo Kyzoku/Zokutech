@@ -393,7 +393,7 @@ namespace PlayniteToolkit
                 }
 
                 found = found ?? NewestNamed(usable) ?? usable.FirstOrDefault(r => !(bool)r["prerelease"]) ?? usable[0];
-                files = UsableAssets(found).OrderByDescending(a => AssetScore((string)a["name"])).ToList();
+                files = UsableAssets(found).OrderByDescending(a => AssetScore((string)a["name"])).ThenByDescending(a => NameFit((string)a["name"], name)).ToList();
                 return found;
             }
 

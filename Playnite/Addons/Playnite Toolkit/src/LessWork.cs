@@ -502,6 +502,9 @@ namespace PlayniteToolkit
                 }
 
                 var top = AssetScore((string)tries[0]["name"]);
+                // several look equally right: the one with the app's or its program's name (SubtitleEdit has a converter beside it)
+                var fits = tries.Where(f => AssetScore((string)f["name"]) == top).Max(f => NameFit((string)f["name"], game.Name, mine == null ? null : Path.GetFileNameWithoutExtension(mine)));
+                tries = tries.Where(f => AssetScore((string)f["name"]) < top || NameFit((string)f["name"], game.Name, mine == null ? null : Path.GetFileNameWithoutExtension(mine)) == fits).ToList();
                 var equals = tries.Where(f => AssetScore((string)f["name"]) == top).Select(f => (string)f["name"]).ToList();
                 if (equals.Select(Path.GetFileNameWithoutExtension).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
                 {
