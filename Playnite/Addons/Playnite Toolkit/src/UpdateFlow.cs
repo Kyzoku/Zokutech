@@ -385,6 +385,12 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ the rows of the Updates list
 
+        private bool RunsNow(Game game, List<string> running)
+        {
+            var root = AppFolder(game);
+            return root != null && running.Any(r => PortableFiles.Inside(r, root)) && RunningMine(root).Count > 0;
+        }
+
         private List<UpdateRow> UpdateRows(State state)
         {
             var apps = Apps(state).ToDictionary(a => a.Id);
@@ -436,13 +442,13 @@ namespace PlayniteToolkit
                 {
                     row.Section = 1;
                     row.Tick = found.Sure;
-                    row.Text = game.IsInstalled ? (state.ByUniGetUI ? "Backs up the installer, then UniGetUI" : "Backs up the installer and installs it") : "Backs up the installer (not installed here)";
+                    row.Text = game.IsInstalled ? (state.ByUniGetUI ? "Backs up the installer, then UniGetUI" : RunsNow(game, running) ? "Backs up the installer, installs it, restarts it" : "Backs up the installer and installs it") : "Backs up the installer (not installed here)";
                 }
                 else if (!state.ByUniGetUI && game.IsInstalled && WingetId(app.Source) != null && StepsFor(game, app.Source) == null)
                 {
                     row.Section = 1;
                     row.Tick = found.Sure;
-                    row.Text = "Installs it";
+                    row.Text = RunsNow(game, running) ? "Installs it, then restarts it" : "Installs it";
                 }
                 else if (!found.Rolling && OpensInstaller(state, game, app.Source))
                 {
@@ -562,11 +568,18 @@ namespace PlayniteToolkit
             rows = rows.OrderBy(r => Array.IndexOf(SectionOrder, r.Section)).ThenBy(r => r.Found.Name, StringComparer.OrdinalIgnoreCase).ToList();
             var portable = rows.Where(r => r.Section == 0).ToList();
             var closeRunning = false;
-            if (portable.Count > 0)
+            var before = Load();
+            var closing = rows.Where(r => r.Section == 0 || (r.Section == 1 && InstallsHere(before, r.Game))).ToList();
+            if (closing.Count > 0)
             {
                 var files = RunningFiles();
-                var running = portable.Where(r =>
+                var running = closing.Where(r =>
                 {
+                    if (r.Section == 1)
+                    {
+                        return RunsNow(r.Game, files);
+                    }
+
                     string problem;
                     var root = PortableRoot(r.Game, out problem);
                     return root != null && files.Any(f => PortableFiles.Inside(f, root));
@@ -583,11 +596,11 @@ namespace PlayniteToolkit
 
                     closeRunning = answer == 2;
                 }
+            }
 
-                if (!TakePortable())
-                {
-                    return;
-                }
+            if (portable.Count > 0 && !TakePortable())
+            {
+                return;
             }
 
             // ---- the window: one line per app, filled in as the work goes
@@ -698,7 +711,7 @@ namespace PlayniteToolkit
                                     }
 
                                     result = row.Section == 0 ? InstallPortable(row, closeRunning, cancel.Token, say)
-                                        : row.Section == 1 ? InstallWinget(row, installed, cancel.Token, say)
+                                        : row.Section == 1 ? InstallWinget(row, installed, closeRunning, cancel.Token, say)
                                         : row.Section == 3 ? InstallWindows(row, cancel.Token, say)
                                         : MarkUpdated(row);
                                 }
@@ -864,11 +877,20 @@ namespace PlayniteToolkit
         /// <summary>Closes an app the user agreed to close. Forcing it is asked once per app, then remembered. Ask false: never asks.</summary>
         private bool CloseQuietly(string root, Game game, PortableSetup setup, bool ask)
         {
+            return CloseQuietly(root, game, () => RunningFrom(root), setup.ForceClose, ask, () =>
+            {
+                setup.ForceClose = true;
+                SavePortable(game.Id, setup);
+            });
+        }
+
+        private bool CloseQuietly(string root, Game game, Func<List<Process>> running, bool force, bool ask, Action remember)
+        {
             Func<int, bool> closed = seconds =>
             {
                 for (var i = 0; i < seconds * 4; i++)
                 {
-                    if (RunningFrom(root).Count == 0)
+                    if (running().Count == 0)
                     {
                         return true;
                     }
@@ -876,11 +898,11 @@ namespace PlayniteToolkit
                     Thread.Sleep(250);
                 }
 
-                return RunningFrom(root).Count == 0;
+                return running().Count == 0;
             };
             var windows = 0;
-            RememberRunning(root, RunningFrom(root));
-            foreach (var process in RunningFrom(root))
+            RememberRunning(root, running());
+            foreach (var process in running())
             {
                 try
                 {
@@ -897,13 +919,13 @@ namespace PlayniteToolkit
                 return true;
             }
 
-            AskToExit(RunningFrom(root)); // a tray app: closing its window only hides it
+            AskToExit(running()); // a tray app: closing its window only hides it
             if (closed(3))
             {
                 return true;
             }
 
-            if (!setup.ForceClose)
+            if (!force)
             {
                 if (!ask || FromUi(() => Dlg.Ask(api, game.Name + " Didn't Close", "It is still running and may be asking you something.\n" +
                         "Force Close loses unsaved work. The Toolkit remembers your choice for this app.",
@@ -912,11 +934,10 @@ namespace PlayniteToolkit
                     return false;
                 }
 
-                setup.ForceClose = true;
-                SavePortable(game.Id, setup);
+                remember();
             }
 
-            foreach (var process in RunningFrom(root))
+            foreach (var process in running())
             {
                 try
                 {
@@ -924,20 +945,26 @@ namespace PlayniteToolkit
                 }
                 catch (Exception ex)
                 {
-                    Util.Log("Portable update: couldn't close " + game.Name + ": " + ex.Message);
+                    Util.Log("Update: couldn't close " + game.Name + ": " + ex.Message);
                 }
             }
 
             return closed(5);
         }
 
-        private StepResult InstallWinget(UpdateRow row, Dictionary<string, List<string>> installed, CancellationToken cancel, Action<string> say)
+        private StepResult InstallWinget(UpdateRow row, Dictionary<string, List<string>> installed, bool closeRunning, CancellationToken cancel, Action<string> say)
         {
             var game = row.Game;
             var app = Apps(Load()).FirstOrDefault(a => a.Id == game.Id);
             if (app == null || !IsWingetSource(app.Source))
             {
                 return StepResult.Bad("It has no winget: source any more");
+            }
+
+            var root = InstallsHere(Load(), game) ? AppFolder(game) : null;
+            if (root != null && !closeRunning && RunningMine(root).Count > 0)
+            {
+                return StepResult.Bad("Skipped: it's running");
             }
 
             var packages = WingetPackages(app.Source);
@@ -968,7 +995,17 @@ namespace PlayniteToolkit
 
             string now = null;
             var updated = installed == null ? null : IsUpdated(packages.Select(p => p[0]), installed, row.Found.NewVersion, out now);
-            if (updated == true)
+            var old = updated == true ? StillOld(game, app, row.Found) : null;
+            if (old != null)
+            {
+                Util.Log("Winget says " + game.Name + " is " + now + ", but its program is still " + old);
+                if (Load().ByUniGetUI)
+                {
+                    return StepResult.Bad("Winget says it's updated, but its program is still " + old + ". Close it and reinstall it in UniGetUI");
+                }
+            }
+
+            if (updated == true && old == null)
             {
                 WriteVersion(row.Found); // the program was already updated
                 return !keeps ? StepResult.Good("Already installed, version updated") : problem == null ? StepResult.Good("Already installed; installer backed up") : StepResult.Bad("Already installed, but the installer wasn't backed up: " + problem);
@@ -994,20 +1031,70 @@ namespace PlayniteToolkit
             string failed = null;
             if (!Load().ByUniGetUI)
             {
-                foreach (var package in packages)
+                cancel.ThrowIfCancellationRequested();
+                var program = packages.Count == 1 ? ReadProgram(game, row.Found.OldVersion, row.Found.NewVersion) : null;
+                var print = program == null ? null : Print(program.File);
+                var restart = root != null && RunningMine(root).Count > 0;
+                var kept = false;
+                if (restart && !closeRunning)
                 {
-                    cancel.ThrowIfCancellationRequested();
-                    say("Installing it (Windows may ask for permission)...");
-                    failed = UpgradeByWinget(package[0], cancel) ?? failed;
+                    return StepResult.Bad("Skipped: it's running");
                 }
 
-                say("Checking what is installed now...");
+                if (restart)
+                {
+                    say("Closing it...");
+                    if (!CloseQuietly(root, game, () => RunningMine(root), Load().ForceClose.Contains(game.Id), true, () =>
+                    {
+                        var latest = Load();
+                        latest.ForceClose.Add(game.Id);
+                        Save(latest);
+                    }))
+                    {
+                        return StepResult.Bad("Skipped: it didn't close");
+                    }
+                }
+
+                try
+                {
+                    foreach (var package in packages)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        say("Installing it (Windows may ask for permission)...");
+                        failed = UpgradeByWinget(package[0], old != null, cancel) ?? failed;
+                    }
+
+                    say("Checking what is installed now...");
+                    var same = ReadProgram(game, row.Found.OldVersion, row.Found.NewVersion);
+                    var real = Real(same, row.Found);
+                    kept = program != null && same != null && same.File == program.File && Print(same.File) == print &&
+                           IsOlderVersion(real, row.Found.OldVersion, row.Found.NewVersion);
+                    if (kept && failed == null)
+                    {
+                        Util.Log("Winget said it installed " + game.Name + ", but " + same.File + " wasn't replaced");
+                        return StepResult.Bad("Not updated: its program is still " + real + ". Try again; if it is right, choose Mark as Updated");
+                    }
+                }
+                finally
+                {
+                    // not while its installer is still working
+                    if (restart && (failed == null || !failed.StartsWith(StillInstalling, StringComparison.Ordinal)) && RunningMine(root).Count == 0)
+                    {
+                        StartApp(game, root, root);
+                    }
+                }
+
                 var after = InstalledWinget();
                 updated = after == null ? null : IsUpdated(packages.Select(p => p[0]), after, row.Found.NewVersion, out now);
+                if (kept)
+                {
+                    updated = false; // Winget may list the new version, but the program wasn't replaced
+                }
+
                 if (updated == true || (updated == null && failed == null))
                 {
                     WriteVersion(row.Found);
-                    return problem == null ? StepResult.Good("Updated to " + row.Found.NewVersion) : StepResult.Bad("Updated, but its installer wasn't backed up: " + problem);
+                    return problem == null ? StepResult.Good("Updated to " + row.Found.NewVersion + (restart ? ", restarted" : string.Empty)) : StepResult.Bad("Updated, but its installer wasn't backed up: " + problem);
                 }
 
                 failed = failed ?? "it is still " + now;
@@ -1100,11 +1187,17 @@ namespace PlayniteToolkit
                 foreach (var found in state.Finish.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
                 {
                     App app;
-                    string now = null;
+                    string now = null, old = null;
                     bool? updated = null;
                     if (installed != null && apps.TryGetValue(found.Id, out app) && IsWingetApp(app))
                     {
                         updated = IsUpdated(WingetPackages(app.Source).Select(p => p[0]), installed, found.NewVersion, out now);
+                        old = updated == true ? StillOld(api.Database.Games.Get(found.Id), app, found) : null;
+                        if (old != null)
+                        {
+                            updated = false;
+                            now = old;
+                        }
                     }
 
                     var box = new CheckBox { IsChecked = updated == true };

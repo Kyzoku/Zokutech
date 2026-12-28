@@ -39,6 +39,7 @@ namespace PlayniteToolkit
             public List<Guid> Ignored = new List<Guid>(); // the user doesn't want updates for these
             public Dictionary<Guid, string> Steps = new Dictionary<Guid, string>(); // how the user updates an app
             public Dictionary<Guid, List<string>> NotSources = new Dictionary<Guid, List<string>>(); // Find Sources: turned down by the user
+            public List<Guid> ForceClose = new List<Guid>(); // Winget apps the user agreed to force when they don't close
             public bool ByUniGetUI; // the user installs Winget updates in UniGetUI; otherwise Winget does it right away
             public string NoticeMonth;
             public List<Guid> Queue = new List<Guid>(); // applied updates whose installer isn't downloaded yet

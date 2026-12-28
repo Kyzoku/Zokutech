@@ -63,6 +63,13 @@ namespace PlayniteToolkit
                     if (installed != null && !IsPortable(game) && IsWingetSource(app.Source) &&
                         IsUpdated(WingetPackages(app.Source).Select(p => p[0]), installed, found.NewVersion, out now) == true)
                     {
+                        var old = StillOld(game, app, found);
+                        if (old != null)
+                        {
+                            Util.Log("Winget says " + found.Name + " is " + now + ", but its program is still " + old + "; the update stays on the list");
+                            continue;
+                        }
+
                         if (IsWingetApp(app) && state.Finish.All(f => f.Id != found.Id))
                         {
                             Enqueue(found.Id); // updated outside the Toolkit, so its installer isn't backed up yet
@@ -212,10 +219,15 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ installing through Winget
 
-        /// <summary>Lets Winget install the new version, as UniGetUI does. Null when it said it worked, else why not.</summary>
-        private static string UpgradeByWinget(string id, CancellationToken cancel)
+        private const string StillInstalling = "still installing";
+
+        /// <summary>
+        /// Lets Winget install the new version, as UniGetUI does. Null when it said it worked, else why not.
+        /// Again: installs it over itself, for when Winget already believes it is updated.
+        /// </summary>
+        private static string UpgradeByWinget(string id, bool again, CancellationToken cancel)
         {
-            var start = new ProcessStartInfo("winget", "upgrade --id \"" + id.Replace("\"", string.Empty) +
+            var start = new ProcessStartInfo("winget", (again ? "install --force" : "upgrade") + " --id \"" + id.Replace("\"", string.Empty) +
                 "\" --exact --source winget --silent --accept-source-agreements --accept-package-agreements --disable-interactivity")
             {
                 UseShellExecute = false,
@@ -229,12 +241,12 @@ namespace PlayniteToolkit
                 {
                     if (cancel.IsCancellationRequested)
                     {
-                        return "still installing when you stopped";
+                        return StillInstalling + " when you stopped";
                     }
 
                     if (time.Elapsed.TotalMinutes > 30)
                     {
-                        return "still installing after 30 minutes";
+                        return StillInstalling + " after 30 minutes";
                     }
                 }
 
