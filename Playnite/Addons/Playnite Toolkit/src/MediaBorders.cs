@@ -41,6 +41,8 @@ namespace PlayniteToolkit
             backupDir = System.IO.Path.Combine(dataPath, "image-backups");
             this.dataPath = dataPath;
             ArtMarks.Init(dataPath);
+            Webp.Init(dataPath);
+            ArtMarks.MarkedDone = WhenDone;
         }
 
         // ------------------------------------------------------------ one image from a site or a file (the window is in ImageEditor.cs)
@@ -603,6 +605,19 @@ namespace PlayniteToolkit
 
         internal static BitmapSource Load(string path)
         {
+            // Windows only reads WebP with an extension from the Store, and not every file
+            if (Webp.Is(path))
+            {
+                try
+                {
+                    return ToBitmap(FromWebp(path));
+                }
+                catch (Exception ex)
+                {
+                    Util.Log("WebP: couldn't read " + path + ", so Windows tries: " + ex.Message);
+                }
+            }
+
             using (var stream = File.OpenRead(path))
             {
                 var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -627,6 +642,21 @@ namespace PlayniteToolkit
             var bitmap = BitmapSource.Create(p.Width, p.Height, 96, 96, PixelFormats.Bgra32, null, p.Data, p.Width * 4);
             bitmap.Freeze();
             return bitmap;
+        }
+
+        /// <summary>A picture at most "width" wide.</summary>
+        internal static BitmapSource Shrink(Pixels picture, double width)
+        {
+            var source = ToBitmap(picture);
+            if (source.PixelWidth <= width)
+            {
+                return source;
+            }
+
+            var factor = width / source.PixelWidth;
+            var small = new CachedBitmap(new TransformedBitmap(source, new ScaleTransform(factor, factor)), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            small.Freeze();
+            return small;
         }
 
         /// <summary>Cuts "crop" out of the picture and resizes it to width x height.</summary>
@@ -676,20 +706,7 @@ namespace PlayniteToolkit
             var temp = Util.NewTempDir();
             try
             {
-                var path = readyFile;
-                if (path == null)
-                {
-                    // icons need see-through corners (PNG); covers and backgrounds are much smaller as JPG
-                    BitmapEncoder encoder = kind == ImageKind.Icon
-                        ? (BitmapEncoder)new PngBitmapEncoder()
-                        : new JpegBitmapEncoder { QualityLevel = 95 };
-                    path = System.IO.Path.Combine(temp, kind.ToString().ToLowerInvariant() + (kind == ImageKind.Icon ? ".png" : ".jpg"));
-                    encoder.Frames.Add(BitmapFrame.Create(ToBitmap(picture)));
-                    using (var stream = File.Create(path))
-                    {
-                        encoder.Save(stream);
-                    }
-                }
+                var path = readyFile == null ? WritePicture(picture, kind, temp) : ForLibrary(readyFile, kind, temp);
 
                 var id = api.Database.AddFile(path, current.Id);
                 if (kind == ImageKind.Icon)

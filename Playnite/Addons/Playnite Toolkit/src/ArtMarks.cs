@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json;
 
 namespace PlayniteToolkit
@@ -15,6 +16,9 @@ namespace PlayniteToolkit
         private static string file;
         private static Dictionary<Guid, int> marks;
         private static readonly object gate = new object();
+
+        /// <summary>Told which pictures were just marked done.</summary>
+        public static Action<List<Guid>, List<ImageKind>> MarkedDone;
 
         public static void Init(string dataPath)
         {
@@ -97,8 +101,10 @@ namespace PlayniteToolkit
         }
 
         /// <summary>Marks (or unmarks) the given picture types on every given game, then saves once.</summary>
-        public static void SetMany(IEnumerable<Guid> games, IEnumerable<ImageKind> kinds, bool done)
+        public static void SetMany(IEnumerable<Guid> which, IEnumerable<ImageKind> types, bool done)
         {
+            var games = which.ToList();
+            var kinds = types.ToList();
             lock (gate)
             {
                 var all = All();
@@ -125,6 +131,11 @@ namespace PlayniteToolkit
                 }
 
                 Write(all);
+            }
+
+            if (done && games.Count > 0 && MarkedDone != null)
+            {
+                MarkedDone(games, kinds);
             }
         }
 

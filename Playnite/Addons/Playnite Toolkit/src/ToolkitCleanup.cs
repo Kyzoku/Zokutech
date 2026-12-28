@@ -514,13 +514,14 @@ namespace PlayniteToolkit
             return block;
         }
 
-        public UIElement View(Action<ToolEntry> pick, ToolEntry cleanNow, ToolEntry leftover, ToolEntry restore, ToolEntry restoreData)
+        public UIElement View(Action<ToolEntry> pick, ToolEntry cleanNow, ToolEntry leftover, ToolEntry restore, ToolEntry restoreData, MediaBorders borders)
         {
             var settings = Load();
             var groups = Find();
+            var originals = borders.StoredOriginals(); // only deleted by hand, so never part of a clean-up
             var page = new StackPanel();
 
-            var total = PageParts.Stat(Util.FormatSize(groups.Sum(g => g.Items.Sum(i => i.Size))), "All Backups", null);
+            var total = PageParts.Stat(Util.FormatSize(groups.Sum(g => g.Items.Sum(i => i.Size)) + originals.Size), "All Backups", null);
             var clear = PageParts.Stat("", "Can Be Cleared", Ui.Warn);
             var ran = settings.Confirmed ? Ui.Ago(AutoTasks.LastRan(AutoTasks.Expiry)) : "Not Yet";
             var stats = PageParts.Stats(total, clear, PageParts.Stat(AutoTasks.IsOn(AutoTasks.Expiry) ? ran : "Off", "Last Automatic Cleanup", null));
@@ -533,6 +534,21 @@ namespace PlayniteToolkit
             var table = new StackPanel();
             table.Children.Add(stats);
             table.Children.Add(Row(null, Dlg.ColumnTitle("Kind"), Dlg.ColumnTitle("Items"), Dlg.ColumnTitle("     Size"), Dlg.ColumnTitle("    Oldest"), Dlg.ColumnTitle("Keep For")));
+            Action<UIElement, string, string, int, long, string, UIElement> addRow = (tick, title, about, items, bytes, age, last) =>
+            {
+                var name = new StackPanel();
+                name.Children.Add(Ui.Text(title));
+                var help = Ui.Muted(about);
+                help.MaxWidth = double.PositiveInfinity;
+                name.Children.Add(help);
+                table.Children.Add(new Border
+                {
+                    BorderBrush = Tk.TileBorderBrush,
+                    BorderThickness = new Thickness(0, 1, 0, 0),
+                    Padding = new Thickness(0, 7, 0, 7),
+                    Child = Row(tick, name, Right(items.ToString("N0")), Right(items == 0 ? "-" : Util.FormatSize(bytes)), Right(age), last)
+                });
+            };
             foreach (var each in groups)
             {
                 var group = each;
@@ -543,12 +559,6 @@ namespace PlayniteToolkit
                     Save(settings);
                     count();
                 };
-
-                var name = new StackPanel();
-                name.Children.Add(Ui.Text(group.Name));
-                var help = Ui.Muted(group.Help);
-                help.MaxWidth = double.PositiveInfinity;
-                name.Children.Add(help);
 
                 FrameworkElement keep;
                 if (group.Temp)
@@ -574,14 +584,14 @@ namespace PlayniteToolkit
                 }
 
                 var oldest = group.Items.Count == 0 ? "-" : (int)(DateTime.Now - group.Items.Min(i => i.Date)).TotalDays + " days";
-                var size = group.Items.Count == 0 ? "-" : Util.FormatSize(group.Items.Sum(i => i.Size));
-                table.Children.Add(new Border
+                addRow(box, group.Name, group.Help, group.Items.Count, group.Items.Sum(i => i.Size), oldest, keep);
+                if (group.Key == "pictures" && originals.Count > 0)
                 {
-                    BorderBrush = Tk.TileBorderBrush,
-                    BorderThickness = new Thickness(0, 1, 0, 0),
-                    Padding = new Thickness(0, 7, 0, 7),
-                    Child = Row(box, name, Right(group.Items.Count.ToString("N0")), Right(size), Right(oldest), keep)
-                });
+                    var delete = new Button { Content = "Delete...", Padding = new Thickness(12, 4, 12, 4), HorizontalAlignment = HorizontalAlignment.Left };
+                    delete.Click += delegate { pick(new ToolEntry(cleanNow.Page, "Delete Originals", string.Empty, borders.DeleteOriginals)); };
+                    addRow(null, "Originals From Before WebP", "Never cleared automatically. Restore them on the Images page.", originals.Count, originals.Size,
+                        (int)(DateTime.Now - originals.Oldest).TotalDays + " days", delete);
+                }
             }
 
             var buttons = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };

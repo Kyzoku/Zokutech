@@ -23,6 +23,9 @@ namespace PlayniteToolkit
         public string RenameTo;      // the name it gets in Folder
         public string Pick;          // only this program is taken out of the download (chdman.exe out of MAME)
         public List<string> Keep = new List<string>(); // the user's files; a folder ends with "\"
+        public List<string> LeaveOut = new List<string>(); // files of the download that aren't wanted; a folder ends with "\"
+        public List<string[]> Renames = new List<string[]>(); // each time the program got another name here: old, new
+        public List<string> Wanted = new List<string>();   // missing here, but added at the next update all the same
         public Dictionary<string, string> Files = NewMap();   // the app's own files as last installed
         [JsonIgnore]
         public Dictionary<string, string> Shipped = NewMap(); // what the last download held
@@ -99,6 +102,9 @@ namespace PlayniteToolkit
         {
             var copy = (PortableSetup)MemberwiseClone();
             copy.Keep = new List<string>(Keep);
+            copy.LeaveOut = new List<string>(LeaveOut);
+            copy.Wanted = new List<string>(Wanted);
+            copy.Renames = new List<string[]>(Renames);
             return copy;
         }
 
@@ -108,6 +114,9 @@ namespace PlayniteToolkit
             Files = new Dictionary<string, string>(Files ?? NewMap(), StringComparer.OrdinalIgnoreCase);
             Shipped = new Dictionary<string, string>(Shipped ?? NewMap(), StringComparer.OrdinalIgnoreCase);
             Keep = Keep ?? new List<string>();
+            LeaveOut = LeaveOut ?? new List<string>();
+            Wanted = Wanted ?? new List<string>();
+            Renames = Renames ?? new List<string[]>();
             Strip = Strip ?? string.Empty;
         }
     }
@@ -128,7 +137,8 @@ namespace PlayniteToolkit
             Replace,
             Keep,
             Retire,
-            Look
+            Look,
+            LeaveOut
         }
 
         public class Item
@@ -276,6 +286,49 @@ namespace PlayniteToolkit
 
             var pattern = Pattern(rel);
             return pattern == rel ? null : download.FirstOrDefault(d => string.Equals(Pattern(d), pattern, StringComparison.OrdinalIgnoreCase) && !string.Equals(d, rel, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>True for a file that may be left out. The app's own program never is; when it isn't known (main is null), no .exe is.</summary>
+        public static bool CanLeaveOut(PortableSetup setup, string rel, string main)
+        {
+            return !new[] { main, setup.SaveAs, setup.RenameTo }.Contains(rel, StringComparer.OrdinalIgnoreCase) && (main != null || !IsExe(rel));
+        }
+
+        /// <summary>
+        /// Files of the download the user must have deleted: they came with the app and are gone. Exact: the download is the version
+        /// in the folder, so whatever is missing was deleted. A missing library comes back, since the app may need it, and so does
+        /// everything when the app's programs are gone too.
+        /// </summary>
+        public static List<string> Deleted(PortableSetup setup, IEnumerable<string> download, bool exact, string main)
+        {
+            var all = download.ToList();
+            var programs = all.Where(IsExe).ToList();
+            if (programs.Count > 0 && !programs.Any(p => File.Exists(Full(setup.Folder, p))))
+            {
+                return new List<string>();
+            }
+
+            return all.Where(r => !File.Exists(Full(setup.Folder, r)) && CanLeaveOut(setup, r, main) && (IsExe(r) || !IsProgram(r)) &&
+                !IsKept(setup.Wanted, r) && !IsKept(setup.LeaveOut, r) &&
+                (exact || setup.Files.ContainsKey(r) || (setup.Shipped.ContainsKey(r) && r.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)))).ToList();
+        }
+
+        /// <summary>Takes one file off the list of left out ones. A folder there becomes its other files.</summary>
+        public static void Unleave(PortableSetup setup, string rel, IEnumerable<string> download)
+        {
+            var folders = setup.LeaveOut.Where(k => k.EndsWith("\\", StringComparison.Ordinal) && rel.StartsWith(k, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (folders.Count > 0)
+            {
+                setup.LeaveOut.AddRange(download.Where(f => IsKept(folders, f) && !setup.LeaveOut.Contains(f)).ToList());
+            }
+
+            setup.LeaveOut.RemoveAll(k => folders.Contains(k) || string.Equals(k, rel, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>True when an update has nothing to do for the file.</summary>
+        public static bool Idle(Item item)
+        {
+            return item.Act == Act.Same || item.Act == Act.Keep || item.Act == Act.LeaveOut;
         }
 
         /// <summary>Takes one file off the list of kept ones. A kept folder becomes its other files.</summary>
@@ -470,16 +523,99 @@ namespace PlayniteToolkit
                     from = like[0];
                 }
 
-                if (map.ContainsKey(setup.RenameTo))
+                // only capitals may differ, and then it is the same file
+                if (map.ContainsKey(setup.RenameTo) && !string.Equals(from, setup.RenameTo, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new LayoutException("The download now has both \"" + from + "\" and \"" + setup.RenameTo + "\".");
                 }
 
-                map[setup.RenameTo] = map[from];
+                var program = map[from];
                 map.Remove(from);
+                map[setup.RenameTo] = program;
             }
 
             return map;
+        }
+
+        /// <summary>A file's name as it is written in its folder, capitals included.</summary>
+        public static string RealName(string file)
+        {
+            var folder = Path.GetDirectoryName(file);
+            var name = Path.GetFileName(file);
+            return !Directory.Exists(folder) ? name
+                : Directory.GetFiles(folder).Select(Path.GetFileName).FirstOrDefault(f => string.Equals(f, name, StringComparison.OrdinalIgnoreCase)) ?? name;
+        }
+
+        /// <summary>Gives one file in the folder another name. Never replaces another file.</summary>
+        public static void Rename(string folder, string from, string to)
+        {
+            if (!string.Equals(from, to, StringComparison.OrdinalIgnoreCase) && File.Exists(Full(folder, to)))
+            {
+                throw new IOException("There is already a \"" + to + "\" in the folder.");
+            }
+
+            File.Move(Full(folder, from), Full(folder, to));
+        }
+
+        /// <summary>The same list with one file under its new name.</summary>
+        public static Dictionary<string, string> Renamed(Dictionary<string, string> files, string from, string to)
+        {
+            var result = PortableSetup.NewMap();
+            foreach (var pair in files)
+            {
+                result[string.Equals(pair.Key, from, StringComparison.OrdinalIgnoreCase) ? to : pair.Key] = pair.Value;
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Undo for a backup made before the program got its name of today: takes the old name back for as long as it lasts.
+        /// Info.Before then describes the old version under today's name. Now: the setup before the undo.
+        /// </summary>
+        public static List<string> Undo(UndoInfo info, PortableSetup now)
+        {
+            var since = now == null ? new List<string[]>() : now.Renames.Skip(info.Before.Renames.Count).ToList();
+            var moved = new List<string[]>();
+            foreach (var one in Enumerable.Reverse(since))
+            {
+                if (File.Exists(Full(info.Folder, one[1])))
+                {
+                    Rename(info.Folder, one[1], one[0]);
+                    moved.Add(one);
+                }
+            }
+
+            try
+            {
+                return Undo(info);
+            }
+            finally
+            {
+                foreach (var one in Enumerable.Reverse(moved))
+                {
+                    if (File.Exists(Full(info.Folder, one[0])))
+                    {
+                        Rename(info.Folder, one[0], one[1]);
+                    }
+                }
+
+                var before = info.Before;
+                foreach (var one in since)
+                {
+                    before.Files = Renamed(before.Files, one[0], one[1]);
+                    before.Shipped = Renamed(before.Shipped, one[0], one[1]);
+                    before.Keep = before.Keep.Select(k => string.Equals(k, one[0], StringComparison.OrdinalIgnoreCase) ? one[1] : k).ToList();
+                    before.Renames.Add(one);
+                }
+
+                if (since.Count > 0)
+                {
+                    before.RenameFrom = now.RenameFrom;
+                    before.RenameTo = now.RenameTo;
+                    before.SaveAs = now.SaveAs;
+                }
+            }
         }
 
         /// <summary>
@@ -726,7 +862,7 @@ namespace PlayniteToolkit
 
         // ------------------------------------------------------------ planning an update
 
-        public static List<Item> Plan(PortableSetup setup, Dictionary<string, string> download)
+        public static List<Item> Plan(PortableSetup setup, Dictionary<string, string> download, string main = null)
         {
             // no program of the installed app in the download means it isn't the same thing any more
             var programs = setup.Files.Keys.Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && setup.Shipped.ContainsKey(f)).ToList();
@@ -736,9 +872,11 @@ namespace PlayniteToolkit
             }
 
             var items = new List<Item>();
+            var deleted = new HashSet<string>(Deleted(setup, download.Keys, false, main), StringComparer.OrdinalIgnoreCase);
             foreach (var pair in download)
             {
                 var rel = pair.Key;
+                var left = IsKept(setup.LeaveOut, rel) && CanLeaveOut(setup, rel, main);
                 var target = Full(setup.Folder, rel);
                 if (Directory.Exists(target))
                 {
@@ -747,7 +885,17 @@ namespace PlayniteToolkit
 
                 if (!File.Exists(target))
                 {
-                    items.Add(new Item { Rel = rel, Act = Act.Add, Note = "New file" });
+                    items.Add(left ? new Item { Rel = rel, Act = Act.LeaveOut, Note = "Left out before" }
+                        : deleted.Contains(rel) ? new Item { Rel = rel, Act = Act.LeaveOut, Note = "You deleted it, so it stays out" }
+                        : new Item { Rel = rel, Act = Act.Add, Note = setup.Shipped.ContainsKey(rel) ? "Missing from your folder" : "New in this version" });
+                    continue;
+                }
+
+                if (left && !IsKept(setup.Keep, rel))
+                {
+                    // the first time it moves to the backup; when it is there again, the user wanted it back
+                    items.Add(setup.Files.ContainsKey(rel) ? new Item { Rel = rel, Act = Act.Retire, Note = "Left out" }
+                        : new Item { Rel = rel, Act = Act.Keep, Note = "Left out, but you put it back" });
                     continue;
                 }
 
@@ -989,6 +1137,15 @@ namespace PlayniteToolkit
 
             foreach (var item in plan)
             {
+                if (item.Act == Act.LeaveOut && !IsKept(setup.LeaveOut, item.Rel))
+                {
+                    setup.LeaveOut.Add(item.Rel);
+                }
+                else if (item.Act == Act.Add || (item.Act == Act.Replace && IsKept(setup.LeaveOut, item.Rel)))
+                {
+                    Unleave(setup, item.Rel, download.Keys);
+                }
+
                 if (item.Act == Act.Add || item.Act == Act.Replace || item.Act == Act.Same || (item.Act == Act.Look && item.UseNew))
                 {
                     if (!IsKept(setup.Keep, item.Rel))
@@ -1001,6 +1158,8 @@ namespace PlayniteToolkit
                     setup.Keep.Add(item.Rel); // answered once, not at every update
                 }
             }
+
+            setup.Wanted.Clear(); // they are there now
         }
 
         private static void RestoreFrom(ZipArchive zip, string folder, IEnumerable<string> rels)

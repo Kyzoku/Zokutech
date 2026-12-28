@@ -193,6 +193,9 @@ namespace PlayniteToolkit
 
             panel.Children.Add(JobStrip(pick, queue, extras, rebuild));
             panel.Children.Add(AppImageStrip(pick, rebuild));
+            var webp = borders.WebpTile(pick, rebuild) as FrameworkElement;
+            webp.Margin = new Thickness(0, 14, 0, 0);
+            panel.Children.Add(webp);
             return panel;
         }
 
@@ -1384,7 +1387,7 @@ namespace PlayniteToolkit
         {
             var state = State(game, slot.Kind);
             var value = Value(game, slot.Kind);
-            BitmapImage picture = null;
+            BitmapSource picture = null;
             if (!string.IsNullOrEmpty(value))
             {
                 try
@@ -1400,15 +1403,20 @@ namespace PlayniteToolkit
                         uri = System.IO.File.Exists(path) ? new Uri(path) : null;
                     }
 
-                    if (uri != null)
+                    if (uri != null && uri.IsFile && Webp.Is(uri.LocalPath))
                     {
-                        picture = new BitmapImage();
-                        picture.BeginInit();
-                        picture.UriSource = uri;
-                        picture.CacheOption = BitmapCacheOption.OnLoad;
-                        picture.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-                        picture.DecodePixelWidth = (int)(slot.Width * 2);
-                        picture.EndInit();
+                        picture = MediaBorders.Shrink(Webp.Decode(System.IO.File.ReadAllBytes(uri.LocalPath)), slot.Width * 2);
+                    }
+                    else if (uri != null)
+                    {
+                        var image = new BitmapImage();
+                        image.BeginInit();
+                        image.UriSource = uri;
+                        image.CacheOption = BitmapCacheOption.OnLoad;
+                        image.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+                        image.DecodePixelWidth = (int)(slot.Width * 2);
+                        image.EndInit();
+                        picture = image;
                     }
                 }
                 catch (Exception ex)
@@ -1444,6 +1452,12 @@ namespace PlayniteToolkit
                 if (!System.IO.File.Exists(path))
                 {
                     return null;
+                }
+
+                if (Webp.Is(path))
+                {
+                    var known = MediaBorders.SizeOf(path);
+                    return known == null ? null : known[0] + " x " + known[1];
                 }
 
                 using (var stream = System.IO.File.OpenRead(path))

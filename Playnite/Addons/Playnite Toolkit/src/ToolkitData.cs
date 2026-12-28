@@ -19,7 +19,7 @@ namespace PlayniteToolkit
     {
         private const string Prefix = "Toolkit Data ";
         private static readonly string[] Types = { ".json", ".jsonl", ".txt" };
-        private static readonly string[] SkippedFolders = { "image-backups", "portable-backups", "claude-edits/backups", "appart/backup", "appart/headers", "appart/logos", "extras", "patterns", "searchicons", "window-identity" };
+        private static readonly string[] SkippedFolders = { "image-backups", "webp-originals", "portable-backups", "claude-edits/backups", "appart/backup", "appart/headers", "appart/logos", "extras", "patterns", "searchicons", "window-identity" };
         private static readonly string[] SkippedFiles = { "restore-next.json", "activity.jsonl" }; // an old activity list would hide newer lines
 
         private readonly IPlayniteAPI api;
@@ -36,7 +36,7 @@ namespace PlayniteToolkit
 
         private static readonly Kind[] Kinds =
         {
-            new Kind { Name = "Images", Help = "Done marks, builder settings and image source keys", Fits = f => Starts(f, "art-done", "builder-settings", "recent-colors", "images-job", "batch-skipped", "image-sources") },
+            new Kind { Name = "Images", Help = "Done marks, builder settings and image source keys", Fits = f => Starts(f, "art-done", "builder-settings", "recent-colors", "images-job", "batch-skipped", "image-sources", "webp") },
             new Kind { Name = "Portable App Setups", Help = "Only if they are damaged: updates since the backup are forgotten", Fits = f => Starts(f, "portable-apps") },
             new Kind { Name = "Apps", Help = "Sources, installed files, installer backups and app images", Fits = f => Starts(f, "app-updates", "app-installed", "app-ages", "file-versions", "appart/") },
             new Kind { Name = "Search Sites", Help = "Your list of sites", Fits = f => Starts(f, "search-sites") },

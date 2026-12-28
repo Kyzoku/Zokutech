@@ -94,6 +94,7 @@ namespace PlayniteToolkit
             ages = new AppAges(api, GetPluginUserDataPath());
             updates = new AppUpdates(api, GetPluginUserDataPath(), ages);
             ages.Changed = updates.SyncHeaders;
+            borders.HeadersMoved = updates.HeadersMoved;
             updates.OpenGames = () => Run(() =>
             {
                 ToolkitWindow.lastPage = PageGames;
@@ -532,7 +533,7 @@ namespace PlayniteToolkit
                     { PageMetadata, p => MetadataPage.View(p, tools, claude, guides) },
                     { PageTransfer, p => TransferPage.View(p, tools.First(t => t.Name == "Import Game(s)..."), tools.First(t => t.Name == "Pack Theme & Settings..."), tools.First(t => t.Name == "Unpack Theme & Settings...")) },
                     { PageApps, updates.AppsView },
-                    { PageCleanup, p => cleanup.View(p, tools.First(t => t.Name == "Clean Up Toolkit Backups..."), tools.First(t => t.Name == "Clean Up Leftover Extension Data..."), tools.First(t => t.Name == "Restore Extension Data..."), tools.First(t => t.Name == "Restore Toolkit Data...")) },
+                    { PageCleanup, p => cleanup.View(p, tools.First(t => t.Name == "Clean Up Toolkit Backups..."), tools.First(t => t.Name == "Clean Up Leftover Extension Data..."), tools.First(t => t.Name == "Restore Extension Data..."), tools.First(t => t.Name == "Restore Toolkit Data..."), borders) },
                     { PageOwned, p => owned.View(p, tools.First(t => t.Name == "Update Owned Games List Now"), tools.First(t => t.Name == "Owned Games Upload...")) },
                     { PageImages, p => artQueue.ArtView(p, tools.First(t => t.Name == "Image Queue..."),
                         new[] { tools.First(t => t.Name == "Image Sources..."), tools.First(t => t.Name == "LaunchBox Database...") }) },

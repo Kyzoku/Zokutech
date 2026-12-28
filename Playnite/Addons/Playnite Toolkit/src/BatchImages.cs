@@ -392,18 +392,8 @@ namespace PlayniteToolkit
 
         private static void Keep(Proposal item, Pixels picture, string origin, string temp)
         {
-            var icon = item.Kind == ImageKind.Icon;
-            var path = System.IO.Path.Combine(temp, Guid.NewGuid().ToString("N") + (icon ? ".png" : ".jpg"));
-            BitmapEncoder encoder = icon ? (BitmapEncoder)new PngBitmapEncoder() : new JpegBitmapEncoder { QualityLevel = 95 };
-            var bitmap = ToBitmap(picture);
-            encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            using (var stream = File.Create(path))
-            {
-                encoder.Save(stream);
-            }
-
-            item.File = path;
-            item.After = Small(bitmap);
+            item.File = WritePicture(picture, item.Kind, temp);
+            item.After = Small(ToBitmap(picture));
             item.Origin = origin;
         }
 

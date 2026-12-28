@@ -28,6 +28,11 @@ namespace PlayniteToolkit
 
             try
             {
+                if (Webp.Is(bytes))
+                {
+                    return MediaBorders.Shrink(Webp.Decode(bytes), 480);
+                }
+
                 var image = new BitmapImage();
                 using (var stream = new MemoryStream(bytes))
                 {

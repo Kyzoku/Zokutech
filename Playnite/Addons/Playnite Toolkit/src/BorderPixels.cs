@@ -129,6 +129,35 @@ namespace PlayniteToolkit
             return black >= total * 0.98;
         }
 
+        /// <summary>A copy with the 2 border pixels of each side in pure black (rounded corners are left alone). Compressing makes black slightly gray.</summary>
+        public static Pixels Blacken(Pixels old, bool round)
+        {
+            var result = new Pixels(old.Width, old.Height);
+            Buffer.BlockCopy(old.Data, 0, result.Data, 0, old.Data.Length);
+            var skip = round ? 24 : 0;
+            Action<int, int> black = (x, y) =>
+            {
+                var i = result.Index(x, y);
+                result.Data[i] = result.Data[i + 1] = result.Data[i + 2] = 0;
+            };
+            for (var d = 0; d < Border; d++)
+            {
+                for (var x = skip; x < old.Width - skip; x++)
+                {
+                    black(x, d);
+                    black(x, old.Height - 1 - d);
+                }
+
+                for (var y = skip; y < old.Height - skip; y++)
+                {
+                    black(d, y);
+                    black(old.Width - 1 - d, y);
+                }
+            }
+
+            return result;
+        }
+
         /// <summary>The corner radius a framed icon was made with, read along the top-left diagonal.</summary>
         public static double CornerRadius(Pixels p)
         {

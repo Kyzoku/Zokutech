@@ -988,6 +988,8 @@ namespace PlayniteToolkit
             string unpacked = null, unpackedName = null;
             string renameFrom = null, renameTo = null; // the program has another name in the download
             var rows = new List<Tuple<PortableFiles.Learned, CheckBox>>();
+            var leaveOut = old == null ? new List<string>() : new List<string>(old.LeaveOut);
+            var bringBack = old == null ? new List<string>() : new List<string>(old.Wanted);
 
             Func<string, string, bool> fetch = (kind, wanted) =>
             {
@@ -1027,6 +1029,13 @@ namespace PlayniteToolkit
             var fileBox = new ComboBox();
             var saveBox = new ComboBox();
             var folderBox = Dlg.Field(new TextBox { IsReadOnly = true });
+            // the program's name in the folder; it can be another one than in the download
+            var nameBox = Dlg.Field(new TextBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left });
+            var nameNote = Ui.Muted(string.Empty);
+            nameNote.MaxWidth = double.PositiveInfinity;
+            nameNote.VerticalAlignment = VerticalAlignment.Center;
+            nameNote.Margin = new Thickness(10, 0, 0, 0);
+            string programRel = null, theirRel = null; // the program below "folder" now, and in the download
             var untouched = Ui.Text(string.Empty);
             untouched.VerticalAlignment = VerticalAlignment.Center;
             var note = Ui.Muted(string.Empty);
@@ -1043,6 +1052,71 @@ namespace PlayniteToolkit
 
             Func<string> assetName = () => fileBox.SelectedIndex < 0 ? null : (string)assets[fileBox.SelectedIndex]["name"];
             Func<bool> single = () => assetName() != null && assetName().EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+
+            // the files of the download that are left out
+            var leftPanel = new StackPanel();
+            var chooseLeft = new Button { Content = "Choose Files...", Padding = new Thickness(14, 6, 14, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0), IsEnabled = false };
+            ToolTipService.SetShowOnDisabled(chooseLeft, true);
+            var deleted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Func<PortableSetup> soFar = () => new PortableSetup
+            {
+                Folder = folder,
+                SaveAs = single() && saveBox.SelectedIndex >= 0 ? (string)((ComboBoxItem)saveBox.SelectedItem).Content : null,
+                RenameTo = renameTo,
+                LeaveOut = leaveOut,
+                Wanted = bringBack,
+                Files = old == null ? PortableSetup.NewMap() : old.Files,
+                Shipped = old == null ? PortableSetup.NewMap() : old.Shipped
+            };
+            Action showLeft = null;
+            showLeft = () =>
+            {
+                chooseLeft.ToolTip = download == null ? "Compare the files first" : null;
+                chooseLeft.IsEnabled = download != null && !single();
+                leftPanel.Children.Clear();
+                if (leaveOut.Count == 0)
+                {
+                    leftPanel.Children.Add(Ui.Muted("Nothing is left out."));
+                }
+
+                foreach (var each in leaveOut.OrderBy(l => l, StringComparer.OrdinalIgnoreCase).ToList())
+                {
+                    var rel = each;
+                    var line = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
+                    var back = new Button { Content = "Add Back", Padding = new Thickness(12, 4, 12, 4), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+                    back.Click += delegate
+                    {
+                        leaveOut.Remove(rel);
+                        bringBack.Add(rel); // it comes with the next update, though it is missing now
+                        save.IsEnabled = true;
+                        showLeft();
+                    };
+                    DockPanel.SetDock(back, Dock.Right);
+                    line.Children.Add(back);
+                    var words = new StackPanel();
+                    words.Children.Add(Dlg.OneLine(rel));
+                    words.Children.Add(Dlg.OneLine(deleted.Contains(rel) ? "You deleted it, so it starts here"
+                        : File.Exists(PortableFiles.Full(folder, rel)) ? "Moves to the backup at the next update" : "Not in your folder", true));
+                    line.Children.Add(words);
+                    leftPanel.Children.Add(line);
+                }
+            };
+            chooseLeft.Click += delegate
+            {
+                var chosen = ChooseLeftOut(game, soFar(), download, leaveOut, MainFile(game, folder));
+                if (chosen == null)
+                {
+                    return;
+                }
+
+                bringBack.AddRange(leaveOut.Where(l => !chosen.Contains(l, StringComparer.OrdinalIgnoreCase)));
+                bringBack.RemoveAll(w => PortableFiles.IsKept(chosen, w));
+                leaveOut.Clear();
+                leaveOut.AddRange(chosen);
+                save.IsEnabled = true;
+                showLeft();
+            };
+
 
             Action<PortableFiles.Learned> addRow = item =>
             {
@@ -1081,9 +1155,35 @@ namespace PlayniteToolkit
                     : string.Join(", ", wrappers.Select(Path.GetFileName).ToArray()) + "  (wrapper), and everything else outside Data";
             };
 
+            Action showName = () =>
+            {
+                programRel = theirRel = null;
+                if (download != null && single())
+                {
+                    programRel = (string)((ComboBoxItem)saveBox.SelectedItem).Content;
+                    theirRel = assetName();
+                }
+                else if (download != null && origin != FromPaf)
+                {
+                    var main = MainFile(game, folder);
+                    var there = download.Keys.Where(k => k.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(PortableFiles.Full(folder, k))).ToList();
+                    programRel = main != null && download.ContainsKey(main) ? main : renameTo ?? (there.Count == 1 ? there[0] : null);
+                    programRel = programRel == null ? null : download.Keys.First(k => string.Equals(k, programRel, StringComparison.OrdinalIgnoreCase));
+                    theirRel = programRel == null ? null : string.Equals(programRel, renameTo, StringComparison.OrdinalIgnoreCase) ? renameFrom : programRel;
+                }
+
+                var usable = programRel != null && File.Exists(PortableFiles.Full(folder, programRel));
+                programRel = usable ? programRel : null;
+                nameBox.IsEnabled = usable;
+                nameBox.Text = usable ? PortableFiles.RealName(PortableFiles.Full(folder, programRel)) : string.Empty;
+                nameNote.Text = usable ? Path.GetFileName(theirRel) + " in the download" : download == null ? "Compare the files first" :
+                    origin == FromPaf ? "Apps from PortableApps.com keep their names" : "The entry's Play action doesn't open a program of the download";
+            };
+
             Action needCompare = () =>
             {
                 download = null;
+                showName();
                 rows.Clear();
                 filesPanel.Children.Clear();
                 note.Text = "Compares the folder with a fresh copy of " + Tag(release) + " to find your files. Nothing is changed.";
@@ -1093,6 +1193,7 @@ namespace PlayniteToolkit
                 save.Tag = null;
                 save.IsEnabled = false;
                 addFile.IsEnabled = addFolder.IsEnabled = false;
+                showLeft();
             };
 
             var filling = false;
@@ -1362,6 +1463,15 @@ namespace PlayniteToolkit
                     note.Text = odd.Rel + " isn't the one from " + Tag(release) + ", so you probably have another version. Change it under You Have, then compare again.";
                 }
 
+                if (!few && odd == null && saveAs == null)
+                {
+                    var gone = PortableFiles.Deleted(soFar(), map.Keys, exact, MainFile(game, folder));
+                    leaveOut.AddRange(gone);
+                    deleted.UnionWith(gone);
+                }
+
+                showLeft();
+                showName();
                 note.Foreground = few || odd != null ? new SolidColorBrush(Ui.Warn) : Tk.MutedBrush;
                 compare.Content = "Compare Again";
                 compare.Tag = null;
@@ -1434,6 +1544,11 @@ namespace PlayniteToolkit
             body.Children.Add(PageParts.Card("Download", "The same file is picked at every update.", part));
             part = new StackPanel();
             part.Children.Add(SetupRow("Files Go In", folderBox, changeFolder));
+            var nameLine = new DockPanel();
+            DockPanel.SetDock(nameBox, Dock.Left);
+            nameLine.Children.Add(nameBox);
+            nameLine.Children.Add(nameNote);
+            part.Children.Add(SetupRow("Program Name", nameLine, null));
             part.Children.Add(SetupRow("Never Touched", untouched, null));
             body.Children.Add(PageParts.Card("Folder", root, part));
             part = new StackPanel();
@@ -1445,6 +1560,10 @@ namespace PlayniteToolkit
             tools.Children.Add(addFolder);
             part.Children.Add(tools);
             body.Children.Add(PageParts.Card("Your Files", "Settings and anything else that isn't the app's own.", part));
+            part = new StackPanel();
+            part.Children.Add(leftPanel);
+            part.Children.Add(chooseLeft);
+            body.Children.Add(PageParts.Card("Left Out", "Files in the download you don't want. Updates skip them.", part));
 
             fill();
             fillSaveAs();
@@ -1469,7 +1588,7 @@ namespace PlayniteToolkit
                 auto.Click += delegate { save.IsEnabled = true; };
             }
 
-            var window = Dlg.Shell(api, "Set Up Updates: " + game.Name, "Done once. Nothing in the app's folder changes here.", PageParts.Scroll(body), autoLine, cancel, save);
+            var window = Dlg.Shell(api, "Set Up Updates: " + game.Name, "Done once. Only renaming the program changes anything in the app's folder.", PageParts.Scroll(body), autoLine, cancel, save);
             window.Width = 900;
             window.Height = Math.Min(760, SystemParameters.WorkArea.Height * 0.95);
             WindowSize.Keep(window, "portable-setup");
@@ -1477,15 +1596,74 @@ namespace PlayniteToolkit
             save.Click += delegate
             {
                 PortableSetup setup;
+                string file = null, newName = null; // the program and its new name, when it gets one
+                var restart = false;
                 if (download == null)
                 {
-                    setup = old; // only the switch was changed
+                    setup = old; // only the switch or what is left out was changed
                     setup.Auto = auto.IsChecked == true;
+                    setup.LeaveOut = leaveOut;
+                    setup.Wanted = bringBack;
                 }
                 else
                 {
+                    var finalRel = programRel;
+                    if (programRel != null)
+                    {
+                        file = PortableFiles.Full(folder, programRel);
+                        var now = PortableFiles.RealName(file);
+                        file = Path.Combine(Path.GetDirectoryName(file), now);
+                        var below = programRel.Substring(0, programRel.LastIndexOf('\\') + 1);
+                        string problem;
+                        var others = Directory.GetFiles(Path.GetDirectoryName(file)).Select(Path.GetFileName)
+                            .Concat(download.Keys.Where(k => k.LastIndexOf('\\') + 1 == below.Length && k.StartsWith(below, StringComparison.OrdinalIgnoreCase)).Select(k => k.Substring(below.Length)))
+                            .Where(f => !string.Equals(f, now, StringComparison.OrdinalIgnoreCase));
+                        newName = CheckName(nameBox.Text, others, out problem);
+                        if (newName == null)
+                        {
+                            Dlg.Say(api, "That Name Can't Be Used", problem);
+                            nameBox.Focus();
+                            return;
+                        }
+
+                        finalRel = below + newName;
+                        if (newName == now)
+                        {
+                            newName = null; // it is called that already
+                        }
+                        else if (!string.Equals(newName, now, StringComparison.OrdinalIgnoreCase) &&
+                            (!AskRename(game, root, folder, file, newName, File.Exists(file + ".config")) || !CloseApp(root, game.Name, out restart)))
+                        {
+                            return;
+                        }
+                    }
+
+                    var renames = old == null ? new List<string[]>() : new List<string[]>(old.Renames);
+                    if (newName != null)
+                    {
+                        try
+                        {
+                            PortableFiles.Rename(folder, programRel, finalRel);
+                        }
+                        catch (Exception ex)
+                        {
+                            Util.Log("Program not renamed: " + file + ": " + ex.Message);
+                            if (restart)
+                            {
+                                StartApp(game, root, folder);
+                            }
+
+                            Dlg.Say(api, "The Program Wasn't Renamed", ex.Message + "\nNothing was changed.");
+                            return;
+                        }
+
+                        renames.Add(new[] { programRel, finalRel });
+                    }
+
+                    var other = !single() && programRel != null; // under another name than in the download, if only in its capitals
                     setup = new PortableSetup
                     {
+                        Renames = renames,
                         From = origin,
                         Address = origin == FromAddress ? repo : null,
                         ForceClose = old != null && old.ForceClose,
@@ -1493,22 +1671,45 @@ namespace PlayniteToolkit
                         Asset = assetName(),
                         Folder = folder,
                         Strip = strip,
-                        SaveAs = single() ? (string)((ComboBoxItem)saveBox.SelectedItem).Content : null,
-                        RenameFrom = renameFrom,
-                        RenameTo = renameTo,
+                        SaveAs = single() ? finalRel ?? (string)((ComboBoxItem)saveBox.SelectedItem).Content : null,
+                        RenameFrom = !other ? renameFrom : finalRel == theirRel ? null : theirRel,
+                        RenameTo = !other ? renameTo : finalRel == theirRel ? null : finalRel,
                         Version = game.Version,
                         Built = old == null ? null : old.Built,
                         Reviewed = old != null && old.Reviewed,
-                        Auto = auto.IsChecked == true
+                        Auto = auto.IsChecked == true,
+                        LeaveOut = leaveOut,
+                        Wanted = bringBack
                     };
-                    var keep = rows.Where(r => r.Item2.IsChecked == true).Select(r => r.Item1.Rel).ToList();
-                    if (!Work("Saving...", "Couldn't Save the Setup", progress => PortableFiles.Remember(setup, download, keep)))
+                    var keep = rows.Where(r => r.Item2.IsChecked == true).Select(r => newName != null && string.Equals(r.Item1.Rel, programRel, StringComparison.OrdinalIgnoreCase) ? finalRel : r.Item1.Rel).ToList();
+                    var files = programRel == null ? download : PortableFiles.Renamed(download, programRel, finalRel);
+                    if (!Work("Saving...", "Couldn't Save the Setup", progress => PortableFiles.Remember(setup, files, keep)))
                     {
+                        if (newName != null)
+                        {
+                            PortableFiles.Rename(folder, finalRel, programRel);
+                        }
+
+                        if (restart)
+                        {
+                            StartApp(game, root, folder);
+                        }
+
                         return;
                     }
                 }
 
                 SavePortable(game.Id, setup);
+                if (newName != null)
+                {
+                    FollowRename(game, root, file, newName);
+                }
+
+                if (restart)
+                {
+                    StartApp(game, root, folder);
+                }
+
                 if (download != null && origin == FromHub)
                 {
                     var latest = Load();
@@ -1616,8 +1817,8 @@ namespace PlayniteToolkit
                 VersionFromProgram(found, release, map);
             }
 
-            var plan = PortableFiles.Plan(setup, map);
-            if (found.Rolling && plan.All(i => i.Act == PortableFiles.Act.Same || i.Act == PortableFiles.Act.Keep))
+            var plan = PortableFiles.Plan(setup, map, MainFile(game, setup.Folder));
+            if (found.Rolling && plan.All(PortableFiles.Idle))
             {
                 // this very build is already there; only remember that
                 setup.Built = release.Built;
@@ -1627,7 +1828,7 @@ namespace PlayniteToolkit
                 return null;
             }
 
-            if (origin == FromPackage && plan.All(i => i.Act == PortableFiles.Act.Same || (i.Act == PortableFiles.Act.Keep && (!map.ContainsKey(i.Rel) || !PortableFiles.IsProgram(i.Rel)))))
+            if (origin == FromPackage && plan.All(i => i.Act == PortableFiles.Act.Same || i.Act == PortableFiles.Act.LeaveOut || (i.Act == PortableFiles.Act.Keep && (!map.ContainsKey(i.Rel) || !PortableFiles.IsProgram(i.Rel)))))
             {
                 // Winget checked that this is the new version, so the user has it already and only the entry was behind
                 setup.Version = found.NewVersion;
@@ -1637,12 +1838,20 @@ namespace PlayniteToolkit
                 return null;
             }
 
-            if (origin != FromHub && plan.All(i => i.Act == PortableFiles.Act.Same || i.Act == PortableFiles.Act.Keep))
+            if (origin != FromHub && plan.All(PortableFiles.Idle))
             {
                 throw new PortableFiles.LayoutException("The download still has the version you already have, so the site may be behind. Try again in a few days.");
             }
 
             return new Prepared { Root = root, Setup = setup, Release = release, Found = found, Download = map, Plan = plan };
+        }
+
+        /// <summary>The app's own program as a path below "folder", or null when it isn't known or isn't in there.</summary>
+        private string MainFile(Game game, string folder)
+        {
+            var program = ProgramOf(game);
+            return program != null && folder != null && PortableFiles.Inside(program, folder)
+                ? Path.GetFullPath(program).Substring(Path.GetFullPath(folder).TrimEnd('\\').Length + 1) : null;
         }
 
         /// <summary>Replaces the files, then writes the new version to the entry. The caller has made sure the app isn't running.</summary>
@@ -1732,7 +1941,9 @@ namespace PlayniteToolkit
         {
             var plan = ready.Plan;
             var acts = new[] { PortableFiles.Act.Look, PortableFiles.Act.Replace, PortableFiles.Act.Add, PortableFiles.Act.Keep, PortableFiles.Act.Retire };
-            var labels = new[] { "Needs a Look", "Replaced", "Added", "Yours, Kept", "Removed" };
+            var labels = new[] { "Needs a Look", "Replaced", "New Files", "Yours, Kept", "Removed" };
+            var fresh = plan.Where(i => i.Act == PortableFiles.Act.Add || i.Act == PortableFiles.Act.LeaveOut).ToList(); // each can be added or left out
+            var main = MainFile(game, ready.Setup.Folder);
             var yours = plan.Where(i => i.Act == PortableFiles.Act.Keep).ToDictionary(i => i, i => i.SaveNew); // each can still be given up
 
             if (!ready.Setup.Reviewed)
@@ -1773,6 +1984,36 @@ namespace PlayniteToolkit
                 return choice;
             };
 
+            // the same for new files: put them in the folder, or leave them out from now on
+            Func<List<PortableFiles.Item>, FrameworkElement> choose = items =>
+            {
+                items = items.Where(i => PortableFiles.CanLeaveOut(ready.Setup, i.Rel, main)).ToList();
+                if (items.Count == 0)
+                {
+                    var always = Ui.Muted("The app itself");
+                    always.VerticalAlignment = VerticalAlignment.Center;
+                    DockPanel.SetDock(always, Dock.Right);
+                    return always;
+                }
+
+                var choice = new ComboBox { Width = 160, VerticalAlignment = VerticalAlignment.Center };
+                choice.Items.Add(new ComboBoxItem { Content = "Add" });
+                choice.Items.Add(new ComboBoxItem { Content = "Leave Out" });
+                choice.SelectedIndex = items.All(i => i.Act == PortableFiles.Act.Add) ? 0 : items.All(i => i.Act == PortableFiles.Act.LeaveOut) ? 1 : -1;
+                choice.SelectionChanged += delegate
+                {
+                    foreach (var item in items.Where(i => choice.SelectedIndex >= 0))
+                    {
+                        item.Act = choice.SelectedIndex == 0 ? PortableFiles.Act.Add : PortableFiles.Act.LeaveOut;
+                    }
+
+                    count();
+                };
+                DockPanel.SetDock(choice, Dock.Right);
+                return choice;
+            };
+
+            Func<int, int> listed = index => acts[index] == PortableFiles.Act.Keep ? yours.Count : acts[index] == PortableFiles.Act.Add ? fresh.Count : Count(plan, acts[index]);
             var stats = new ContentControl { Focusable = false };
             var buttons = new List<Button>();
             count = () =>
@@ -1782,6 +2023,7 @@ namespace PlayniteToolkit
                 var line = PageParts.Stats(
                 PageParts.Stat(Count(plan, PortableFiles.Act.Replace).ToString("N0"), "Replaced", null),
                 PageParts.Stat(Count(plan, PortableFiles.Act.Add).ToString("N0"), "Added", null),
+                PageParts.Stat(Count(plan, PortableFiles.Act.LeaveOut).ToString("N0"), "Left Out", null),
                 PageParts.Stat(Count(plan, PortableFiles.Act.Keep).ToString("N0"), "Yours, Kept", Ui.Good),
                 PageParts.Stat(Count(plan, PortableFiles.Act.Retire).ToString("N0"), "Removed", null),
                 PageParts.Stat(Count(plan, PortableFiles.Act.Look).ToString("N0"), "Needs a Look", Count(plan, PortableFiles.Act.Look) > 0 ? Ui.Warn : (Color?)null),
@@ -1790,9 +2032,8 @@ namespace PlayniteToolkit
                 stats.Content = line;
                 for (var i = 0; i < buttons.Count; i++)
                 {
-                    var some = acts[i] == PortableFiles.Act.Keep ? yours.Count : Count(plan, acts[i]);
-                    buttons[i].Content = labels[i] + "  " + Count(plan, acts[i]).ToString("N0");
-                    buttons[i].IsEnabled = some > 0;
+                    buttons[i].Content = labels[i] + "  " + (acts[i] == PortableFiles.Act.Add ? fresh.Count : Count(plan, acts[i])).ToString("N0");
+                    buttons[i].IsEnabled = listed(i) > 0;
                 }
             };
             count();
@@ -1810,15 +2051,16 @@ namespace PlayniteToolkit
                 }
 
                 list.Items.Clear();
-                var some = plan.Where(i => acts[index] == PortableFiles.Act.Keep ? yours.ContainsKey(i) : i.Act == acts[index]).ToList();
-                if (acts[index] == PortableFiles.Act.Keep)
+                var isNew = acts[index] == PortableFiles.Act.Add;
+                var some = isNew ? fresh.ToList() : plan.Where(i => acts[index] == PortableFiles.Act.Keep ? yours.ContainsKey(i) : i.Act == acts[index]).ToList();
+                if (isNew || acts[index] == PortableFiles.Act.Keep)
                 {
                     foreach (var group in some.GroupBy(i => TopFolder(i.Rel), StringComparer.OrdinalIgnoreCase).Where(g => g.Key.Length > 0 && g.Count() > 1).ToList())
                     {
                         var folder = group.Key;
                         var inside = group.ToList();
                         var row = new DockPanel();
-                        row.Children.Add(decide(inside));
+                        row.Children.Add(isNew ? choose(inside) : decide(inside));
                         var look = new Button { Content = open.Contains(folder) ? "Hide Files" : "Show Files", Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
                         look.Click += delegate
                         {
@@ -1832,7 +2074,7 @@ namespace PlayniteToolkit
                         DockPanel.SetDock(look, Dock.Right);
                         row.Children.Add(look);
                         KeyValuePair<bool, string> known;
-                        var bytes = inside.Sum(f => new FileInfo(PortableFiles.Full(ready.Setup.Folder, f.Rel)).Length);
+                        var bytes = inside.Sum(f => new FileInfo(isNew ? ready.Download[f.Rel] : PortableFiles.Full(ready.Setup.Folder, f.Rel)).Length);
                         var words = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
                         words.Children.Add(Ui.Text(folder + "\\"));
                         words.Children.Add(Ui.Muted(inside.Count.ToString("N0") + " files, " + Util.FormatSize(bytes) + (KnownFolders.TryGetValue(folder, out known) ? "  \u00B7  " + known.Value : string.Empty)));
@@ -1868,12 +2110,16 @@ namespace PlayniteToolkit
                     {
                         line.Children.Add(decide(new List<PortableFiles.Item> { item }));
                     }
+                    else if (isNew)
+                    {
+                        line.Children.Add(choose(new List<PortableFiles.Item> { item }));
+                    }
 
                     var name = Ui.Text(item.Rel);
                     var why = Ui.Muted(item.Note);
                     var text = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
                     text.Children.Add(name);
-                    if (item.Act == PortableFiles.Act.Look || yours.ContainsKey(item))
+                    if (item.Act == PortableFiles.Act.Look || isNew || yours.ContainsKey(item) || item.Note == "Left out")
                     {
                         text.Children.Add(why);
                     }
@@ -1890,13 +2136,13 @@ namespace PlayniteToolkit
             for (var i = 0; i < acts.Length; i++)
             {
                 var index = i;
-                var chip = new Button { Content = labels[i] + "  " + Count(plan, acts[i]).ToString("N0"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 6), IsEnabled = Count(plan, acts[i]) > 0 };
+                var chip = new Button { Content = labels[i] + "  " + listed(i).ToString("N0"), Padding = new Thickness(12, 5, 12, 5), Margin = new Thickness(0, 0, 8, 6), IsEnabled = listed(i) > 0 };
                 chip.Click += delegate { show(index); };
                 buttons.Add(chip);
                 chips.Children.Add(chip);
             }
 
-            var first = Array.FindIndex(acts, a => Count(plan, a) > 0);
+            var first = Enumerable.Range(0, acts.Length).Where(i => listed(i) > 0).DefaultIfEmpty(-1).First();
             show(first < 0 ? 1 : first);
 
             var checks = new WrapPanel();
@@ -2096,7 +2342,9 @@ namespace PlayniteToolkit
             var stayed = new List<string>();
             var ok = Work("Putting " + info.OldVersion + " back...", "The Undo Didn't Finish", progress =>
             {
-                stayed = PortableFiles.Undo(info);
+                PortableSetup today;
+                LoadPortable().TryGetValue(game.Id, out today);
+                stayed = PortableFiles.Undo(info, today);
                 var setup = info.Before;
                 setup.Auto = false; // or the same update would come straight back
                 SavePortable(game.Id, setup);

@@ -747,6 +747,8 @@ namespace PlayniteToolkit
             }
 
             var keep = learned.Where(l => l.Ticked).Select(l => l.Rel).ToList();
+            // what is missing from the very same version was deleted by the user, so it stays out
+            setup.LeaveOut = PortableFiles.Deleted(setup, map.Keys, exact && corrected == null, MainFile(game, setup.Folder));
             PortableFiles.Remember(setup, map, keep);
             SavePortable(game.Id, setup);
             Util.Log("Portable setup saved (" + origin + ", Set Up All): " + game.Name + ", " + name + " into " + setup.Folder + ", keeps " + string.Join(", ", keep.ToArray()));

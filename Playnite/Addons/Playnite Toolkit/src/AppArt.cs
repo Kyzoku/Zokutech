@@ -695,15 +695,16 @@ namespace PlayniteToolkit
                             ArtPainter.Save(row.Headers[s], HeaderFile(game.Id, s));
                         }
 
-                        var cover = Path.Combine(temp, "cover.jpg");
-                        var background = Path.Combine(temp, "background.jpg");
+                        var type = Webp.On ? ".png" : ".jpg"; // a WebP is made from the full quality
+                        var cover = Path.Combine(temp, "cover" + type);
+                        var background = Path.Combine(temp, "background" + type);
                         ArtPainter.Save(row.Cover, cover);
                         ArtPainter.Save(row.Background, background);
 
                         var old = new[] { game.Icon, game.CoverImage, game.BackgroundImage };
-                        game.Icon = api.Database.AddFile(HeaderFile(game.Id, row.Status), game.Id);
-                        game.CoverImage = api.Database.AddFile(cover, game.Id);
-                        game.BackgroundImage = api.Database.AddFile(background, game.Id);
+                        game.Icon = api.Database.AddFile(MediaBorders.ForLibrary(HeaderFile(game.Id, row.Status), ImageKind.Icon, temp), game.Id);
+                        game.CoverImage = api.Database.AddFile(MediaBorders.ForLibrary(cover, ImageKind.Cover, temp), game.Id);
+                        game.BackgroundImage = api.Database.AddFile(MediaBorders.ForLibrary(background, ImageKind.Background, temp), game.Id);
                         game.Modified = DateTime.Now;
                         api.Database.Games.Update(game);
                         RemoveOld(game, old);
@@ -779,13 +780,43 @@ namespace PlayniteToolkit
                 }
 
                 var old = new[] { game.Icon };
-                game.Icon = api.Database.AddFile(file, game.Id);
+                var temp = Util.NewTempDir();
+                try
+                {
+                    game.Icon = api.Database.AddFile(MediaBorders.ForLibrary(file, ImageKind.Icon, temp), game.Id);
+                }
+                finally
+                {
+                    Util.DeleteDir(temp);
+                }
+
                 game.Modified = DateTime.Now;
                 api.Database.Games.Update(game);
                 RemoveOld(game, old);
                 pair.Value.Header = game.Icon;
                 pair.Value.Status = status;
                 changed = true;
+            }
+
+            if (changed)
+            {
+                SaveArt(art);
+            }
+        }
+
+        /// <summary>A header was converted (or its original put back): it is still the one the Toolkit made.</summary>
+        public void HeadersMoved(List<Tuple<Guid, string, string>> moved)
+        {
+            var art = LoadArt();
+            var changed = false;
+            foreach (var one in moved)
+            {
+                ArtEntry entry;
+                if (art.Games.TryGetValue(one.Item1, out entry) && entry.Header == one.Item2)
+                {
+                    entry.Header = one.Item3;
+                    changed = true;
+                }
             }
 
             if (changed)
