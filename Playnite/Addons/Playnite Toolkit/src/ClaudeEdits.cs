@@ -1605,7 +1605,7 @@ namespace PlayniteToolkit
 
     <StackPanel Grid.ColumnSpan=""2"" Margin=""0,0,0,12"">
         <TextBlock Foreground=""{DynamicResource TextBrush}"" x:Name=""txtHeader"" FontSize=""17"" FontWeight=""SemiBold"" TextWrapping=""Wrap""/>
-        <TextBlock x:Name=""txtProblems"" TextWrapping=""Wrap"" Foreground=""Orange"" Margin=""0,4,0,0""/>
+        <TextBlock x:Name=""txtProblems"" TextWrapping=""Wrap"" Foreground=""@WARN@"" Margin=""0,4,0,0""/>
     </StackPanel>
 
     <Border Grid.Row=""1"" Margin=""0,0,12,0"" Padding=""8"" CornerRadius=""10"" BorderThickness=""1"" Background=""@TILE@"" BorderBrush=""@TILEBORDER@"">
@@ -1734,7 +1734,7 @@ namespace PlayniteToolkit
 
         private static TextBlock Warn(string s)
         {
-            return new TextBlock { Text = s, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Orange, Margin = new Thickness(0, 2, 0, 2) };
+            return new TextBlock { Text = s, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Ui.Warn), Margin = new Thickness(0, 2, 0, 2) };
         }
 
         private static string Display(string field, JToken v)

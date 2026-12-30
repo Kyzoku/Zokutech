@@ -74,7 +74,7 @@ namespace PlayniteToolkit
         private static readonly string[] SortChoices = { "Recently Added", "Name" };
 
         // the window remembers its filters while Playnite runs
-        private static int lastArt = 1;
+        private static int lastArt; // All Images, so Not Done means any of the three
         private static int lastStatus;
         private static int lastSort = 1; // by Name
         private static bool lastShowApps; // apps stay out of the queue until switched on
@@ -102,8 +102,8 @@ namespace PlayniteToolkit
     </DockPanel>
 </DataTemplate>";
 
-        private static readonly ArtChip DoneChip = Chip("#43A047", "#43A047", "#FFFFFF");
-        private static readonly ArtChip UncheckedChip = Chip("#7C5CBF", "#7C5CBF", "#FFFFFF");
+        private static readonly ArtChip DoneChip = Chip("#96CD78", "#96CD78", "#15220E");
+        private static readonly ArtChip UncheckedChip = Chip("#BE96EB", "#BE96EB", "#180E22");
         // the outline of the list's tick boxes (also used on the Apps screen)
         internal static readonly Brush BoxEdge = Frozen(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF));
 
@@ -114,7 +114,7 @@ namespace PlayniteToolkit
             return brush;
         }
 
-        private static readonly ArtChip NeedsWorkChip = Chip("#E8821A", "#E8821A", "#FFFFFF");
+        private static readonly ArtChip NeedsWorkChip = Chip("#F89B68", "#F89B68", "#26140A");
         private static readonly ArtChip MissingChip = Chip("#00000000", "#888D99", "#A9ADB6");
 
         public ArtQueue(IPlayniteAPI api, MediaBorders borders, AppUpdates updates)
@@ -473,6 +473,14 @@ namespace PlayniteToolkit
             }
 
             return ArtMarks.NeedsWork(game.Id, kind) ? ArtState.NeedsWork : ArtState.Unchecked;
+        }
+
+        private static readonly ArtChip PlainChip = Chip("#40FFFFFF", "#40FFFFFF", "#FFFFFF");
+
+        /// <summary>The queue's colors for labels elsewhere: 1 done or good, 2 needs work or a look, 3 unchecked, 0 neutral.</summary>
+        internal static ArtChip ToneChip(int tone)
+        {
+            return tone == 1 ? DoneChip : (tone == 2 ? NeedsWorkChip : (tone == 3 ? UncheckedChip : PlainChip));
         }
 
         private static ArtChip ChipFor(ArtState state)

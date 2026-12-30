@@ -573,17 +573,17 @@ namespace PlayniteToolkit
                 return got;
             };
             Func<ImageKind, string> markWord = k => ArtMarks.IsDone(game.Id, k) ? "Done" : (ArtMarks.NeedsWork(game.Id, k) ? "Needs Work" : "Not Done");
-            Func<int, Brush> tone = t => new SolidColorBrush(t == 1 ? Color.FromRgb(0x2E, 0x7D, 0x4F) : (t == 2 ? Color.FromRgb(0xC9, 0x6A, 0x12) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)));
+            Func<string, int> markTone = word => word == "Done" || word == "New" ? 1 : (word == "Needs Work" ? 2 : (word == "Not Done" ? 3 : 0));
             Func<ImageKind, bool> isNew = k => fromBuild.Contains(k) || chosen.Contains(k);
 
             // small coloured chips about the picture the game has now: size, border, mark
             Action<string, int> addChip = (text, t) => chips.Children.Add(new Border
             {
-                Child = new TextBlock { Text = text, FontSize = 12, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center },
+                Child = new TextBlock { Text = text, FontSize = 12, Foreground = ArtQueue.ToneChip(t).Text, VerticalAlignment = VerticalAlignment.Center },
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(10, 2, 10, 2),
                 Margin = new Thickness(6, 0, 0, 0),
-                Background = tone(t)
+                Background = ArtQueue.ToneChip(t).Fill
             });
             Action updateChips = () =>
             {
@@ -618,7 +618,7 @@ namespace PlayniteToolkit
                 addChip(pic.PixelWidth + " x " + pic.PixelHeight, 0);
                 addChip(note, note == "Border OK" ? 1 : 2);
                 var mark = markWord(kind);
-                addChip(mark, mark == "Done" ? 1 : (mark == "Needs Work" ? 2 : 0));
+                addChip(mark, markTone(mark));
             };
 
             // ---- the three tiles and the buttons below
@@ -649,8 +649,11 @@ namespace PlayniteToolkit
                 foreach (var tile in tileKinds)
                 {
                     var word = isNew(tile) ? "New" : (FilePath(Current(game, tile)) == null ? "Missing" : markWord(tile));
-                    ((TextBlock)root.FindName("txtTile" + tile)).Text = word;
-                    ((Border)root.FindName("bdrTile" + tile)).Background = tone(word == "Done" || word == "New" ? 1 : (word == "Needs Work" ? 2 : 0));
+                    var chip = ArtQueue.ToneChip(markTone(word));
+                    var label = (TextBlock)root.FindName("txtTile" + tile);
+                    label.Text = word;
+                    label.Foreground = chip.Text;
+                    ((Border)root.FindName("bdrTile" + tile)).Background = chip.Fill;
                 }
 
                 updateChips();

@@ -503,7 +503,8 @@ namespace PlayniteToolkit
                 new ToolEntry(PageSettings, "Change Export Folder for Claude...", "Where game exports for Claude are saved. Pick a folder your Playnite Edits project can reach, outside your GitHub folder.", claude.ChooseFolder),
                 new ToolEntry(PageSettings, "Window Icon & Name...", "Gives this Playnite's window its own icon and name, to tell it apart from another one.", identity.Choose),
                 new ToolEntry(PageSettings, "Reset Window Icon & Name", "Goes back to Playnite's own icon and name after a restart.", identity.Reset),
-                new ToolEntry(PageSettings, "Open Toolkit Log", "Opens toolkit.log, the Toolkit's recent actions and errors, in your default text program.", OpenLog)
+                new ToolEntry(PageAbout, "Open About", "Versions and authors of the theme, the Toolkit and Playnite, help when something goes wrong, and credits.", () => ShowPage(PageAbout)),
+                new ToolEntry(PageAbout, "Open Toolkit Log", "Opens toolkit.log, the Toolkit's recent actions and errors, in your default text program.", OpenLog)
             };
 
             // Unpack ends with "now exit Playnite", so the window mustn't come back over it
@@ -528,7 +529,8 @@ namespace PlayniteToolkit
                 PageDef.Page(PageCleanup, "\uE74D"),
                 PageDef.Head("TOOLKIT"),
                 PageDef.Page(ActivityPage.Name, "\uE81C"),
-                PageDef.Page(PageSettings, "\uE713")
+                PageDef.Page(PageSettings, "\uE713"),
+                PageDef.Page(PageAbout, "\uE946")
             };
             ToolkitWindow.SizeFile = System.IO.Path.Combine(GetPluginUserDataPath(), "window-size.txt");
             ToolkitWindow.Show(PlayniteApi, pages, tools, () => HomePage(tools), Run,
@@ -544,7 +546,8 @@ namespace PlayniteToolkit
                         new[] { tools.First(t => t.Name == "Image Sources..."), tools.First(t => t.Name == "LaunchBox Database...") }) },
                     { PageSearch, p => search.Page() },
                     { ActivityPage.Name, new ActivityPage(PlayniteApi, updates, claude, () => ShowPage(PageOwned), guides.ShowReport).View },
-                    { PageSettings, p => SettingsView(p, tools) }
+                    { PageSettings, p => SettingsView(p, tools) },
+                    { PageAbout, p => AboutView(p, tools) }
                 });
         }
 

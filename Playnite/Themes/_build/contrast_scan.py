@@ -1,5 +1,6 @@
 import re, os, sys, xml.etree.ElementTree as ET
-STD, PAS = sys.argv[1], sys.argv[2]
+# Usage: python contrast_scan.py <unzipped blue working file> <unzipped Teal or Pink theme>
+STD, NEW = sys.argv[1], sys.argv[2]
 X = '{http://schemas.microsoft.com/winfx/2006/xaml}'
 
 def hexrgba(h):
@@ -102,15 +103,15 @@ def pairs(path):
     walk(root, None)
     return out
 
-rs, rp = resources(STD), resources(PAS)
-BASE_S, BASE_P = hexrgba('#2c323d'), hexrgba('#5A3C5F')   # typical window colour behind see-through fills
+rs, rp = resources(STD), resources(NEW)
+BASE_S, BASE_P = hexrgba('#2c323d'), hexrgba('#23262B')   # typical window colour behind see-through fills
 rows = []
 blend = []
 for dp, _, fs in os.walk(STD):
     for f in fs:
         if not f.endswith('.xaml'): continue
         rel = os.path.relpath(os.path.join(dp, f), STD)
-        ps, pp = pairs(os.path.join(STD, rel)), pairs(os.path.join(PAS, rel))
+        ps, pp = pairs(os.path.join(STD, rel)), pairs(os.path.join(NEW, rel))
         if not ps or not pp or len(ps) != len(pp): continue
         for (w, bs, fs_), (_, bp, fp) in zip(ps, pp):
             cbs, cfs, cbp, cfp = resolve(bs, rs), resolve(fs_, rs), resolve(bp, rp), resolve(fp, rp)
@@ -126,12 +127,12 @@ for dp, _, fs in os.walk(STD):
                 blend.append((round(wp, 2), round(ws, 2), rel, w, bp))
 rows.sort()
 for r in rows:
-    print('pastel %-5s std %-5s | %s | %s | bg=%s fg=%s' % r)
+    print('new %-5s std %-5s | %s | %s | bg=%s fg=%s' % r)
 print(len(rows), 'pairs lost contrast')
 print()
 seen=set()
 for r in sorted(blend):
     if (r[2], r[4]) in seen: continue
     seen.add((r[2], r[4]))
-    print('blends: pastel %-5s std %-5s | %s | %s | bg=%s' % r)
+    print('blends: new %-5s std %-5s | %s | %s | bg=%s' % r)
 print(len(seen), 'backgrounds blend into the window')

@@ -20,7 +20,7 @@ namespace PlayniteToolkit
         private const string PackFormat = "PlayniteTransferPack";
         private static readonly ILogger logger = LogManager.GetLogger();
 
-        /// <summary>Extension data folders that hold keys/secrets but aren't store libraries. Shown in orange, never pre-ticked.</summary>
+        /// <summary>Extension data folders that hold keys/secrets but aren't store libraries. Shown in yellow, never pre-ticked.</summary>
         private static readonly Dictionary<string, string> SensitiveData = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             { "ca730337-b1a3-497a-b836-49d27b2c880e", "contains your IGDB/RAWG API keys" } // Screenshot Gallery
@@ -187,12 +187,12 @@ namespace PlayniteToolkit
                 <Button x:Name=""btnDataNone"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Deselect All"" Padding=""10,3"" FontSize=""12"" Margin=""6,0,0,0""
                         IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
                 <Button x:Name=""btnDataAll"" DockPanel.Dock=""Right"" MinWidth=""90"" Content=""Select All"" Padding=""10,3"" FontSize=""12""
-                        ToolTip=""Selects everything except the orange items (sign-ins and keys)""
+                        ToolTip=""Selects everything except the yellow items (sign-ins and keys)""
                         IsEnabled=""{Binding IsChecked, ElementName=chkData}""/>
             </DockPanel>
-            <Border Background=""#1FFFB74D"" BorderBrush=""#8CFFB74D"" BorderThickness=""1"" CornerRadius=""10"" Padding=""12,8"" Margin=""0,0,0,8"">
-                <TextBlock TextWrapping=""Wrap"" Foreground=""#FFCF8A"" FontSize=""12""
-                           Text=""Add-on data can hold sign-ins and API keys. Orange items hold yours. Leave them unticked unless the pack stays in the family.""/>
+            <Border Background=""@WARNFILL@"" BorderBrush=""@WARNEDGE@"" BorderThickness=""1"" CornerRadius=""10"" Padding=""12,8"" Margin=""0,0,0,8"">
+                <TextBlock TextWrapping=""Wrap"" Foreground=""@WARN@"" FontSize=""12""
+                           Text=""Add-on data can hold sign-ins and API keys. Yellow items hold yours. Leave them unticked unless the pack stays in the family.""/>
             </Border>
             <Border Background=""@TILE@"" BorderBrush=""@TILEBORDER@"" BorderThickness=""1"" CornerRadius=""8"" Padding=""10,6""
                     IsEnabled=""{Binding IsChecked, ElementName=chkData}"">
@@ -823,7 +823,7 @@ if ($Restart -and (Test-Path -LiteralPath $Restart)) { Start-Process -FilePath $
                 var cb = new CheckBox { Margin = new Thickness(0, 2, 0, 2), Tag = it, IsChecked = isChecked };
                 if (it.IsSensitive)
                 {
-                    cb.Content = new TextBlock { Text = it.Label, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xB7, 0x4D)) };
+                    cb.Content = new TextBlock { Text = it.Label, Foreground = new SolidColorBrush(Ui.Warn) };
                 }
                 else
                 {

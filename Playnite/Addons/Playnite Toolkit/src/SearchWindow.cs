@@ -222,7 +222,7 @@ namespace PlayniteToolkit
                 return site.Name;
             }
 
-            // a site the game already links is dimmer and ends with a green check mark
+            // a site the game already links is dimmer and ends with a check mark
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             if (image != null)
             {
@@ -232,7 +232,7 @@ namespace PlayniteToolkit
             row.Children.Add(new TextBlock { Text = site.Name, VerticalAlignment = VerticalAlignment.Center, Opacity = linked ? 0.4 : 1 });
             if (linked)
             {
-                row.Children.Add(new TextBlock { Text = "\u2713", Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80)), FontWeight = FontWeights.Bold, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "This game already links this site." });
+                row.Children.Add(new TextBlock { Text = "\u2713", Foreground = new SolidColorBrush(Ui.Good), FontWeight = FontWeights.Bold, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, ToolTip = "This game already links this site." });
             }
 
             return row;

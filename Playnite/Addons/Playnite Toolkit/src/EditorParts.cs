@@ -224,14 +224,14 @@ namespace PlayniteToolkit
         /// <summary>A small rounded status word: 1 good, 2 needs a look, 0 neutral.</summary>
         public static Border Pill(string text, int tone)
         {
-            var color = tone == 1 ? Color.FromRgb(46, 125, 79) : tone == 2 ? Color.FromRgb(201, 106, 18) : Color.FromArgb(64, 255, 255, 255);
+            var chip = ArtQueue.ToneChip(tone);
             return new Border
             {
                 CornerRadius = new CornerRadius(9),
                 Padding = new Thickness(8, 1, 8, 1),
                 HorizontalAlignment = HorizontalAlignment.Left,
-                Background = new SolidColorBrush(color),
-                Child = new TextBlock { Text = text, FontSize = 11, Foreground = Brushes.White }
+                Background = chip.Fill,
+                Child = new TextBlock { Text = text, FontSize = 11, Foreground = chip.Text }
             };
         }
 

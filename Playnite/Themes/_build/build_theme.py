@@ -1,7 +1,8 @@
-# Builds "Helium Tweaked.pthm" and "Helium Tweaked (Pastel).pthm" (each with its own theme Id, separate from Helium)
-# from the merged base theme. Usage:  python build_theme.py   (needs Python 3; no extra packages)
+# Builds "Helium Tweaked (Teal).pthm" and "Helium Tweaked (Pink).pthm" (each with its own theme Id, separate from Helium)
+# from the merged base theme. The layout is made in blue first (work\Blue, working file only.pthm: never release it, it has
+# Teal's Id), then recolor_theme.py makes each color from it with the Kryzalin Theme palette (palette.json). Usage:  python build_theme.py   (needs Python 3; no extra packages)
 # Bump the version string in `variants` each time so the packages install over the previous build.
-import zipfile, re, subprocess, xml.etree.ElementTree as ET
+import zipfile, re, xml.etree.ElementTree as ET
 import os
 # Run from Themes\_build. Reads the merged base theme from the Themes folder and writes the finished .pthm files there.
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -664,86 +665,29 @@ def build(out, version, border, band=False):
                 # official Helium update installs into Helium's own folder instead of over this one.
                 t = re.sub(r'(?m)^Id:.*$', 'Id: ' + MY_ID, t)
                 t = re.sub(r'(?m)^Name:.*$', 'Name: ' + MY_NAME, t)
+                t = re.sub(r'(?m)^Author:.*$', 'Author: ' + MY_AUTHORS, t)
                 data = t.encode('utf-8')
             zout.writestr(it, data)
         if border:
             ET.fromstring(SCROLL.lstrip('﻿'))
             zout.writestr('DerivedStyles/DetailsScrollViewer.xaml', SCROLL.encode('utf-8'))
 
-# My theme's own identity (Helium's Id is b46f5ca0-be71-4398-b924-216c7c20efdd; Pastel sets its own in recolor_pastel.py).
+# My theme's own identity (Helium's Id is b46f5ca0-be71-4398-b924-216c7c20efdd). Teal keeps this Id and Pink keeps the old
+# Pastel's, so both install as updates; the Ids and the final names are in recolor_theme.py.
 MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
 MY_NAME = 'Helium Tweaked'
+MY_AUTHORS = 'darklinkpower, KKCD, Kryzalin'
 
-variants = [('title in play bar', '1.71.5.48', True, True)]
+LOOKS = ['Teal', 'Pink']   # another color: add its name here and a new Id to IDS in recolor_theme.py
+
+import recolor_theme
+WORK = os.path.join(HERE, 'work')
+os.makedirs(WORK, exist_ok=True)
+
+variants = [('title in play bar', '1.71.5.49', True, True)]
 for label, ver, border, band in variants:
-    mine = OUTDIR + f'{MY_NAME}.pthm'
-    build(mine, ver, border, band)
-    pastel = OUTDIR + f'{MY_NAME} (Pastel).pthm'
-    src = open(os.path.join(HERE, 'recolor_pastel.py')).read()
-    src, n1 = re.subn(r"(?m)^SRC=.*$", lambda m: f"SRC={mine!r}", src)
-    src, n2 = re.subn(r"(?m)^OUT=.*$", lambda m: f"OUT={pastel!r}", src)
-    assert n1 == 1 and n2 == 1, 'SRC/OUT lines not found in recolor_pastel.py'
-    exec(compile(src, 'recolor', 'exec'), {})
-    print('built', label)
-
-# Pastel accent buttons: the recolor turns the original blue accent gradient (#399AEC/#2A71D8/#235ECF, hover
-# #47BDFE/#3794EA/#3081E0) into near-white pinks; map those to a deeper orchid so white text/icons stay readable.
-ACCENT_MAP = [(b'#E4B4D5', b'#B36FA6'), (b'#E0B4CE', b'#9E6094'), (b'#DFB2CC', b'#8E5183'),
-              (b'#E9B4DB', b'#C47FB7'), (b'#E4B4D4', b'#B06FA4'), (b'#E1B4D1', b'#A26398')]
-
-# Pastel: the recolor compresses darks, so give its scrollbar column a deliberately deeper plum.
-import shutil
-for p in [OUTDIR + f'{MY_NAME} (Pastel).pthm']:
-  tmp = p + '.tmp'
-  with zipfile.ZipFile(p) as zin, zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as zout:
-    for it in zin.infolist():
-        d = zin.read(it.filename)
-        import re as _re
-        if it.filename == 'DerivedStyles/DetailsScrollViewer.xaml':
-            stops = iter([b'#2C1A31', b'#47304E', b'#2C1A31'])
-            d = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{6}', lambda m: m.group(1) + next(stops), d)
-            d = _re.sub(rb'BorderBrush="#[0-9A-Fa-f]{6}"', b'BorderBrush="#1F1124"', d, count=1)
-        elif it.filename in ('DerivedStyles/PlayButton.xaml', 'Views/TopPanel.xaml'):
-            # Same accent fix as the buttons in Constants.xaml: the Play bar's context button and the
-            # "filter active" button in the top bar were light pink behind white icons.
-            for old, new in ACCENT_MAP:
-                d = _re.sub(rb'(?i)' + old, new, d)
-            if it.filename == 'Views/TopPanel.xaml':
-                d, n = _re.subn(rb'(<Setter Property="Background" Value=")#E8AFD5(" />)', rb'\g<1>#9E6094\g<2>', d)
-                assert n == 1, 'filter-active colour not found'
-        elif it.filename == 'Views/LibraryDetailsView.xaml':
-            for name in (b'x:Name="ListTrenchLeft"', b'x:Name="ListTrench"'):
-                k = d.index(name); e = d.index(b'</LinearGradientBrush>', k)
-                stops = iter([b'#2C1A31', b'#47304E', b'#2C1A31'])
-                blk = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{6}', lambda m: m.group(1) + next(stops), d[k:e])
-                blk = _re.sub(rb'BorderBrush="#[0-9A-Fa-f]{6}"', b'BorderBrush="#1F1124"', blk, count=1)
-                d = d[:k] + blk + d[e:]
-        elif it.filename == 'Constants.xaml':
-            for old, new in ACCENT_MAP:
-                d = _re.sub(rb'(?i)' + old, new, d)
-            # Pop-up menus, tooltips and the calendar: lift them off the window like the regular theme does
-            # (the recolor left them almost the same colour as the window).
-            k = d.index(b'x:Key="PopupBackgroundBrush"'); e = d.index(b'</RadialGradientBrush>', k)
-            stops = iter([b'#6C4F71', b'#6C4F71', b'#64496A'])
-            blk2 = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{6}', lambda m: m.group(1) + next(stops), d[k:e])
-            assert blk2 != d[k:e]
-            d = d[:k] + blk2 + d[e:]
-            k = d.index(b'x:Key="LinksContainerBackgroundBrush"'); e = d.index(b'</RadialGradientBrush>', k)
-            blk = d[k:e]
-            stops = iter([b'#26A07AA6', b'#1F906C96'])
-            blk2 = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{8}', lambda m: m.group(1) + next(stops), blk)
-            assert blk2 != blk
-            d = d[:k] + blk2 + d[e:]
-            # Input boxes: the recolor made their 60% dark fill almost the same as the window; use a deep plum instead.
-            d, n = _re.subn(rb'(<Color x:Key="ControlBackgroundColorDark">)#[0-9A-Fa-f]{8}', rb'\g<1>#99281A2C', d)
-            assert n == 1
-            # Accent buttons (e.g. Download Metadata / Description Editor): the recolor turned the blue gradient
-            # into a very light pink that white text can't be read on. Use a deeper orchid like the original's depth.
-            for key, cols in [(b'ButtonBackgroundBrush', [b'#B36FA6', b'#9E6094', b'#8E5183']),
-                              (b'ButtonIsMouseOverBackgroundBrush', [b'#C47FB7', b'#B06FA4', b'#A26398'])]:
-                k = d.index(b'x:Key="' + key + b'"'); e = d.index(b'</LinearGradientBrush>', k)
-                stops = iter(cols)
-                blk2 = _re.sub(rb'(<GradientStop Color=")#[0-9A-Fa-f]{6}', lambda m: m.group(1) + next(stops), d[k:e])
-                d = d[:k] + blk2 + d[e:]
-        zout.writestr(it, d)
-  shutil.move(tmp, p)
+    blue = os.path.join(WORK, 'Blue, working file only.pthm')
+    build(blue, ver, border, band)
+    for look in LOOKS:
+        recolor_theme.build(blue, OUTDIR, look)
+    print('built', label, ver)

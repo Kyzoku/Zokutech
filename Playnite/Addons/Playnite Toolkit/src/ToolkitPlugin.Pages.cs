@@ -40,7 +40,7 @@ namespace PlayniteToolkit
             home.Cards.Add(new HomeCard
             {
                 Value = found.ToString(),
-                Color = Ui.Good,
+                Color = Ui.Info,
                 Dim = found == 0,
                 Title = "App Updates",
                 Help = lastCheck.HasValue ? "Ready to install. Checked " + Ui.Ago(lastCheck) + "." : "Not checked yet.",
@@ -196,7 +196,7 @@ namespace PlayniteToolkit
             else
             {
                 card.Value = status.LastOk.HasValue ? status.Games.ToString("N0") : "New";
-                card.Color = Ui.Good;
+                card.Color = Ui.Info;
                 card.Dim = !status.LastOk.HasValue;
                 card.Help = status.LastOk.HasValue
                     ? "Games on the list. Uploaded " + Ui.Ago(status.LastOk) + (AutoTasks.IsOn(AutoTasks.Owned) ? "." : ". Automatic upload is off.")
@@ -345,18 +345,6 @@ namespace PlayniteToolkit
             };
             panel.Children.Add(Ui.Section("Claude Export and Window", window));
 
-            // ---- about
-            var about = new List<UIElement>
-            {
-                Ui.SettingRow("Playnite Toolkit " + ToolkitVersion(), "by Kryzalin", new UIElement[]
-                {
-                    Ui.Button("Open Data Folder", () => OpenFolder(GetPluginUserDataPath())),
-                    Ui.Button("Open Log", () => pick(tool("Open Toolkit Log"))),
-                    Ui.Button("Copy Diagnostics", CopyDiagnostics)
-                })
-            };
-            panel.Children.Add(Ui.Section("About and Support", about));
-
             return new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -406,12 +394,13 @@ namespace PlayniteToolkit
             }
         }
 
-        private static string PlayniteVersion()
+        /// <summary>Asked from Playnite itself: its program file always says 1.0.0.0.</summary>
+        private string PlayniteVersion()
         {
             try
             {
-                var exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
-                return System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileVersion;
+                var version = PlayniteApi.ApplicationInfo.ApplicationVersion;
+                return version.Build > 0 ? version.ToString(3) : version.ToString(2);
             }
             catch (Exception)
             {
@@ -449,6 +438,8 @@ namespace PlayniteToolkit
             var text = new StringBuilder();
             text.AppendLine("Playnite Toolkit " + ToolkitVersion());
             text.AppendLine("Playnite " + PlayniteVersion());
+            var theme = CurrentTheme();
+            text.AppendLine("Theme: " + theme.Name + " " + theme.Version);
             text.AppendLine("Windows " + Environment.OSVersion.Version);
             text.AppendLine("Games: " + PlayniteApi.Database.Games.Count);
             text.AppendLine();
@@ -459,6 +450,8 @@ namespace PlayniteToolkit
             text.AppendLine("  App ages: " + (ages.IsOn ? "on" : "off"));
             text.AppendLine("  LaunchBox database: " + (launchBox.IsAuto ? "on" : "off"));
             text.AppendLine("  Owned games upload: " + (AutoTasks.IsOn(AutoTasks.Owned) ? "on" : "off"));
+            text.AppendLine("  Toolkit data backup: " + (AutoTasks.IsOn(AutoTasks.DataBackup) ? "on" : "off"));
+            text.AppendLine("  Backup expiry: " + (AutoTasks.IsOn(AutoTasks.Expiry) ? "on" : "off"));
             text.AppendLine();
             text.AppendLine("Last lines of toolkit.log:");
             try

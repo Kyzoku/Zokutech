@@ -1206,7 +1206,7 @@ namespace PlayniteToolkit
                 }
                 else
                 {
-                    pair.Item2.BorderBrush = Brushes.Red;
+                    pair.Item2.BorderBrush = new SolidColorBrush(Ui.Bad);
                     bad.Add(pair.Item1);
                 }
             }

@@ -8,14 +8,14 @@ namespace PlayniteToolkit
     /// <summary>
     /// The Toolkit's colors, taken from the active Playnite theme: accent from GlyphColor, tiles from
     /// PopupBackgroundColor and PopupBorderColor, controls from ControlBackgroundColor, text from TextColor.
-    /// Without a theme (or a missing color) it falls back to Helium Tweaked's blues.
+    /// Without a theme (or a missing color) it falls back to Helium Tweaked (Teal)'s colors.
     /// XAML text uses tokens such as @DEEP@ and @TILE@, which <see cref="Fill"/> replaces with these colors.
     /// </summary>
     internal static class Tk
     {
         private static bool ready;
 
-        /// <summary>The theme's bright accent (blue on Helium Tweaked, pink on Pastel). Borders, progress bars, focus.</summary>
+        /// <summary>The theme's bright accent (teal on Helium Tweaked (Teal), pink on Helium Tweaked (Pink)). Borders, progress bars, focus.</summary>
         public static Color Accent;
 
         /// <summary>A deeper accent that keeps white text readable. Selected items, switches that are on, the main button.</summary>
@@ -56,6 +56,16 @@ namespace PlayniteToolkit
 
         public static Brush AccentBrush { get { Ensure(); return Freeze(Accent); } }
 
+        /// <summary>Text on the bright accent: a very dark shade of it, because white can't be read on teal or pink. White on a dark accent.</summary>
+        public static Brush OnAccentBrush
+        {
+            get
+            {
+                Ensure();
+                return Freeze(Contrast(Accent, Colors.White) >= 4.5 ? Colors.White : Mix(Accent, Colors.Black, 0.84));
+            }
+        }
+
         public static Brush DeepBrush { get { Ensure(); return Freeze(Deep); } }
 
         public static Brush TileBrush { get { Ensure(); return Freeze(Tile); } }
@@ -87,19 +97,19 @@ namespace PlayniteToolkit
             }
 
             bool found;
-            Accent = Read("GlyphColor", Color.FromRgb(0x1A, 0x9F, 0xFF), out found);
+            Accent = Read("GlyphColor", Color.FromRgb(0x5E, 0xC4, 0xB2), out found);
             bool dummy;
-            Popup = Read("PopupBackgroundColor", Color.FromRgb(0x17, 0x1E, 0x26), out dummy);
-            PopupBorder = Read("PopupBorderColor", Color.FromRgb(0x3E, 0x61, 0x84), out dummy);
+            Popup = Read("PopupBackgroundColor", Color.FromRgb(0x18, 0x1B, 0x21), out dummy);
+            PopupBorder = Read("PopupBorderColor", Color.FromRgb(0x31, 0x61, 0x59), out dummy);
             Popup = Color.FromRgb(Popup.R, Popup.G, Popup.B);
             PopupBorder = Color.FromRgb(PopupBorder.R, PopupBorder.G, PopupBorder.B);
-            Control = Read("ControlBackgroundColor", Color.FromRgb(0x3E, 0x40, 0x47), out dummy);
+            Control = Read("ControlBackgroundColor", Color.FromRgb(0x28, 0x2B, 0x31), out dummy);
             if (Control.A < 0xFF)
             {
-                Control = Color.FromRgb(0x3E, 0x40, 0x47);
+                Control = Color.FromRgb(0x28, 0x2B, 0x31);
             }
 
-            Text = Read("TextColor", Color.FromRgb(0xDF, 0xE3, 0xE6), out dummy);
+            Text = Read("TextColor", Color.FromRgb(0xE8, 0xEA, 0xED), out dummy);
             Text = Color.FromRgb(Text.R, Text.G, Text.B);
 
             Tile = Color.FromArgb(0x30, 0, 0, 0);
@@ -139,7 +149,7 @@ namespace PlayniteToolkit
                 // use the fallback
             }
 
-            return Color.FromRgb(0x3B, 0x56, 0x70);
+            return Color.FromRgb(0x28, 0x57, 0x4F);
         }
 
         private static Color Read(string key, Color fallback, out bool found)
@@ -173,10 +183,20 @@ namespace PlayniteToolkit
             return fallback;
         }
 
-        /// <summary>The deeper accent: the two Helium Tweaked themes' chosen shades, otherwise the accent darkened until white text reads on it.</summary>
+        /// <summary>The deeper accent: the Helium Tweaked themes' chosen shades (Teal, Pink, and the older blue and Pastel), otherwise the accent darkened until white text reads on it.</summary>
         private static Color DeepFor(Color accent)
         {
             var key = (accent.R << 16) | (accent.G << 8) | accent.B;
+            if (key == 0x5EC4B2)
+            {
+                return Color.FromRgb(0x0F, 0x76, 0x66);
+            }
+
+            if (key == 0xEE94C1)
+            {
+                return Color.FromRgb(0xAB, 0x3F, 0x7C);
+            }
+
             if (key == 0x1A9FFF)
             {
                 return Color.FromRgb(0x16, 0x68, 0xC4);
@@ -313,7 +333,7 @@ namespace PlayniteToolkit
                 + color.B.ToString("X2", CultureInfo.InvariantCulture);
         }
 
-        /// <summary>Replaces the color tokens in XAML text (@ACCENT@, @DEEP@, @ONDEEP@, @TINT@, @TILE@, @TILEHOVER@, @TILEBORDER@, @MENU@, @MENUBORDER@, @CONTROL@, @MENUHOVER@ (hover, selected and main-button fill), @HOVER@, @MUTED@, @TEXT@).</summary>
+        /// <summary>Replaces the color tokens in XAML text (@ACCENT@, @WARN@, @WARNFILL@, @WARNEDGE@, @DANGER@, @DANGEROVER@, @DANGERDOWN@, @DANGEREDGE@, @DEEP@, @ONDEEP@, @TINT@, @TILE@, @TILEHOVER@, @TILEBORDER@, @MENU@, @MENUBORDER@, @CONTROL@, @MENUHOVER@ (hover, selected and main-button fill), @HOVER@, @MUTED@, @TEXT@).</summary>
         public static string Fill(string xaml)
         {
             if (xaml == null || xaml.IndexOf('@') < 0)
@@ -324,6 +344,13 @@ namespace PlayniteToolkit
             Ensure();
             return xaml
                 .Replace("@ACCENT@", Hex(Accent))
+                .Replace("@WARN@", Hex(Ui.Warn))
+                .Replace("@WARNFILL@", "#1F" + Hex(Ui.Warn).Substring(1))
+                .Replace("@WARNEDGE@", "#8C" + Hex(Ui.Warn).Substring(1))
+                .Replace("@DANGER@", Hex(Ui.Danger))
+                .Replace("@DANGEROVER@", Hex(Mix(Ui.Danger, Colors.White, 0.10)))
+                .Replace("@DANGERDOWN@", Hex(Mix(Ui.Danger, Colors.Black, 0.18)))
+                .Replace("@DANGEREDGE@", Hex(Mix(Ui.Danger, Colors.White, 0.35)))
                 .Replace("@DEEP@", Hex(Deep))
                 .Replace("@ONDEEP@", Hex(OnDeep))
                 .Replace("@TINT@", "#40" + Hex(Accent).Substring(1))

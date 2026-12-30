@@ -55,12 +55,12 @@ namespace PlayniteToolkit
             icon.FontFamily = new FontFamily("Segoe MDL2 Assets");
             icon.VerticalAlignment = VerticalAlignment.Center;
             icon.Margin = new Thickness(0, 0, 10, 0);
-            icon.Foreground = Brushes.White;
+            icon.Foreground = Tk.OnAccentBrush;
             heading.Children.Add(icon);
             var title = Line(ToolkitPlugin.Title, 16);
             title.FontWeight = FontWeights.Bold;
             title.VerticalAlignment = VerticalAlignment.Center;
-            title.Foreground = Brushes.White;
+            title.Foreground = Tk.OnAccentBrush;
             heading.Children.Add(title);
             var strip = new Border { Child = heading, Padding = new Thickness(18, 9, 18, 9) };
 
@@ -126,9 +126,7 @@ namespace PlayniteToolkit
             frame.Background = frame.TryFindResource("PopupBackgroundBrush") as Brush
                 ?? Application.Current.TryFindResource("PopupBackgroundBrush") as Brush
                 ?? new SolidColorBrush(Color.FromRgb(32, 33, 36));
-            var accent = frame.TryFindResource("GlyphBrush") as Brush
-                ?? Application.Current.TryFindResource("GlyphBrush") as Brush
-                ?? new SolidColorBrush(Color.FromRgb(30, 144, 255));
+            var accent = Tk.AccentBrush;
             frame.BorderBrush = accent;
             strip.Background = accent;
 

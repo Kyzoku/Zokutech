@@ -1,0 +1,235 @@
+{
+  "name": "Kryzalin Theme",
+  "version": "1.2",
+  "default": {
+    "base": "Graphite",
+    "accent": "Teal"
+  },
+  "accents": [
+    {
+      "name": "Teal",
+      "accent": "#5EC4B2",
+      "hover": "#75CCBD",
+      "on_accent": "#0E221E",
+      "tint": "#263838",
+      "deep": "#0F7666",
+      "pair": "Purple",
+      "note": "Main brand color. KSIS, KSL, KSSC, Helium Tweaked (Teal)"
+    },
+    {
+      "name": "Sky",
+      "accent": "#6BCAE1",
+      "hover": "#80D1E5",
+      "on_accent": "#021D24",
+      "tint": "#283940",
+      "deep": "#037184",
+      "pair": "Pink",
+      "note": "New"
+    },
+    {
+      "name": "Blue",
+      "accent": "#68A8FA",
+      "hover": "#7DB4FB",
+      "on_accent": "#0E1722",
+      "tint": "#273344",
+      "deep": "#1C67C7",
+      "pair": "Teal",
+      "note": "PS1 icon"
+    },
+    {
+      "name": "Periwinkle",
+      "accent": "#9C9FF6",
+      "hover": "#AAACF7",
+      "on_accent": "#171729",
+      "tint": "#303243",
+      "deep": "#5F5AC4",
+      "pair": "Pink",
+      "note": "New"
+    },
+    {
+      "name": "Purple",
+      "accent": "#BE96EB",
+      "hover": "#C7A5EE",
+      "on_accent": "#180E22",
+      "tint": "#353041",
+      "deep": "#883EDA",
+      "pair": "Teal",
+      "note": "KSL Starter Maker"
+    },
+    {
+      "name": "Orchid",
+      "accent": "#DE91DE",
+      "hover": "#E3A0E3",
+      "on_accent": "#221322",
+      "tint": "#3A303F",
+      "deep": "#9B459D",
+      "pair": "Sky",
+      "note": "New"
+    },
+    {
+      "name": "Pink",
+      "accent": "#EE94C1",
+      "hover": "#F0A3CA",
+      "on_accent": "#25121C",
+      "tint": "#3D303B",
+      "deep": "#AB3F7C",
+      "pair": "Coral",
+      "note": "From KSIS. Helium Tweaked (Pink)"
+    },
+    {
+      "name": "Blush",
+      "accent": "#E8AFD7",
+      "hover": "#EBBADD",
+      "on_accent": "#2A1424",
+      "tint": "#3C343E",
+      "deep": "#B03F85",
+      "pair": "Sky",
+      "note": "From the old Pastel. A softer pink"
+    },
+    {
+      "name": "Coral",
+      "accent": "#F08A80",
+      "hover": "#F29A92",
+      "on_accent": "#22100E",
+      "tint": "#3D2E30",
+      "deep": "#B43228",
+      "pair": "Pink",
+      "note": "VBS icon. KSIS calls it Red"
+    },
+    {
+      "name": "Orange",
+      "accent": "#F89B68",
+      "hover": "#F9A97D",
+      "on_accent": "#26140A",
+      "tint": "#3E312C",
+      "deep": "#A05121",
+      "pair": "Blue",
+      "note": "New. A clearer orange than the one in KSIS"
+    },
+    {
+      "name": "Amber",
+      "accent": "#ECB25C",
+      "hover": "#EFBD73",
+      "on_accent": "#221A0E",
+      "tint": "#3C352A",
+      "deep": "#8F5D14",
+      "pair": "Blue",
+      "note": "BAT icon"
+    },
+    {
+      "name": "Gold",
+      "accent": "#E6C964",
+      "hover": "#EAD17A",
+      "on_accent": "#1F1905",
+      "tint": "#3B392C",
+      "deep": "#7B6506",
+      "pair": "Purple",
+      "note": "New"
+    },
+    {
+      "name": "Lime",
+      "accent": "#BED570",
+      "hover": "#C7DB84",
+      "on_accent": "#171C08",
+      "tint": "#353A2E",
+      "deep": "#5D6F01",
+      "pair": "Blue",
+      "note": "New"
+    },
+    {
+      "name": "Green",
+      "accent": "#96CD78",
+      "hover": "#A5D48B",
+      "on_accent": "#15220E",
+      "tint": "#2F392F",
+      "deep": "#3F7522",
+      "pair": "Blue",
+      "note": "CMD icon"
+    },
+    {
+      "name": "Mint",
+      "accent": "#7AD0A0",
+      "hover": "#8DD7AD",
+      "on_accent": "#0A1E13",
+      "tint": "#2A3A35",
+      "deep": "#017649",
+      "pair": "Purple",
+      "note": "New"
+    },
+    {
+      "name": "Slate",
+      "accent": "#A3B3C8",
+      "hover": "#B0BED0",
+      "on_accent": "#0E1A29",
+      "tint": "#31353C",
+      "deep": "#576982",
+      "pair": "Teal",
+      "note": "New. The quiet, neutral choice"
+    }
+  ],
+  "bases": {
+    "Graphite": {
+      "back": "#1B1D21",
+      "rail": "#16181B",
+      "panel": "#212429",
+      "field": "#282B31",
+      "hover": "#2A2E35",
+      "hot": "#343A43",
+      "line": "#3E434C",
+      "mark": "#6B7380",
+      "text": "#E8EAED",
+      "dim": "#9AA0AA"
+    },
+    "Plum": {
+      "back": "#2A1C28",
+      "rail": "#221620",
+      "panel": "#322330",
+      "field": "#3B2A39",
+      "hover": "#3F2C3C",
+      "hot": "#4D3749",
+      "line": "#573F53",
+      "mark": "#877083",
+      "text": "#EEE8ED",
+      "dim": "#B0A3AE"
+    },
+    "Light": {
+      "back": "#FAFAFB",
+      "rail": "#F0F2F4",
+      "panel": "#FFFFFF",
+      "field": "#FFFFFF",
+      "hover": "#E6E9ED",
+      "hot": "#DEE3E9",
+      "line": "#CDD1D7",
+      "mark": "#8A929E",
+      "text": "#1C1F24",
+      "dim": "#5E6570"
+    }
+  },
+  "status": {
+    "dark": {
+      "error": "#FF5C5C",
+      "error_fill": "#C62828",
+      "on_error_fill": "#FFFFFF",
+      "warn": "#ECC478",
+      "good": "#5EC4B2",
+      "info": "#68A8FA"
+    },
+    "light": {
+      "error": "#C8102E",
+      "error_fill": "#C8102E",
+      "on_error_fill": "#FFFFFF",
+      "warn": "#8C5400",
+      "good": "#0F7666",
+      "info": "#1C67C7"
+    },
+    "plum": {
+      "error": "#FF6464",
+      "error_fill": "#C62828",
+      "on_error_fill": "#FFFFFF",
+      "warn": "#ECC478",
+      "good": "#5EC4B2",
+      "info": "#68A8FA"
+    }
+  },
+  "tile": "#22262D"
+}

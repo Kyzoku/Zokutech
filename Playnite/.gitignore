@@ -5,6 +5,9 @@ bin/
 # Built themes (published on GitHub Releases instead). The Base theme IS committed.
 Themes/Helium Tweaked.pthm
 Themes/Helium Tweaked (Pastel).pthm
+Themes/Helium Tweaked (Teal).pthm
+Themes/Helium Tweaked (Pink).pthm
+Themes/_build/work/
 
 # Clean upstream Helium kept locally for merges (it's on GitHub: kushagr-m/Helium, commit 151f4ae)
 Themes/Helium (kkcd fork) 1.71.5 - Original/

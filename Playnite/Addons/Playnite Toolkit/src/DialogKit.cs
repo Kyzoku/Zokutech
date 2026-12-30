@@ -84,16 +84,15 @@ namespace PlayniteToolkit
         <Setter Property=""Template"">
             <Setter.Value>
                 <ControlTemplate TargetType=""Button"">
-                    <Border x:Name=""bd"" CornerRadius=""8"" Background=""#C0392B"" BorderBrush=""#E0675A"" BorderThickness=""1"">
+                    <Border x:Name=""bd"" CornerRadius=""8"" Background=""@DANGER@"" BorderBrush=""@DANGEREDGE@"" BorderThickness=""1"">
                         <ContentPresenter Margin=""{TemplateBinding Padding}"" HorizontalAlignment=""Center"" VerticalAlignment=""Center""/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property=""IsMouseOver"" Value=""True"">
-                            <Setter TargetName=""bd"" Property=""Background"" Value=""#E5533F""/>
-                            <Setter TargetName=""bd"" Property=""BorderBrush"" Value=""#F08A7C""/>
+                            <Setter TargetName=""bd"" Property=""Background"" Value=""@DANGEROVER@""/>
                         </Trigger>
                         <Trigger Property=""IsPressed"" Value=""True"">
-                            <Setter TargetName=""bd"" Property=""Background"" Value=""#A62F23""/>
+                            <Setter TargetName=""bd"" Property=""Background"" Value=""@DANGERDOWN@""/>
                         </Trigger>
                         <Trigger Property=""IsEnabled"" Value=""False"">
                             <Setter Property=""Opacity"" Value=""0.4""/>

@@ -425,7 +425,7 @@ namespace PlayniteToolkit
                 var wanted = color.Text.Trim();
                 if (wanted.Length > 0 && !Regex.IsMatch(wanted, "^#[0-9A-Fa-f]{6}$"))
                 {
-                    color.BorderBrush = Brushes.Red;
+                    color.BorderBrush = new SolidColorBrush(Ui.Bad);
                     problem.Text = "Type the color like #3A7BD5, or leave it empty to take it from the logo.";
                     return;
                 }

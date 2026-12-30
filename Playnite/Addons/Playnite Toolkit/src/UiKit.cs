@@ -13,9 +13,16 @@ namespace PlayniteToolkit
     /// </summary>
     internal static class Ui
     {
-        public static readonly Color Good = Color.FromRgb(0x5F, 0xC9, 0x7A);
-        public static readonly Color Warn = Color.FromRgb(0xE3, 0xC0, 0x3A);
-        public static readonly Color Bad = Color.FromRgb(0xE5, 0x6B, 0x5D);
+        // the Kryzalin Theme's status colors, the same on every theme
+        public static readonly Color Good = Color.FromRgb(0x5E, 0xC4, 0xB2);
+        public static readonly Color Warn = Color.FromRgb(0xEC, 0xC4, 0x78);
+        public static readonly Color Bad = Color.FromRgb(0xFF, 0x5C, 0x5C);
+
+        /// <summary>Fill of a delete or other dangerous button, with white text.</summary>
+        public static readonly Color Danger = Color.FromRgb(0xC6, 0x28, 0x28);
+
+        /// <summary>Ready or up to date, on the Dashboard: Good is the same teal as Helium Tweaked (Teal)'s accent.</summary>
+        public static readonly Color Info = Color.FromRgb(0x68, 0xA8, 0xFA);
 
         /// <summary>The theme's accent color (see <see cref="Tk"/>).</summary>
         public static Color Accent { get { Tk.Ensure(); return Tk.Accent; } }
