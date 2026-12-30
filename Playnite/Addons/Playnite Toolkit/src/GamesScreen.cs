@@ -1035,6 +1035,7 @@ namespace PlayniteToolkit
 
             var more = PageParts.More(new[]
             {
+                Tuple.Create("Set Up Emulated Games...", (Action)(() => run("Set Up Emulated Games", ShowRomSetup)), (string)null),
                 Tuple.Create("Find Moved Games...", (Action)(() => run("Find Moved Games", FindMovedGames)), (string)null),
                 Tuple.Create("Calculate Sizes for All Installed Games...", (Action)(() => run("Calculate Sizes for All Installed Games", CalculateAllSizes)), (string)null)
             });

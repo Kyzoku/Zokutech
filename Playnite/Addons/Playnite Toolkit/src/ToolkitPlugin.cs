@@ -19,6 +19,7 @@ namespace PlayniteToolkit
     ///  - check Winget and GitHub for newer versions of software entries
     ///  - draw headers, covers and backgrounds for software entries
     ///  - search window: open web searches for a game on your own list of sites
+    ///  - install: ROMs from the NAS, and installers of games no store add-on manages (Playnite's Install button)
     ///  - upload the owned games list to GitHub for the SteamGifts userscript
     ///  - link helpers for themes: {PluginConverter Plugin=PlayniteToolkit, Converter=LinkRowConverter|LinkKindConverter|LinkGlyphConverter|HasPlayActionConverter|IsAppConverter}
     /// </summary>
@@ -197,6 +198,7 @@ namespace PlayniteToolkit
             {
                 updates.WatchInstalled();
                 updates.WatchInstalledCategory();
+                updates.TidyRomActions();
                 CheckInstalledIfOn();
             }
             catch (Exception ex)
@@ -329,6 +331,15 @@ namespace PlayniteToolkit
             yield return new TopPanelItem { Title = "Open Toolkit", Icon = icon, Activated = () => Run(OpenToolkit) };
         }
 
+        /// <summary>Playnite's Install button, for entries no store add-on manages.</summary>
+        public override IEnumerable<InstallController> GetInstallActions(GetInstallActionsArgs args)
+        {
+            if (args.Game.PluginId == Guid.Empty)
+            {
+                yield return new ToolkitInstall(args.Game, updates);
+            }
+        }
+
         public override IEnumerable<GameMenuItem> GetGameMenuItems(GetGameMenuItemsArgs args)
         {
             // Same order every time. Items that don't apply to the selection are left out, not moved.
@@ -341,6 +352,17 @@ namespace PlayniteToolkit
             var appTools = Title + "|App Tools";
             var steam = Title + "|Steam Guides";
             var transfer = Title + "|Transfer";
+
+            // straight in the right-click menu, as Playnite itself shows them for store games
+            if (selected.Any(updates.CanInstallRom))
+            {
+                yield return Item(null, "Install", () => updates.InstallRoms(selected.Where(updates.CanInstallRom).ToList()));
+            }
+
+            if (selected.Any(updates.CanUninstallRom))
+            {
+                yield return Item(null, "Uninstall...", () => updates.UninstallRoms(selected.Where(updates.CanUninstallRom).ToList()));
+            }
 
             if (single)
             {

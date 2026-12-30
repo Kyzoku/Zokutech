@@ -357,7 +357,7 @@ namespace PlayniteToolkit
         /// Opens an installer and waits for it, also when it hands over to another program: a wrapper that starts the file in
         /// Data, or Windows Installer. False when the user stopped waiting; the installer stays open then.
         /// </summary>
-        private static bool OpenAndWait(string open, string folder, string arguments, CancellationToken cancel)
+        private static bool OpenAndWait(string open, string folder, string arguments, CancellationToken cancel, bool admin = false)
         {
             var before = new HashSet<int>(WindowsInstallers());
             var start = open.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)
@@ -365,6 +365,11 @@ namespace PlayniteToolkit
                 : new ProcessStartInfo(open) { Arguments = arguments ?? string.Empty };
             start.UseShellExecute = true;
             start.WorkingDirectory = Path.GetDirectoryName(open);
+            if (admin && open.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                start.Verb = "runas";
+            }
+
             try
             {
                 using (var process = Process.Start(start))
