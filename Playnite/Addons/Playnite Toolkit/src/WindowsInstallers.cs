@@ -131,7 +131,7 @@ namespace PlayniteToolkit
         {
             var wrapper = Path.Combine(folder, "Setup.exe");
             return installer != null && string.Equals(Path.GetDirectoryName(installer), Path.Combine(folder, "Data"), StringComparison.OrdinalIgnoreCase) &&
-                   File.Exists(wrapper) && new FileInfo(wrapper).Length < 1024 * 1024 ? wrapper : null;
+                   File.Exists(wrapper) && (new FileInfo(wrapper).Length < 1024 * 1024 || Starters.Is(wrapper)) ? wrapper : null;
         }
 
         /// <summary>Points the Install action at the new installer when the file it opened is gone. A wrapper keeps its action.</summary>
@@ -166,7 +166,7 @@ namespace PlayniteToolkit
             var wrapper = WrapperOf(folder, installer);
             if (action != null && wrapper != null && string.Equals(file, wrapper, StringComparison.OrdinalIgnoreCase))
             {
-                note = "Your wrapper, which opens the installer in Data.";
+                note = "Your " + (Starters.Is(wrapper) ? "starter" : "wrapper") + ", which opens the installer in Data.";
                 return "Setup.exe";
             }
 
@@ -255,7 +255,13 @@ namespace PlayniteToolkit
             var wrapper = WrapperOf(folder, installer);
             var byWrapper = action != null && wrapper != null && string.Equals(file, wrapper, StringComparison.OrdinalIgnoreCase);
             var saved = Load().Installers[game.Id];
-            if (byWrapper && saved.Was != null)
+            if (byWrapper && saved.Was != null && Starters.Is(wrapper))
+            {
+                var latest = Load(); // a starter finds the installer by itself, whatever kind it is now
+                latest.Installers[game.Id].Was = null;
+                Save(latest);
+            }
+            else if (byWrapper && saved.Was != null)
             {
                 if (Dlg.Ask(api, game.Name + " Has a New Kind of Installer", "Your wrapper was made for Data\\" + saved.Was + ", but the new installer is Data\\" + Path.GetFileName(installer) + ". It opens directly this time.\n" +
                         "Your wrapper isn't changed. It needs the new name before your Install button works again.", "Cancel", "Open Installer") != 1)

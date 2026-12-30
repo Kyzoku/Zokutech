@@ -539,6 +539,24 @@ def buttons_by_name(t):
     return t[:b] + row + t[be:]
 
 
+def app_gear(t):
+    """Details view: the info button goes (the info panel stays on, its default), and the gear opens the Playnite Toolkit's
+    window of an app instead of the game menu. The Toolkit (9.0) supplies that gear and shows it for apps only. Both of the
+    theme's own buttons stay in the file, hidden, because Playnite and the info panel look for them by name."""
+    a = t.index('<Button x:Name="PART_ButtonMoreActions"')
+    e = t.index('/>', a) + 2
+    ind = t[t.rindex('\n', 0, a) + 1:a]
+    nl = '\r\n' if '\r\n' in t else '\n'
+    old = t[a:e]
+    assert 'DetailsViewEditButton' in old and 'Visibility' not in old
+    t = (t[:a] + '<!-- CUSTOM: the gear, for apps only (Playnite Toolkit); the game menu button is hidden -->' + nl
+         + ind + '<ContentControl x:Name="PlayniteToolkit_AppWindowButton" Focusable="False" />' + nl
+         + ind + old[:-2] + ' Visibility="Collapsed"/>' + t[e:])
+    info = '<ToggleButton Name="PanelToggleButton" '
+    assert t.count(info) == 1, 'info button not found'
+    return t.replace(info, info + 'Visibility="Collapsed" ')
+
+
 def status_in_line(t):
     """Play bar: Completion Status's drop-down is higher than the plain values beside it, which pushed its label up. A hidden
     text in the values' own style now sets the height, with the drop-down centered on it, so the label is always in line."""
@@ -607,6 +625,8 @@ def build(out, version, border, band=False):
                 if it.filename == 'Views/DetailsViewGameOverview.xaml':
                     t = toolkit_buttons(t)
                 t = value_icons(status_in_line(buttons_by_name(t)))
+                if it.filename == 'Views/DetailsViewGameOverview.xaml':
+                    t = app_gear(t)
                 ET.fromstring(t)
                 data = b'\xef\xbb\xbf' + t.encode('utf-8')
             elif it.filename == 'DefaultControls/Button.xaml':
@@ -654,7 +674,7 @@ def build(out, version, border, band=False):
 MY_ID = 'd16aec2d-1fae-403c-939c-3c731e991b21'
 MY_NAME = 'Helium Tweaked'
 
-variants = [('title in play bar', '1.71.5.47', True, True)]
+variants = [('title in play bar', '1.71.5.48', True, True)]
 for label, ver, border, band in variants:
     mine = OUTDIR + f'{MY_NAME}.pthm'
     build(mine, ver, border, band)

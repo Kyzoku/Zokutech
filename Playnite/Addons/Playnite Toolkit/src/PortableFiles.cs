@@ -250,7 +250,7 @@ namespace PlayniteToolkit
             }
         }
 
-        private static bool SameContent(string a, string b)
+        public static bool SameContent(string a, string b)
         {
             return new FileInfo(a).Length == new FileInfo(b).Length && Hash(a) == Hash(b);
         }
@@ -395,8 +395,13 @@ namespace PlayniteToolkit
         public static bool HasWrapper(string root)
         {
             var data = Path.Combine(root, "Data");
-            return Directory.Exists(data) && Directory.GetFiles(root, "*.exe").Length > 0 &&
-                   List(data).Any(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
+            if (!Directory.Exists(data))
+            {
+                return false;
+            }
+
+            var programs = Directory.GetFiles(root, "*.exe");
+            return programs.Length > 0 && (List(data).Any(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) || programs.Any(Starters.Is));
         }
 
         /// <summary>
@@ -641,6 +646,60 @@ namespace PlayniteToolkit
             from = fresh[0];
             to = left.FirstOrDefault(l => string.Equals(l, mine, StringComparison.OrdinalIgnoreCase)) ?? (left.Count == 1 ? left[0] : null);
             return to != null;
+        }
+
+        /// <summary>
+        /// Points a setup at the place the user moved the app's files to: Data when there is a wrapper or starter in front
+        /// of it, else the app's main folder. Only when nearly all of them are there; a program that got another name on
+        /// the way is recognized by its content. False, and nothing changed, when that isn't clear.
+        /// </summary>
+        public static bool FollowMove(PortableSetup setup, string root)
+        {
+            var place = HasWrapper(root) ? Path.Combine(root, "Data") : root;
+            if (!Directory.Exists(place) || string.Equals(Path.GetFullPath(place), Path.GetFullPath(setup.Folder), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var own = setup.Files.Keys.Where(setup.Shipped.ContainsKey).ToList();
+            var gone = own.Where(k => !File.Exists(Full(place, k))).ToList();
+            var programs = gone.Where(IsExe).ToList();
+            string from = null, to = null;
+            if (programs.Count == 1 && programs[0].IndexOf('\\') < 0)
+            {
+                from = programs[0];
+                to = Directory.GetFiles(place).Where(f => IsExe(f) && !setup.Files.ContainsKey(Path.GetFileName(f)) && Hash(f) == setup.Files[from]).Select(Path.GetFileName).FirstOrDefault();
+                if (to == null)
+                {
+                    return false;
+                }
+
+                gone.Remove(from);
+            }
+
+            if (!own.Any(IsExe) || programs.Count > 1 || gone.Count * 10 > own.Count)
+            {
+                return false;
+            }
+
+            if (to != null)
+            {
+                setup.Files = Renamed(setup.Files, from, to);
+                setup.Shipped = Renamed(setup.Shipped, from, to);
+                if (setup.SaveAs != null)
+                {
+                    setup.SaveAs = to;
+                }
+                else
+                {
+                    setup.RenameFrom = string.Equals(setup.RenameTo, from, StringComparison.OrdinalIgnoreCase) ? setup.RenameFrom : from;
+                    setup.RenameTo = to;
+                }
+            }
+
+            setup.Keep = setup.Keep.Where(k => !setup.Shipped.ContainsKey(k) || !IsExe(k)).ToList();
+            setup.Folder = place;
+            return true;
         }
 
         private static bool IsExe(string name)
@@ -939,9 +998,10 @@ namespace PlayniteToolkit
                 }
 
                 // settings, history and the like never came with the app, so they stay, ticked in Setup or not
-                if (!setup.Shipped.ContainsKey(pair.Key) && !IsProgram(pair.Key))
+                var menu = !setup.Shipped.ContainsKey(pair.Key) && Starters.InMenu(setup.Folder, pair.Key);
+                if (menu || (!setup.Shipped.ContainsKey(pair.Key) && !IsProgram(pair.Key)))
                 {
-                    items.Add(new Item { Rel = pair.Key, Act = Act.Keep, Note = "Didn't come with the app, so kept" });
+                    items.Add(new Item { Rel = pair.Key, Act = Act.Keep, Note = menu ? "Your launcher menu" : "Didn't come with the app, so kept" });
                     continue;
                 }
 

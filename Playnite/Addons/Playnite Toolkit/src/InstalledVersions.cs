@@ -36,7 +36,8 @@ namespace PlayniteToolkit
             }
 
             var from = string.Empty;
-            return RealProgram(file, ref from);
+            var program = RealProgram(file, ref from);
+            return Starters.Is(program) ? null : program; // its version is the starter's own, not the app's
         }
 
         private static bool IsProgram(string file)

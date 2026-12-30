@@ -75,7 +75,14 @@ namespace PlayniteToolkit
         {
             var now = Path.GetFileName(file);
             var config = hasConfig ? "\nIt comes with " + now + ".config, which only works with the old name, so it may not start properly." : string.Empty;
-            if (Wrappers(root, folder).Count > 0)
+            var wrappers = Wrappers(root, folder);
+            if (Starters.All(wrappers) && !wrappers.All(w => Starters.Follows(w, file, name)))
+            {
+                return Dlg.Ask(api, "Your Starter May Not Find " + name, "A starter opens the program in Data with its own name.\nGive the starter the name " + name + " too, and check its menu if it has one. The Toolkit doesn't change it." + config,
+                    "Rename Anyway", "Cancel") == 0;
+            }
+
+            if (wrappers.Count > 0 && !Starters.All(wrappers))
             {
                 return Dlg.Ask(api, "Your Wrapper Opens " + now, "After renaming it to " + name + ", the wrapper can't start the app until you change it to the new name.\nThe Toolkit never changes a wrapper." + config,
                     "Rename Anyway", "Cancel") == 0;

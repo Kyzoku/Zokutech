@@ -886,6 +886,7 @@ namespace PlayniteToolkit
                 return false;
             }
 
+            AlreadyThere(game); // compared with the version that is really in the folder
             if (!VersionChecked(game) || !TakePortable())
             {
                 return false;
@@ -898,7 +899,8 @@ namespace PlayniteToolkit
                 Load().Sources.TryGetValue(game.Id, out source);
                 PortableSetup before;
                 LoadPortable().TryGetValue(game.Id, out before);
-                if (paf || kit != null || PartOf(source) != null || !CanUpdate(before, source))
+                var moved = before != null && installerFolder == null && !FollowFolder(game, root, before);
+                if (paf || kit != null || PartOf(source) != null || moved || !CanUpdate(before, source))
                 {
                     // the first time without the window; it only opens when something isn't clear
                     string how = null;
@@ -957,6 +959,10 @@ namespace PlayniteToolkit
             state.Sources.TryGetValue(game.Id, out source);
             PortableSetup old;
             LoadPortable().TryGetValue(game.Id, out old);
+            if (old != null && !FolderFits(root, old.Folder))
+            {
+                old = WithoutFolder(old); // the files are looked for again
+            }
 
             string origin = null, repo = null; // where the files come from: the kind, and the project, package or address
             if (CanUpdate(old, source))
@@ -1152,7 +1158,7 @@ namespace PlayniteToolkit
                 folderBox.Text = folder ?? "Found when the files are compared";
                 var wrappers = PortableFiles.HasWrapper(root) ? Directory.GetFiles(root, "*.exe").ToList() : new List<string>();
                 untouched.Text = wrappers.Count == 0 ? "No wrapper here; the app's own files are in its main folder"
-                    : string.Join(", ", wrappers.Select(Path.GetFileName).ToArray()) + "  (wrapper), and everything else outside Data";
+                    : string.Join(", ", wrappers.Select(Path.GetFileName).ToArray()) + (Starters.All(wrappers) ? "  (starter)" : "  (wrapper)") + ", and everything else outside Data";
             };
 
             Action showName = () =>
@@ -1389,7 +1395,7 @@ namespace PlayniteToolkit
                     var renamed = false;
                     if (PortableFiles.OtherName(folder, map, program == null ? null : Path.GetFileName(program), out theirs, out mine))
                     {
-                        renamed = old != null && old.RenameFrom == theirs && old.RenameTo == mine;
+                        renamed = (old != null && old.RenameFrom == theirs && old.RenameTo == mine) || PortableFiles.SameContent(map[theirs], Path.Combine(folder, mine));
                         var answer = renamed ? 0 : Dlg.Ask(api, "Is This the Right Download?", name + " has " + theirs + ", but your folder has " + mine + ".\nIf the app was renamed, the Toolkit can save it under your name at every update.",
                             "It Was Renamed", "Keep Both", "Pick Another File");
                         if (answer != 0 && answer != 1)
@@ -2158,7 +2164,7 @@ namespace PlayniteToolkit
             var wrappers = Wrappers(ready.Root, ready.Setup.Folder);
             if (wrappers.Count > 0)
             {
-                check("Wrapper not touched", true);
+                check(Starters.All(wrappers) ? "Starter not touched" : "Wrapper not touched", true);
             }
 
             check("Can be undone", true);
@@ -2321,7 +2327,7 @@ namespace PlayniteToolkit
 
             string problem;
             var root = PortableRoot(game, out problem);
-            if (root == null || !PortableFiles.Inside(info.Folder, root))
+            if (root == null || !PortableFiles.Inside(info.Folder, root) || !FolderFits(root, info.Folder))
             {
                 Dlg.Say(api, "Can't Undo", problem ?? game.Name + "'s folder has moved since the update. The old files are in " + info.Zip + ".");
                 return;
@@ -2430,12 +2436,16 @@ namespace PlayniteToolkit
                 try
                 {
                     var root = PortableRoot(game, out problem);
-                    if (root == null || !Directory.Exists(setup.Folder) || !PortableFiles.Inside(setup.Folder, root) ||
-                        (PortableFiles.Inside(root, setup.Folder) && PortableFiles.HasWrapper(root)))
+                    if (AlreadyThere(game))
+                    {
+                        continue;
+                    }
+
+                    if (!FollowFolder(game, root, setup))
                     {
                         stopped.Add(game.Name);
                         Util.Log("Portable update (automatic): " + game.Name + ": the folder isn't the one from Setup");
-                        NoteStopped(game, "Update stopped: its folder has changed. Set it up again");
+                        NoteStopped(game, "Update stopped: its files were moved. Set it up again");
                         continue;
                     }
 

@@ -448,7 +448,7 @@ namespace PlayniteToolkit
         {
             var data = Path.Combine(folder, "Data");
             var root = Setups(folder);
-            return Directory.Exists(data) && Setups(data).Count == 0 && root.Count == 1 && new FileInfo(root[0]).Length < 1024 * 1024;
+            return Directory.Exists(data) && Setups(data).Count == 0 && root.Count == 1 && (new FileInfo(root[0]).Length < 1024 * 1024 || Starters.Is(root[0]));
         }
 
         private static List<string> Setups(string folder)

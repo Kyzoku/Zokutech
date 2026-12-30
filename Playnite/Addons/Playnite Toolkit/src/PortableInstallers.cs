@@ -200,7 +200,7 @@ namespace PlayniteToolkit
                 WriteVersion(new Found { Id = game.Id, Name = game.Name, OldVersion = game.Version, NewVersion = version, Date = date ?? DateTime.Today }, "Installed as portable app");
                 Util.Log("Portable installer: " + game.Name + " " + version + " is in " + data + (had ? ", the old copy in " + old : string.Empty));
                 ages.RunIfOn();
-                var wrappers = Directory.GetFiles(root, "*.exe").Select(Path.GetFileName).ToArray();
+                var wrappers = Directory.GetFiles(root, "*.exe").Where(w => !Starters.Is(w)).Select(Path.GetFileName).ToArray();
                 Dlg.Say(api, game.Name + " " + version + " Is Installed", "From now on it updates like your other portable apps." +
                     (wrappers.Length > 0 ? "\n\nThe Toolkit never changes your wrapper (" + string.Join(", ", wrappers) + "). If it started the old copy, make it start:\n     Data\\" + kit.Program : string.Empty) +
                     (had ? "\n\nWhen everything works, you can delete \"" + Path.GetFileName(old) + "\"." : string.Empty));

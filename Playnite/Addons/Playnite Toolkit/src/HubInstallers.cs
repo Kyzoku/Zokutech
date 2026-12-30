@@ -131,7 +131,7 @@ namespace PlayniteToolkit
                 state.Installers[game.Id] = new SavedInstaller
                 {
                     Tag = tag, Version = Tag(release), File = name, Path = now, On = DateTime.Now,
-                    Was = WrapperOf(folder, now) == null || string.Equals(was, Path.GetFileName(now), StringComparison.OrdinalIgnoreCase) ? null : was
+                    Was = WrapperOf(folder, now) == null || Starters.Is(WrapperOf(folder, now)) || string.Equals(was, Path.GetFileName(now), StringComparison.OrdinalIgnoreCase) ? null : was
                 };
                 Save(state);
                 FixInstallAction(game, folder, now);

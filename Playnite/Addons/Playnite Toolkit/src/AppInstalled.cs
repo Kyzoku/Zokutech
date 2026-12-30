@@ -310,6 +310,13 @@ namespace PlayniteToolkit
                     return file;
                 }
 
+                var opens = Starters.Is(file) ? Starters.Program(file) : null;
+                if (opens != null)
+                {
+                    from += " (Data folder)";
+                    return opens;
+                }
+
                 var same = Path.Combine(data, Path.GetFileName(file));
                 if (Present(same))
                 {

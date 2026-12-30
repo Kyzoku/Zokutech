@@ -790,10 +790,14 @@ namespace PlayniteToolkit
             }
 
             var root = PortableRoot(game, out problem);
-            if (root == null || !Directory.Exists(setup.Folder) || !PortableFiles.Inside(setup.Folder, root) ||
-                (PortableFiles.Inside(root, setup.Folder) && PortableFiles.HasWrapper(root)))
+            if (AlreadyThere(game))
             {
-                return StepResult.Bad(problem ?? "Its folder has changed. Set it up again.");
+                return StepResult.Good("Already " + row.Found.NewVersion + ", so only its entry was changed");
+            }
+
+            if (!FollowFolder(game, root, setup))
+            {
+                return StepResult.Bad(problem ?? "Its files were moved. Click its name, then Set Up Updates");
             }
 
             if (!closeRunning && RunningFrom(root).Count > 0)

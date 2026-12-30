@@ -88,6 +88,55 @@ namespace PlayniteToolkit
         }
 
         /// <summary>
+        /// The Windows download on the page for a version that is already known: its file name starts with the app's first
+        /// word and has that version. The name can also be in the question part of a link that leads on to the file
+        /// (download.php?file_name=MEmu-Setup-9.5.9.0-haf5bc3936), so a code that changes every time is no problem.
+        /// </summary>
+        public static string FindFor(string html, string page, string name, string version)
+        {
+            var first = Regex.Match(Regex.Replace(name ?? string.Empty, @"\[[^\]]*\]|\([^)]*\)", " "), @"[^\W_]+").Value;
+            var number = Regex.Match(version ?? string.Empty, @"\d+(?:\.\d+)+").Value;
+            if (first.Length < 3 || number.Length == 0)
+            {
+                return null;
+            }
+
+            var wanted = @"^" + Regex.Escape(first) + @"(?![a-z]).*?(?<![\d.])v?" + Regex.Escape(number).Replace(@"\.", @"[._\-]") + @"(?:[._]0+)*(?![._]?\d)";
+            html = Regex.Replace(html ?? string.Empty, @"<!--.*?-->", " ", RegexOptions.Singleline);
+            string best = null;
+            foreach (Match link in Regex.Matches(html, @"\bhref\s*=\s*(?:""([^""]+)""|'([^']+)')", RegexOptions.IgnoreCase))
+            {
+                Uri address;
+                if (!Uri.TryCreate(new Uri(page), WebUtility.HtmlDecode(link.Groups[1].Success ? link.Groups[1].Value : link.Groups[2].Value).Trim(), out address) || address.Scheme != "https")
+                {
+                    continue;
+                }
+
+                var file = Uri.UnescapeDataString(address.AbsolutePath.Split('/').LastOrDefault(p => Regex.IsMatch(p, @"\.(exe|zip|7z)$", RegexOptions.IgnoreCase)) ?? string.Empty);
+                if (file.Length == 0)
+                {
+                    file = Uri.UnescapeDataString(Regex.Match(address.Query, @"[?&](?:file|filename|file_name|name|f)=([^&]+)", RegexOptions.IgnoreCase).Groups[1].Value);
+                    file = Regex.IsMatch(file, @"\.(?!exe$|zip$|7z$)[a-z]\w{1,4}$", RegexOptions.IgnoreCase) ? string.Empty : file; // .apk, .dmg
+                }
+
+                if (!Regex.IsMatch(file, wanted, RegexOptions.IgnoreCase) ||
+                    Regex.IsMatch(file, @"(?:^|[\W_])(?:mac|macos|osx|linux|android|arm64|beta|alpha|src|source)(?:$|[\W_\d])", RegexOptions.IgnoreCase))
+                {
+                    continue;
+                }
+
+                if (Regex.IsMatch(file, "setup|install", RegexOptions.IgnoreCase))
+                {
+                    return address.AbsoluteUri;
+                }
+
+                best = best ?? address.AbsoluteUri;
+            }
+
+            return best;
+        }
+
+        /// <summary>
         /// A download on the page named just like the app, without a version (openwithview.zip). Wide: the 64-bit one is
         /// wanted when the page has both. Null when there is none.
         /// </summary>

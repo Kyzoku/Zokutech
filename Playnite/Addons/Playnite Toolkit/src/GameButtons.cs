@@ -7,17 +7,20 @@ using Playnite.SDK.Models;
 namespace PlayniteToolkit
 {
     /// <summary>
-    /// A button for a theme's game details page (Search, Set Image). A theme places it with a ContentControl named
-    /// PlayniteToolkit_SearchButton or PlayniteToolkit_SetImageButton. With Helium Tweaked it takes the theme's round
+    /// A button for a theme's game details page (Search, Set Image, App Window). A theme places it with a ContentControl
+    /// named PlayniteToolkit_SearchButton, PlayniteToolkit_SetImageButton or PlayniteToolkit_AppWindowButton. With Helium Tweaked it takes the theme's round
     /// button style (styleKey); in any other theme it is a plain button.
     /// </summary>
     public class GameButtonControl : PluginUserControl
     {
         private readonly Action<Game> click;
+        private readonly Func<Game, bool> shows; // null = for every game
 
-        public GameButtonControl(string text, string tip, string styleKey, Action<Game> click)
+        public GameButtonControl(string text, string tip, string styleKey, Action<Game> click, Func<Game, bool> shows = null)
         {
             this.click = click;
+            this.shows = shows;
+            Visibility = shows == null ? Visibility.Visible : Visibility.Collapsed; // until a game is known
             var button = new Button
             {
                 Content = text,
@@ -48,6 +51,14 @@ namespace PlayniteToolkit
                 }
             };
             Content = button;
+        }
+
+        public override void GameContextChanged(Game oldContext, Game newContext)
+        {
+            if (shows != null)
+            {
+                Visibility = newContext != null && shows(newContext) ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
     }
 }

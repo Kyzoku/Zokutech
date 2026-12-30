@@ -124,7 +124,7 @@ namespace PlayniteToolkit
             AddCustomElementSupport(new AddCustomElementSupportArgs
             {
                 SourceName = "PlayniteToolkit",
-                ElementList = new List<string> { "SearchButton", "SetImageButton" }
+                ElementList = new List<string> { "SearchButton", "SetImageButton", "AppWindowButton" }
             });
         }
 
@@ -148,6 +148,11 @@ namespace PlayniteToolkit
             if (args.Name == "SetImageButton")
             {
                 return new GameButtonControl("Set Image", "Set Image", "DetailsViewToolkitImageButton", game => Run(() => borders.SetImage(game)));
+            }
+
+            if (args.Name == "AppWindowButton")
+            {
+                return new GameButtonControl("App Window", "App Window", "DetailsViewEditButton", game => Run(() => updates.OpenApp(game)), AppUpdates.IsApp);
             }
 
             return null;

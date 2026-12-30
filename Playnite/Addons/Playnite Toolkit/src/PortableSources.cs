@@ -115,7 +115,7 @@ namespace PlayniteToolkit
                 throw new InvalidOperationException("no version found on its page. Fill in Words Before It in the app's window");
             }
 
-            return new Release { Version = version, Page = address, Download = link ?? KnownInstaller(address) };
+            return new Release { Version = version, Page = address, Download = link ?? KnownInstaller(address) ?? PageVersion.FindFor(html, address, name, version) };
         }
 
         /// <summary>The newest file of a SourceForge project, or null when it doesn't say one; then its page is read like any other.</summary>
@@ -467,6 +467,11 @@ namespace PlayniteToolkit
                 if ((response.ContentType ?? string.Empty).StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException("The address opens a web page instead of a file. Copy the link of the download button itself.");
+                }
+
+                if (address.IndexOf(Path.GetFileName(file), StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    file = Path.Combine(folder, Util.SafeFileName(Path.GetFileName(AddressFile(response.ResponseUri.AbsoluteUri)))); // the link only led to the file
                 }
 
                 NeedRoom(folder, response.ContentLength);
